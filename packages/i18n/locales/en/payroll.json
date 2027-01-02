@@ -30,9 +30,9 @@
       "laterMonth": "a later month",
       "earlierMonth": "an earlier month",
       "notClosed": "not locked",
-      "memberMonthUnrun": "The run was not created: the main group of this legal entity has employees in {{month}} and no run for that month, so they were not paid for it. Create the run of {{month}} first, then lock it or skip its month from its page; after that create the run of the month you chose.",
-      "memberMonthUnrunNoMonth": "The run was not created: the main group of this legal entity has employees in an earlier month and no run for that month, so they were not paid for it. Create the run of that month first, then lock it or skip its month from its page; after that create the run of the month you chose.",
-      "memberMonthLaterRun": "The run was not created: the main group of this legal entity has employees in {{month}} and no run for that month, so they were not paid for it. It also has a run of a later month, so the run of {{month}} cannot be created now. If the later run was never sent for approval, delete it, then create the run of {{month}} first. If it was sent or locked, put the employees who were placed in the group for that month back in their previous group, starting from {{month}} itself; the group's next runs can then be created. That move is accepted only while their previous group has no run of {{month}} or of a later month; otherwise it is refused."
+      "memberMonthUnrun": "The run was not created: the main group of this legal entity has employees in {{month}} and no run for that month. Create the run of {{month}} first, then lock it or skip its month from its page; after that create the run of the month you chose.",
+      "memberMonthUnrunNoMonth": "The run was not created: the main group of this legal entity has employees in an earlier month and no run for that month. Create the run of that month first, then lock it or skip its month from its page; after that create the run of the month you chose.",
+      "memberMonthLaterRun": "The run was not created: the main group of this legal entity has employees in {{month}} and no run for that month. It also has a run of a later month, so the run of {{month}} cannot be created now. If the later run was never sent for approval, delete it, then create the run of {{month}} first. If it was sent or locked, put the employees who were placed in the group for that month back in their previous group, starting from {{month}} itself; the group's next runs can then be created. That move is accepted only while their previous group has no run of {{month}} or of a later month; otherwise it is refused."
     }
   },
   "col": {
@@ -3106,8 +3106,8 @@
       "keep": "Keep it on"
     },
     "refused": {
-      "GROUP_HAS_UNRUN_MONTHS": "The group was not turned off: it had employees in {{month}} but has no run for that month, so they were not paid by it. Create this group's run of {{month}}, then lock it or skip its month from its page, then turn it off.",
-      "unrunNoMonth": "The group was not turned off: it had employees in an earlier month but has no run for that month, so they were not paid by it. Create this group's run of that month, then lock it or skip its month from its page, then turn it off.",
+      "GROUP_HAS_UNRUN_MONTHS": "The group was not turned off: it had employees in {{month}} but has no run for that month. Create this group's run of {{month}}, then lock it or skip its month from its page, then turn it off.",
+      "unrunNoMonth": "The group was not turned off: it had employees in an earlier month but has no run for that month. Create this group's run of that month, then lock it or skip its month from its page, then turn it off.",
       "HAS_MEMBERS": "The group was not turned off: it still pays employees this month or in a coming month. Move them to another group, the main one included. Anyone you moved from a coming month is still paid by this group until that month begins, so it cannot be turned off before then.",
       "OPEN_RUN": "The group was not turned off: one of its runs is not locked yet. Lock it, or skip its month or delete it if it was never sent for approval. If it is a trial run, delete it.",
       "DEFAULT_GROUP": "The main group is never turned off: it pays everybody not moved to another group."
@@ -3137,9 +3137,9 @@
       "earlier": "This group already has a run of {{month}}. A new run must be for a later month.",
       "previous": "The run of {{month}} of this group is not locked yet (status: {{status}}). Finish and lock it before creating a later run. If no wage was due that month, or its wages were paid outside this system, its month can be skipped from its page.",
       "previousSent": "The run of {{month}} of this group is not locked yet (status: {{status}}). Finish its approval and lock it before creating a later run.",
-      "memberMonthUnrun": "The run was not created: this group has employees in {{month}} and no run for that month, so they were not paid for it. Create the run of {{month}} first, then lock it or skip its month from its page; after that create the run of the month you chose.",
-      "memberMonthUnrunNoMonth": "The run was not created: this group has employees in an earlier month and no run for that month, so they were not paid for it. Create the run of that month first, then lock it or skip its month from its page; after that create the run of the month you chose.",
-      "memberMonthLaterRun": "The run was not created: this group has employees in {{month}} and no run for that month, so they were not paid for it. It also has a run of a later month, so the run of {{month}} cannot be created now. If the later run was never sent for approval, delete it, then create the run of {{month}} first. If it was sent or locked, put the employees who were placed in the group for that month back in their previous group, starting from {{month}} itself; the group's next runs can then be created. That move is accepted only while their previous group has no run of {{month}} or of a later month; otherwise it is refused.",
+      "memberMonthUnrun": "The run was not created: this group has employees in {{month}} and no run for that month. Create the run of {{month}} first, then lock it or skip its month from its page; after that create the run of the month you chose.",
+      "memberMonthUnrunNoMonth": "The run was not created: this group has employees in an earlier month and no run for that month. Create the run of that month first, then lock it or skip its month from its page; after that create the run of the month you chose.",
+      "memberMonthLaterRun": "The run was not created: this group has employees in {{month}} and no run for that month. It also has a run of a later month, so the run of {{month}} cannot be created now. If the later run was never sent for approval, delete it, then create the run of {{month}} first. If it was sent or locked, put the employees who were placed in the group for that month back in their previous group, starting from {{month}} itself; the group's next runs can then be created. That move is accepted only while their previous group has no run of {{month}} or of a later month; otherwise it is refused.",
       "pickUnrunMonth": "Choose {{month}}"
     },
     "nobody": {
@@ -3150,7 +3150,7 @@
     "unrun": {
       "title_one": "1 pay group has a month with no run",
       "title_other": "{{count}} pay groups have a month with no run",
-      "about": "Each group below has employees in the month shown and no run for that month, so no run pays them for it. The steps and the check on this page are about the run of the main group only.",
+      "about": "Each group below has employees in the month shown and no run for that month. The steps and the check on this page are about the run of the main group only.",
       "oldest": "Oldest month with no run: {{month}}",
       "create": "Create the run of {{month}}",
       "laterRun": "The group has a run of a later month, so the run of {{month}} cannot be created now. If the later run was never sent for approval, delete it, then create the run of {{month}} first. If it was sent or locked, put the employees who were placed in the group for that month back in their previous group, starting from {{month}} itself; the group's next runs can then be created. That move is accepted only while their previous group has no run of {{month}} or of a later month; otherwise it is refused.",
@@ -3610,10 +3610,11 @@
     "warnings_other": "{{count}} employees have warnings",
     "alert": {
       "unfinished": "Close the {{open}} payroll run before starting {{month}}.",
-      "unrun": "The group has employees in {{open}} without a run for that month, so its run comes first.",
+      "unrun": "The group has no run for {{open}}. Create it or skip it first.",
       "all": "Show all",
       "skip": "Skip",
-      "unknown": "It could not be checked whether an earlier month of the group is open, so {{month}} cannot be started now."
+      "unknown": "It could not be checked whether an earlier month of the group is open, so {{month}} cannot be started now.",
+      "unrunMore": "Also without a run: {{months}}."
     },
     "month": {
       "previous": "Previous month",
@@ -3668,7 +3669,8 @@
       "searchTitle": "No group has this name",
       "search": "Try another name or clear the search.",
       "stateTitle": "No groups in this state",
-      "state": "No group of this month has the chosen status."
+      "state": "No group of this month has the chosen status.",
+      "searchBothTitle": "No group or employee has this name"
     },
     "health": {
       "title": "Payroll status",
@@ -3690,7 +3692,14 @@
         "fair": "Fair",
         "poor": "Needs review"
       },
-      "ofPart": "{{text}} (only what was checked)"
+      "ofPart": "{{text}} (only what was checked)",
+      "ofCalculated": "{{text}} (only what was calculated)",
+      "notCalculated": "Not calculated yet: {{names}}.",
+      "stored": "From the last calculation: {{time}}. What changed since shows in a check.",
+      "behind_one": "{{count}} group has an earlier month that is not finished.",
+      "behind_other": "{{count}} groups have an earlier month that is not finished.",
+      "trial": "Only a trial calculation, not in the share: {{names}}.",
+      "closed": "Run locked or skipped, not in the share: {{names}}."
     },
     "group": {
       "title": "Payroll of {{group}}",
@@ -3806,6 +3815,18 @@
       "change": "Change the cut-off date",
       "sheet": "View the attendance sheet",
       "saved": "The attendance period of {{month}} was saved"
+    },
+    "searchBoth": "Search by group or employee",
+    "matches": {
+      "title": "Employees found",
+      "nobody": "No pay group shows for this employee in {{month}}",
+      "payslip": "Payslip",
+      "notYet": "No payslip in the run yet",
+      "more": "There are more. Write the whole name or the employee number.",
+      "failed": "We could not search the employees. The results below are for groups only.",
+      "trialPayslip": "Payslip in the trial run",
+      "notIn": "Not in this run, which is locked",
+      "skipped": "The run of this month was skipped"
     }
   },
   "reason": {
@@ -6527,5 +6548,55 @@
     "agreed": "{{name}} agreed on {{date}} to pay without a confirmed sheet.",
     "agreedAt": "It was agreed on {{date}} to pay without a confirmed sheet.",
     "chip": "Attendance sheet still not confirmed"
+  },
+  "runLog": {
+    "title": "Activity log",
+    "about": "What was done with the {{month}} run, by whom and when. Changes of amounts are in the history of each item.",
+    "none": "No activity is recorded for this run.",
+    "act": {
+      "CREATED": "The run was created",
+      "CALCULATED": "The run was calculated",
+      "OUT_OF_DATE": "Not sent: something in the pay changed after the calculation, so it had to be calculated again",
+      "SENT": "Sent for approval",
+      "APPROVED": "Step {{step}} was approved",
+      "REJECTED": "Rejected at step {{step}}",
+      "RETURNED": "Returned for changes at step {{step}}",
+      "SEND_CANCELLED": "The approval request was taken back",
+      "LOCKED": "The run was locked",
+      "REOPENED": "The run was opened again",
+      "REOPENED_BY_CHANGE": "Not locked: something changed after it was sent, so it went back to the calculation",
+      "SKIPPED": "The month was skipped",
+      "UNSKIPPED": "The skip was taken back",
+      "BANK_FILE": "The bank file was made",
+      "SUMMARY_FILE": "The report of the run was made",
+      "other": "Something else was done with the run"
+    },
+    "by": {
+      "USER": "A user without an employee record",
+      "SYSTEM": "The system",
+      "PLATFORM": "A platform administrator"
+    },
+    "people_one": "{{count}} employee",
+    "people_other": "{{count}} employees",
+    "withheld": "A reason or comment was written. You may not read it."
+  },
+  "addedPeople": {
+    "open": "View newly added employees",
+    "title": "Newly added employees",
+    "sinceCalculated": "The next calculation pays them, and the last one did not have them: {{at}}.",
+    "sinceOpened": "Added after the run was created: {{at}}. It is not calculated yet.",
+    "none": "Nobody was added.",
+    "tab": {
+      "new": "New ({{n}})",
+      "moved": "Moved ({{n}})"
+    },
+    "empty": {
+      "new": "No new employees.",
+      "moved": "Nobody was moved to this group."
+    },
+    "hired": "Joining date",
+    "from": "From group",
+    "otherGroup": "Another group",
+    "sinceSent": "The run was sent for approval. It covers them only if it comes back and is calculated again. The last calculation did not have them: {{at}}."
   }
 }

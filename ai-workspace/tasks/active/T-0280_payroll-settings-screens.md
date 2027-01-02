@@ -1594,3 +1594,20 @@ Branch `task/T-0280-months-groups-log-server`, on `task/T-0280-joined-0162`. Ser
 - `listPayrollRunActivity`: opened, calculated, sent, decided, locked, reopened, skipped, files. A written reason only for whoever may read it, else `reason_withheld`.
 
 **Left out.** (a) A check of a month without a run stores no share: that needs a table. (b) No limit on how far ahead a run may be opened: our notes of the reference say only that the months of a group follow one another, which the server does already; to be looked at again in the reference.
+
+### Months page and log of a run, web (claude-web, 2027-01-02)
+
+Branch `task/T-0280-months-log-web`, on `task/T-0280-joined-payroll-web`. Web of the server slice "Months of every group, log of a run, search by employee". Draft PR, waits for CI and one reviewer.
+
+- One read of the month overview gives every group its steps, whom it waits for, the months it never ran and its salaries in order. The reads per legal entity (`months/state`) are gone from this page.
+- Menu of a run, in the list and on the run page: the activity log by day, and who was added since the last calculation, new ones and those moved here apart. Of a run that was sent the panel says that it covers them only if it comes back (q1133-6).
+- The search takes the name or number of an employee too: it names the group that pays him in the month and leads to his payslip. A payslip is not called paid (q1133-2). Only for who may read employees.
+- The status card shows the salaries in order of the last calculation before anybody asks for a check. Groups without a calculation are named, and a group with an earlier month that is not finished keeps it from "good".
+- q1133-1: nothing on the page says that no month is missing. q1133-3: a month never run is no longer called unpaid, here, in the refusals of a new run and on the page of the month. q1133-4: months after this one are not listed.
+- Tests: `landing/months.test.tsx`, cases in `landing.test.tsx` and `landingModel.test.ts`.
+
+**Open:** a month in which nobody was placed is named nowhere (q1133-1, server). q1132-5 also holds for who approves from the inbox list, where the card of the request is not shown.
+
+Review of #1141 (text of the employee search, and q1141-1, -3, -4, -5): done in the web. A closed or skipped run no longer says "yet"; a trial is not in the share and its payslip is called a trial; locked and skipped runs are named as not in the share; "no group pays him" is never said, because the page cannot know whether the server told this reader everything. Open rows:
+- **q1141-2** the stored health does not name a group whose attendance sheet is not confirmed; the card after a check does. The overview already sends the step.
+- **q1141-6** after a skip is taken back `calculated_at` stays on the draft, and the panel of added people speaks of a last calculation. Decide by the status DRAFT, as the server does.

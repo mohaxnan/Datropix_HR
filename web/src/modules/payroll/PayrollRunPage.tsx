@@ -1,4 +1,6 @@
-import { ArrowRightIcon, CalculatorIcon, CalendarDaysIcon, InfoIcon, LandmarkIcon, ListChecksIcon, ListIcon, PlusIcon, Trash2Icon, UploadIcon } from 'lucide-react';
+import { ArrowRightIcon, CalculatorIcon, CalendarDaysIcon, HistoryIcon, InfoIcon, LandmarkIcon, ListChecksIcon, ListIcon, PlusIcon, Trash2Icon, UploadIcon, UsersIcon } from 'lucide-react';
+import { AddedPeople } from './landing/AddedPeople';
+import { RunActivity } from './landing/RunActivity';
 import { type RefObject, Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { navigate, useLocationSearch } from '@/app/router';
 import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
@@ -91,7 +93,7 @@ const MudadCheckPanel = lazy(() => import('./bankFile/MudadCheck').then((module)
 
 /** The table per employee, or every entry of the month in one list. */
 type Tab = 'employees' | 'entries';
-type Panel = { kind: 'leftOut' | 'notes' | 'stops' | 'halves' | 'late' | 'returned' | 'mudad' | 'lateJoiners' | 'unpaidRaises' } | { kind: 'attendance'; returnTo?: RefObject<HTMLElement | null> };
+type Panel = { kind: 'leftOut' | 'notes' | 'stops' | 'halves' | 'late' | 'returned' | 'mudad' | 'lateJoiners' | 'unpaidRaises' | 'activity' | 'added' } | { kind: 'attendance'; returnTo?: RefObject<HTMLElement | null> };
 
 const NOBODY: ReadonlySet<string> = new Set();
 
@@ -384,6 +386,9 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
     { key: 'attendance', icon: CalendarDaysIcon, label: t('runPage.sheet.details'), onSelect: () => setPanel({ kind: 'attendance' }) },
     ...(run.calculated_at && mayRead ? [{ key: 'mudad', icon: LandmarkIcon, label: t('mudad.title'), onSelect: () => setPanel({ kind: 'mudad' }) }] : []),
     { key: 'notes', icon: InfoIcon, label: t('runPage.notes.title'), onSelect: () => setPanel({ kind: 'notes' }) },
+    // Once it is locked or skipped nobody comes to it any more.
+    ...(run.status !== 'LOCKED' && run.status !== 'SKIPPED' ? [{ key: 'added', icon: UsersIcon, label: t('addedPeople.open'), onSelect: () => setPanel({ kind: 'added' }) }] : []),
+    { key: 'activity', icon: HistoryIcon, label: t('runLog.title'), onSelect: () => setPanel({ kind: 'activity' }) },
   ];
   // Kept between the pages of a skipped and a restored month.
   const toast = (
@@ -587,6 +592,8 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
           <RunAttendanceDetails run={run} attendance={attendance} editable={open && mayManage && permissions.can(PERMISSION.payrollRunEditAmounts)} onRun={onRun} />
         </RunDrawer>
       ) : null}
+      {panel?.kind === 'activity' ? <RunActivity run={run} onClose={() => setPanel(null)} /> : null}
+      {panel?.kind === 'added' ? <AddedPeople run={run} onClose={() => setPanel(null)} /> : null}
       {panel?.kind === 'notes' ? (
         <RunDrawer title={t('runPage.notes.title')} onClose={() => setPanel(null)}>
           <RunNotes run={run} request={request} returned={returned} notes={notes} stops={stops} entries={items} mayManage={mayPrepare} mayEdit={mayEditAmounts} onEntries={() => showTab('entries')} onWarned={showWarned}>

@@ -5,7 +5,7 @@ import type { CheckPerson, CheckReason, MonthCheck, MonthState, MonthStep } from
 import type { PayrollRun, Payslip } from '@/modules/payroll/payrollTypes';
 import type { OpenDifference, OpenDifferenceSum } from '@/modules/payroll/waiting/waitingModel';
 import { groupSettingsOf, payDateIn } from './payGroupPageMock';
-import { defaultGroupOf, groupIdOfRun, payGroupsOf, unrunMonthsOf } from './payGroupsMock';
+import { defaultGroupOf, groupIdOfRun, groupOfEmployee, payGroupsOf, unrunMonthsBefore, unrunMonthsOf } from './payGroupsMock';
 import { type PayrollDb, calculate, contractOf, paidIn } from './payrollHandlers';
 import { MOCK_LEGAL_ENTITIES, type PeopleDb } from './peopleData';
 
@@ -23,6 +23,10 @@ export interface MonthMock {
   /** Whom every open step waits for. */
   waitsFor?: MockEmployee[];
   waitsForYou?: boolean;
+  /** What was done with a run, in place of what its own dates tell. */
+  activity?: Map<string, Schemas['PayrollRunActivityItem'][]>;
+  /** Who came to a run, in place of whom its last calculation does not have. */
+  added?: Map<string, Schemas['PayrollRunAddedPerson'][]>;
   /** A payroll step of the month is running: 409 PAYROLL_BUSY. */
   busy?: boolean;
 }
@@ -156,6 +160,7 @@ function overview(db: PayrollDb, month: string, only: string | null): Schemas['P
     month,
     month_over: db.today >= `${shiftMonth(month, 1)}-01`,
     items: groups.map((group) => {
+      const thisRun = db.runs.find((run) => run.month === month && groupIdOfRun(db, run) === group.id) ?? null;
       const own = db.runs.filter((run) => groupIdOfRun(db, run) === group.id);
       const unclosed = own.filter((run) => run.month < month && !run.is_trial && run.status !== 'LOCKED' && run.status !== 'SKIPPED').sort((a, b) => a.month.localeCompare(b.month))[0];
       return {
@@ -168,6 +173,9 @@ function overview(db: PayrollDb, month: string, only: string | null): Schemas['P
         run: own.find((run) => run.month === month) ?? null,
         pay_date: own.find((run) => run.month === month)?.pay_date ?? payDateIn(month, groupSettingsOf(db, group.id).pay_day),
         left_out: null,
+        steps: stepsOfGroup(db, thisRun),
+        unrun_months: unrunMonthsBefore(db, group.id, shiftMonth(month, 1)),
+        health: healthOf(db, thisRun),
         attendance_unconfirmed: own.some((run) => run.month === month && !isOpen(run) && db.attendance.accepted.has(run.id) && !db.attendance.sheet(run)),
         next_step: null,
         blocked_by: unclosed ? { run_id: unclosed.id, month: unclosed.month, status: unclosed.status } : null,
@@ -176,8 +184,8 @@ function overview(db: PayrollDb, month: string, only: string | null): Schemas['P
   };
 }
 
-function state(db: PayrollDb, entity: string, month: string): MonthState {
-  const { run, calculated } = runFor(db, entity, month);
+/** The six steps of a month for the run of a group, or for none yet. */
+function stepsOf(db: PayrollDb, run: PayrollRun | null): { next: MonthStep['step'] | null; items: MonthStep[] } {
   const waiting = [...(db.month?.reasons?.values() ?? [])].flat().filter(({ code }) => /^(LEAVE|CORRECTION|LOAN_CHANGE)_WAITING$/.test(code)).length;
   const sent = !isOpen(run);
   const confirmed = db.month?.attendanceConfirmedAt ?? null;
@@ -190,7 +198,7 @@ function state(db: PayrollDb, entity: string, month: string): MonthState {
     ['LOCK', run?.status === 'LOCKED', run?.locked_at],
   ];
   let next: MonthStep['step'] | null = null;
-  const answer = steps.map(([step, done, at]): MonthStep => {
+  const items = steps.map(([step, done, at]): MonthStep => {
     const required = step === 'ATTENDANCE' ? db.attendance.source === 'CONFIRMED_SHEET' : step !== 'REQUESTS';
     const now = !done && !(sent && !required) && !next;
     if (now) next = step;
@@ -208,13 +216,87 @@ function state(db: PayrollDb, entity: string, month: string): MonthState {
       waits_for_you: people.length > 0 && db.month?.waitsForYou === true,
     };
   });
+  return { next, items };
+}
+
+/** In the overview a trial run has no more than its calculation before it, and a skipped month nothing. */
+function stepsOfGroup(db: PayrollDb, run: PayrollRun | null): MonthStep[] {
+  if (run?.status === 'SKIPPED' || (run?.is_trial && run.calculated_at)) return [];
+  const { items } = stepsOf(db, run);
+  return run?.is_trial ? items.slice(0, 3) : items;
+}
+
+/** The salaries of a calculated run that are in order; null without one, and once it is locked. */
+function healthOf(db: PayrollDb, run: PayrollRun | null): Schemas['PayrollMonthHealth'] | null {
+  if (!run?.calculated_at || run.status === 'LOCKED' || run.status === 'SKIPPED') return null;
+  const slips = db.payslips.get(run.id) ?? [];
+  const stopped = slips.filter(({ employee_id: id, net_amount: net }) => {
+    const person = db.people.employees.find((one) => one.id === id);
+    return !contractOf(db, id) || !person?.iban || (!person.national_id && !person.iqama_number) || net <= 0 || !!db.month?.reasons?.get(id)?.some(({ effect }) => effect === 'STOPS');
+  });
+  return { people_count: slips.length, stopped_count: stopped.length, calculated_at: run.calculated_at };
+}
+
+/** As `run_activity.rs`, from the dates of the run. */
+function activityOf(db: PayrollDb, run: PayrollRun): Schemas['PayrollRunActivityItem'][] {
+  const of = (action: Schemas['PayrollRunActivityAction'], at: string | null | undefined, over: Partial<Schemas['PayrollRunActivityItem']> = {}) =>
+    at ? [{ at, action, actor_kind: 'USER' as const, by: null, step: null, people_count: null, net_total: null, reason_code: null, reason: null, reason_withheld: false, ...over }] : [];
+  return (
+    db.month?.activity?.get(run.id) ??
+    [
+      ...of('CREATED', run.created_at),
+      ...of('CALCULATED', run.calculated_at, { people_count: run.employee_count, net_total: run.net_total }),
+      ...of('SENT', run.reviewed_at),
+      ...of('APPROVED', run.approved_at, { step: 1 }),
+      ...of('LOCKED', run.locked_at),
+    ].reverse()
+  );
+}
+
+function addedTo(db: PayrollDb, run: PayrollRun): Schemas['PayrollRunAddedPerson'][] {
+  if (run.status === 'LOCKED' || run.status === 'SKIPPED') return [];
+  const known = new Set((db.payslips.get(run.id) ?? []).map((slip) => slip.employee_id));
+  return db.month?.added?.get(run.id) ?? (run.calculated_at ? paidIn(db, run).filter(({ id }) => !known.has(id)).map((one) => ({ employee: ref(one), hire_date: one.hire_date, moved_from_group: null })) : []);
+}
+
+/** As `months_of_employee.rs`: a month in which no group pays him is not there. */
+function monthsOfEmployee(db: PayrollDb, query: URLSearchParams) {
+  const employee = db.people.employees.find(({ id }) => id === query.get('employee_id'));
+  if (!employee) return refuse(404, 'NOT_FOUND', 'employee_id', 'NOT_FOUND');
+  const [from, to] = [query.get('from') ?? '', query.get('to') ?? ''];
+  if (!/^\d{4}-\d{2}$/.test(from) || !/^\d{4}-\d{2}$/.test(to) || from > to || shiftMonth(from, 23) < to) return refuse(400, 'VALIDATION_FAILED', 'to', 'INVALID');
+  defaultGroupOf(db, employee.legal_entity_id);
+  const items: Schemas['PayrollEmployeeMonth'][] = [];
+  for (let month = from; month <= to; month = shiftMonth(month, 1)) {
+    const group = payGroupsOf(db).groups.find(({ id }) => id === groupOfEmployee(db, employee.id, employee.legal_entity_id, month));
+    if (!group || !paidIn(db, { legal_entity_id: group.legal_entity_id, pay_group_id: group.id, month } as PayrollRun).some(({ id }) => id === employee.id)) continue;
+    const run = db.runs.find((one) => one.month === month && groupIdOfRun(db, one) === group.id) ?? null;
+    items.push({
+      month,
+      pay_group_id: group.id,
+      legal_entity_id: group.legal_entity_id,
+      name_ar: group.name_ar,
+      name_en: group.name_en ?? null,
+      is_default: group.is_default,
+      run_id: run?.id ?? null,
+      run_status: run?.status ?? null,
+      is_trial: !!run?.is_trial,
+      has_payslip: !!run && (db.payslips.get(run.id) ?? []).some((slip) => slip.employee_id === employee.id),
+    });
+  }
+  return HttpResponse.json({ employee: ref(employee), items } satisfies Schemas['PayrollEmployeeMonths']);
+}
+
+function state(db: PayrollDb, entity: string, month: string): MonthState {
+  const { run, calculated } = runFor(db, entity, month);
+  const { next, items } = stepsOf(db, run);
   return {
     legal_entity_id: entity,
     month,
     month_over: db.today > calculated.period_end,
     run,
     next_step: next,
-    steps: answer,
+    steps: items,
     unrun_pay_group_months: unrunMonthsOf(db, entity, month),
   };
 }
@@ -227,7 +309,14 @@ export function createPayrollMonthHandlers(db: PayrollDb): RequestHandler[] {
     if (!/^\d{4}-\d{2}$/.test(month)) return refuse(400, 'VALIDATION_FAILED', 'month', 'INVALID_FORMAT');
     return HttpResponse.json(answer(db, entity, month));
   };
+  const ofRun = (id: unknown, answer: (run: PayrollRun) => object) => {
+    const run = db.runs.find((one) => one.id === id);
+    return run ? HttpResponse.json({ run_id: run.id, ...answer(run) }) : refuse(404, 'NOT_FOUND', 'run_id', 'NOT_FOUND');
+  };
   return [
+    http.get('*/v1/payroll/runs/:run/activity', ({ params }) => ofRun(params.run, (run) => ({ items: activityOf(db, run) }))),
+    http.get('*/v1/payroll/runs/:run/added-people', ({ params }) => ofRun(params.run, (run) => ({ since: run.calculated_at ?? run.created_at, items: addedTo(db, run) }))),
+    http.get('*/v1/payroll/months/of-employee', ({ request }) => monthsOfEmployee(db, new URL(request.url).searchParams)),
     http.get('*/v1/payroll/months/check', ({ request }) => (db.month?.busy ? refuse(409, 'CONFLICT', 'month', 'PAYROLL_BUSY') : read(request.url, check))),
     http.get('*/v1/payroll/months/overview', ({ request }) => {
       const query = new URL(request.url).searchParams;

@@ -193,7 +193,8 @@ describe('the month page names the groups with a month never run', () => {
       'href',
       `/payroll/runs?entity=${LIVE.id}&group=${api.factory.id}&new=${api.lastMonth}`,
     );
-    expect(block.getByText(/فلا يُصرف لهم راتبه من أي مسير/)).toBeInTheDocument();
+    // Somebody placed there may have left since: nobody is called unpaid (q1133-3).
+    expect(block.getByText(/وليس لها مسير لذلك الشهر\. الخطوات والفحص/)).toBeInTheDocument();
     expect(block.getByText(/أنشئ مسير المجموعة لذلك الشهر، ثم أكمله وأقفله، أو تخطَّ الشهر من صفحة المسير/)).toBeInTheDocument();
     // Said once on the page, although both answers carry it.
     expect(screen.getAllByText(FACTORY)).toHaveLength(1);
@@ -276,7 +277,7 @@ describe('a new run after a month the group never ran (409 MEMBER_MONTH_UNRUN)',
     const month = sayMonth(api.lastMonth);
     expect(
       await dialog.findByText(
-        `لم يُنشأ المسير: في هذه المجموعة موظفون في ${month}، وليس لها مسير لذلك الشهر، فلم يُصرف لهم راتبه. أنشئ مسير ${month} أولًا، ثم أقفله أو تخطَّ شهره من صفحته، وبعدها أنشئ مسير الشهر الذي اخترته.`,
+        `لم يُنشأ المسير: في هذه المجموعة موظفون في ${month}، وليس لها مسير لذلك الشهر. أنشئ مسير ${month} أولًا، ثم أقفله أو تخطَّ شهره من صفحته، وبعدها أنشئ مسير الشهر الذي اخترته.`,
       ),
     ).toBeInTheDocument();
     expect(dialog.queryByText(/MEMBER_MONTH_UNRUN|unrun_month/)).toBeNull();
