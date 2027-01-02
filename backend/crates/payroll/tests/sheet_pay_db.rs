@@ -4289,8 +4289,8 @@ async fn days_typed_off_move_the_price_of_a_day_in_a_split_month() {
     w.db.drop_database().await;
 }
 
-/// November, closed: 6,000.00 a month until the 15th and 7,500.00 from the 16th, paid from its day, fifteen days taken off by hand and the
-/// absence of the 8th. Together 15 x 200.00 and 250.00.
+/// November, closed: 6,000.00 a month until the 10th and 7,500.00 from the 11th, paid from its day, ten days taken off by hand and the
+/// absence of the 8th. Together 10 x 200.00 and 250.00.
 async fn a_split_november_with_days_by_hand(w: &World) -> Uuid {
     let owner = caller(&w.owner);
     let from_its_day = CalculationSettingsInput {
@@ -4300,10 +4300,10 @@ async fn a_split_november_with_days_by_hand(w: &World) -> Uuid {
     calculation_settings::set(&w.module, &owner, &meta(), None, &from_its_day)
         .await
         .unwrap();
-    raised_from(w, w.absent, nov(16), 650_000).await;
+    raised_from(w, w.absent, nov(11), 650_000).await;
     confirm(w).await;
     let november = run_of(w, MONTH).await;
-    let off = by_hand(w.absent, EntryKind::Deduction, (None, Some(15)));
+    let off = by_hand(w.absent, EntryKind::Deduction, (None, Some(10)));
     payroll::runs::add_entry(&w.module, &owner, &meta(), november, &off)
         .await
         .unwrap();
@@ -4324,7 +4324,7 @@ async fn december_with_the_day(w: &World) -> (Uuid, i64) {
 }
 
 /// q1094-3: a correction takes the days by hand away. Whether a salary gave the absence back before it or after it, the two are what the
-/// sixteen days took, 3,250.00, and not 50.00 more.
+/// eleven days took, 2,250.00, and not 50.00 more.
 #[tokio::test]
 async fn days_by_hand_taken_away_by_a_correction_never_pay_a_day_twice() {
     for settled_before in [false, true] {
@@ -4355,14 +4355,14 @@ async fn days_by_hand_taken_away_by_a_correction_never_pay_a_day_twice() {
             (december_with_the_day(&w).await.1, corrected)
         };
         let expected = if settled_before {
-            (25_000, 300_000)
+            (25_000, 200_000)
         } else {
-            (20_000, 305_000)
+            (20_000, 205_000)
         };
         assert_eq!((given, corrected), expected);
         if settled_before {
             // q1094-5: December is reopened and worked out again. The correction took 50.00 for the day at what it was worth beside the
-            // fifteen days, so December gives that again.
+            // ten days, so December gives that again.
             let input = payroll::reopen::PayrollRunReopenInput {
                 reason: REASON.into(),
                 expected_reopen_count: 0,
@@ -4389,7 +4389,7 @@ async fn days_by_hand_beside_a_settled_day_stay() {
         let owner = caller(&w.owner);
         let november = a_split_november_with_days_by_hand(&w).await;
         // The data of today pay more than November did, and the correction of that is taken back.
-        let (_, saved) = raised_from(&w, w.absent, nov(16), 800_000).await;
+        let (_, saved) = raised_from(&w, w.absent, nov(11), 800_000).await;
         let why = corrections::PayslipCorrectionCancelReason::Mistake;
         corrections::cancel(&w.module, &owner, &meta(), saved[0].correction_id, why)
             .await
