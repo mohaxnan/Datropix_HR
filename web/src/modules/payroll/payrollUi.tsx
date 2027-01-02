@@ -77,7 +77,7 @@ export interface NamedLine {
   code: string;
   name_ar?: string | null;
   name_en?: string | null;
-  /** Of the days before joining and of annual leave: of which allowance. */
+  /** Of the days before joining, of annual leave and before a salary change: of which allowance. */
   of_code?: string | null;
 }
 
@@ -98,6 +98,7 @@ export function useLineLabel(names: readonly Payslip['component_names'][number][
     // With the name that allowance has on this payslip, as its PDF.
     if (code === 'JOINER_DIFFERENCE_ALLOWANCE' && of_code) return t('beforeJoining', { name: labelOf(of_code) });
     if (code === 'PAID_LEAVE_ALLOWANCE' && of_code) return t('onLeave', { name: labelOf(of_code) });
+    if (code === 'SALARY_CHANGE_ALLOWANCE' && of_code) return t('beforeChange', { name: labelOf(of_code) });
     const frozen = facts?.component_names?.find((name) => name.code === code);
     if (frozen) return pick(frozen.name_ar, frozen.name_en);
     const own = names.find((name) => name.code === code);

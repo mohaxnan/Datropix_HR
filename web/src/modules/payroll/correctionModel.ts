@@ -68,9 +68,9 @@ export function parseValue(unit: ValueUnit, input: string): number | null {
 export const inputOf = (unit: ValueUnit, value: number): string =>
   unit === 'DAYS' ? String(value) : unit === 'MINUTES' ? formatHours(value) : sarInputValue(value);
 
-/** What the line says now, in the unit HR types. */
-export const valueOf = (line: PayslipCorrectionLine, unit: ValueUnit): number =>
-  unit === 'AMOUNT' ? line.right_amount : (line.right_quantity ?? 0);
+/** What the line says now, in the unit HR types; null = it has half a day, and only whole days can be typed. */
+export const valueOf = (line: PayslipCorrectionLine, unit: ValueUnit): number | null =>
+  unit === 'AMOUNT' ? line.right_amount : unit === 'DAYS' && line.right_quantity_x100 != null ? null : (line.right_quantity ?? 0);
 
 export interface Draft {
   start: PayslipCorrectionStart;
@@ -109,7 +109,7 @@ export const withStart = (draft: Draft, start: PayslipCorrectionStart): Draft =>
 });
 
 export const isChangedLine = (line: PayslipCorrectionLine): boolean =>
-  line.wrong_amount !== line.right_amount || line.wrong_quantity !== line.right_quantity;
+  line.wrong_amount !== line.right_amount || line.wrong_quantity !== line.right_quantity || (line.wrong_quantity_x100 ?? null) !== (line.right_quantity_x100 ?? null);
 
 const has = (failure: ApiFailure, ...codes: string[]) => failure.details.some(({ code }) => codes.includes(code));
 
@@ -117,8 +117,22 @@ const has = (failure: ApiFailure, ...codes: string[]) => failure.details.some(({
 export function refusalOf(failure: ApiFailure | null): string | null {
   if (!failure) return null;
   const known = ['OWN_PAYSLIP', 'NOT_LOCKED', 'NOT_IN_RUN', 'NO_CONTRACT', 'FORMULA_STOPPED', 'WAGE_UNKNOWN', 'USE_SHEET', 'NO_DIFFERENCE', 'TOO_MANY', 'IN_SENT_RUN', 'LATER_CORRECTION', 'NOT_LEFT', 'NOTHING_OWED', 'PAYMENT_WAY_NOT_ALLOWED'];
+  if (has(failure, 'DAY_IN_SENT_RUN')) return 'DAY_IN_SENT_RUN';
+  if (has(failure, 'DAY_PRICED')) return 'DAY_PRICED';
   return known.find((code) => has(failure, code)) ?? (has(failure, 'CANCELLED') ? 'CLOSED' : null);
 }
+
+/** The run that a refusal names, by its month and where it stands. */
+export function runInTheWay(failure: ApiFailure | null): { month: string; status: string } | null {
+  for (const { field, code } of failure?.details ?? []) {
+    const month = /^(?:sent|priced)_month:(\d{4}-\d{2})$/.exec(field)?.[1];
+    if (month) return { month, status: code };
+  }
+  return null;
+}
+
+/** Something of it is open although no run owes money: overtime that is paid by hand. */
+export const onlyByHand = (one: Pick<PayslipCorrection, 'salary_change' | 'still_owed'>): boolean => one.still_owed === 0 && !!one.salary_change?.outside_run;
 
 /** The other start helps with these. */
 export const OTHER_START: Readonly<Record<string, PayslipCorrectionStart>> = { NOT_IN_RUN: 'PAID', NO_CONTRACT: 'PAID', FORMULA_STOPPED: 'PAID', WAGE_UNKNOWN: 'DATA' };
@@ -138,5 +152,5 @@ export function waysToClose(one: PayslipCorrection, all: readonly PayslipCorrect
   const sent = one.settlements.some(({ run_status }) => run_status === 'REVIEWED' || run_status === 'APPROVED');
   const locked = one.settlements.some(({ run_status }) => run_status === 'LOCKED');
   const later = all.some((other) => other.run_id === one.run_id && other.employee.id === one.employee.id && other.seq > one.seq && stands(other));
-  return { mistake: !sent && !locked && !later, settled: !sent && one.waits_for === 'FINAL_SETTLEMENT' && one.still_owed > 0 };
+  return { mistake: !sent && !locked && !later, settled: !sent && one.waits_for === 'FINAL_SETTLEMENT' && (one.still_owed > 0 || onlyByHand(one)) };
 }

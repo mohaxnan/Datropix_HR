@@ -15,7 +15,7 @@ import { OutsideOvertimeSteps } from '../OutsideRun';
 import { OvertimeSteps } from '../OvertimeExplanation';
 import { outsideOvertime } from '../overtimeHours';
 import { LineFormula, StoppedNote } from '../formula/LineFormula';
-import { PRIOR_OVERPAYMENT, carriedOf, formatHours, formatSar, itemKey } from '../payrollModel';
+import { PRIOR_OVERPAYMENT, carriedOf, formatHours, formatSar, isSalaryChange, itemKey, pricedAfterChange } from '../payrollModel';
 import type { PayLine, Payslip, RunEntry } from '../payrollTypes';
 import { CorrectedNote, Sar, entryText, quantityText } from '../payrollUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
@@ -24,6 +24,8 @@ import { EntryTrail } from './EntryTrail';
 import { NoValue } from './NoValue';
 import type { RunMonth } from './runMonth';
 import { type Fact, FactRows, PersonHead, SideDrawer, Steps } from './SideDrawer';
+import { SalaryChanges } from './SalaryChanges';
+import { changesBehind } from './changesInMonth';
 import { SourceButtons } from './SourceDrawer';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 
@@ -124,6 +126,8 @@ export function AmountDrawer({
   const quantity = lines.length === 1 || sameDays ? lines[0]! : null;
   // The column stands for every type of loan; his own has its name.
   const title = quantity?.code === 'LOAN_PAYOUT' ? lineLabel(quantity) : label;
+  /** His pay changed inside the month, and this item is of it: from when, from how much, and who entered it (T-0280 S7). */
+  const salaryChanges = changesBehind(payslip.facts, lines);
   const facts: Fact[] = [
     { label: t('drawer.amount'), value: withheld ? <NoValue why={t('drawer.notKnown')} /> : <Sar halalas={amount} unit /> },
     // Several loans paid out in one run: each with the name of its type. The days of several allowances: each by itself.
@@ -142,6 +146,10 @@ export function AmountDrawer({
           ...(payslip.social_insurance.insurable_wage === null ? [] : [{ label: t('person.insurance.wage'), value: <Sar halalas={payslip.social_insurance.insurable_wage} unit /> }]),
           { label: t('person.insurance.employer'), value: <Sar halalas={payslip.social_insurance.employer_share} unit /> },
         ]
+      : []),
+    // What the basic salary was on which days of the month, in a payslip that does not name its changes.
+    ...(line.code === 'SALARY_CHANGE_BASIC' && salaryChanges.length === 0
+      ? (payslip.facts.attendance?.rates?.stretches ?? []).map(({ days, monthly_basic }) => ({ label: t('drawer.stretch', { days: t('payslip.days', { count: days }) }), value: <Sar halalas={monthly_basic} unit /> }))
       : []),
     ...(stopped || sourceless || withheld || mixed ? [] : [{ label: t('drawer.source'), value: t(source === 'entered' ? 'drawer.byHand' : `panel.source.${source}`) }]),
   ];
@@ -183,6 +191,8 @@ export function AmountDrawer({
           <InsuranceBasis payslip={payslip} />
         </>
       ) : null}
+      {salaryChanges.length > 0 ? <SalaryChanges key={`${person.id} ${run.calculated_at}`} runId={run.id} payslip={payslip} changes={salaryChanges} labelOf={(code) => lineLabel({ code })} /> : null}
+      {pricedAfterChange(payslip.lines, lines) ? <p className="text-sm text-muted-foreground">{t('changeNote')}</p> : null}
       <StoppedNote payslip={payslip} code={line.code} />
       {entries.map((entry) => (
         <div key={entry.id} className="flex flex-col gap-2 text-sm" data-entry={entry.id}>
@@ -233,8 +243,8 @@ export function AmountDrawer({
         </InlineMessage>
       ) : null}
       <SourceButtons run={run} payslip={payslip} code={line.code} source={source} whose={whose} onLoans={onLoans} />
-      {/* Who changed what is a record of the whole company: a role in the group does not open it. */}
-      {mayTrail ? (
+      {/* Who changed what is a record of the whole company: a role in the group does not open it. Who changed the salary stands above. */}
+      {mayTrail && !(isSalaryChange(line) && salaryChanges.length > 0) ? (
         <EntryTrail
           // The history of one person is never shown under the name of the next.
           key={`${person.id} ${item}`}

@@ -12,7 +12,7 @@ import { FormDialog, Notice, usePick } from '@/modules/approvals/approvalsUi';
 import { saveBlob } from '@/modules/letters/lettersModel';
 import { usePdfLanguage } from '@/modules/me/meUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
-import { isChangedLine, mayCorrect, refusalOf, waysToClose } from './correctionModel';
+import { isChangedLine, mayCorrect, onlyByHand, refusalOf, runInTheWay, waysToClose } from './correctionModel';
 import { CorrectionBadge, DifferenceSentence, Quantity } from './correctionUi';
 import { PAYROLL_PATHS } from './paths';
 import { payrollApi } from './payrollApi';
@@ -135,7 +135,8 @@ export function CorrectionCard({
         {t('fix.net.paid')}: <Sar halalas={one.figures.wrong_net} unit /> · {t('fix.net.right')}: <Sar halalas={one.figures.right_net} unit />
       </p>
       {one.still_owed > 0 && one.still_owed !== Math.abs(difference) ? <p><RiyalText>{t('fix.stillOwed', { amount: formatSar(one.still_owed) })}</RiyalText></p> : null}
-      {one.still_owed > 0 && one.waits_for ? (
+      <RaiseNote correction={one} />
+      {(one.still_owed > 0 || onlyByHand(one)) && one.waits_for ? (
         <InlineMessage tone={one.waits_for === 'FINAL_SETTLEMENT' ? 'warning' : 'info'}>{t(`fix.waits.${one.waits_for}`)}</InlineMessage>
       ) : null}
       {one.settlements.length > 0 ? (
@@ -166,11 +167,11 @@ export function CorrectionCard({
               <span className="flex gap-4 text-end">
                 <span>
                   <span className="text-xs text-muted-foreground">{t('fix.col.paid')}</span> <Sar halalas={line.wrong_amount} />
-                  <Quantity value={line.wrong_quantity} unit={line.unit} />
+                  <Quantity value={line.wrong_quantity} exact={line.wrong_quantity_x100} unit={line.unit} />
                 </span>
                 <span>
                   <span className="text-xs text-muted-foreground">{t('fix.col.right')}</span> <Sar halalas={line.right_amount} />
-                  <Quantity value={line.right_quantity} unit={line.unit} />
+                  <Quantity value={line.right_quantity} exact={line.right_quantity_x100} unit={line.unit} />
                 </span>
               </span>
             </li>
@@ -218,6 +219,28 @@ export function CorrectionCard({
         />
       ) : null}
     </article>
+  );
+}
+
+/** Made by a salary change dated in this closed month (T-0280 S7): what comes with it and is in no amount here. */
+function RaiseNote({ correction: { salary_change: change } }: { correction: PayslipCorrection }) {
+  const { t } = usePayrollTranslation();
+  if (!change) return null;
+  const { insurable_wage_before: was, insurable_wage_now: now, outside_run: hand } = change;
+  return (
+    <div data-raise="" className="flex flex-col gap-1">
+      <p>{t('fix.raise.title')}</p>
+      {was !== null && now !== null && was !== now ? (
+        <p>
+          <RiyalText>{t('fix.raise.insured', { was: formatSar(was), now: formatSar(now) })}</RiyalText>
+        </p>
+      ) : null}
+      {hand ? (
+        <InlineMessage tone="warning">
+          <RiyalText>{t(hand.difference < 0 ? 'fix.raise.handLess' : 'fix.raise.hand', { amount: formatSar(Math.abs(hand.difference)) })}</RiyalText>
+        </InlineMessage>
+      ) : null}
+    </div>
   );
 }
 
@@ -269,7 +292,9 @@ function CloseDialog({
   const client = useApiClient();
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
+  const monthLabel = useMonthLabel();
   const refused = refusalOf(failure);
+  const inTheWay = runInTheWay(failure);
   const texts = reason === 'MISTAKE' ? 'fix.mistake' : 'fix.settle';
 
   async function submit() {
@@ -285,7 +310,7 @@ function CloseDialog({
   return (
     <FormDialog
       title={t(`${texts}.title`)}
-      description={<RiyalText>{t(`${texts}.text`, { amount: formatSar(one.still_owed) })}</RiyalText>}
+      description={<RiyalText>{t(reason === 'FINAL_SETTLEMENT' && onlyByHand(one) ? 'fix.settle.textHand' : `${texts}.text`, { amount: formatSar(one.still_owed) })}</RiyalText>}
       saving={saving}
       failure={refused ? null : failure}
       denied={t('amountsRight.deniedBoth')}
@@ -298,9 +323,10 @@ function CloseDialog({
       dismissLabel={refused ? t('drop.close') : t('fix.notNow')}
       hideSubmit={refused !== null}
     >
+      {reason === 'MISTAKE' && one.salary_change && !refused ? <InlineMessage>{t('fix.raise.kept')}</InlineMessage> : null}
       {refused ? (
         <InlineMessage tone="warning" role="alert">
-          {t(`fix.refused.${refused}`)}
+          {t(`fix.refused.${refused}`, { month: inTheWay ? monthLabel(inTheWay.month) : '', status: inTheWay ? t(`editSalary.closed.${inTheWay.status}`, { defaultValue: '' }) : '' })}
         </InlineMessage>
       ) : null}
     </FormDialog>

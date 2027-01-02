@@ -516,8 +516,8 @@ describe('on a phone', () => {
 
 describe('how differences are shown, for the whole pay group (T-0280 S7)', () => {
   const OFFICER = grantedPermissions([...READ, PERMISSION.payrollComponentManage]);
-  const FOLD = { name: /طريقة عرض الفروق/ };
-  const DROPPED = 'لم تُحفظ طريقة عرض الفروق التي اخترتها، وبقيت كما هي للمجموعة.';
+  const FOLD = { name: /إعدادات الفروق/ };
+  const DROPPED = 'لم تُحفظ إعدادات الفروق التي اخترتها، وبقيت كما هي للمجموعة.';
   const LAYOUT = 'شكل الجدول';
   type Drawer = Awaited<ReturnType<typeof customise>>;
   const joinerIn = async (drawer: Drawer) => within(await drawer.findByRole('group', { name: 'الأيام قبل المباشرة' }));
@@ -536,8 +536,8 @@ describe('how differences are shown, for the whole pay group (T-0280 S7)', () =>
     expect((await joinerIn(drawer)).getByText(/يسري على المسيرات التي تُنشأ من الآن/)).toBeVisible();
     await user.click((await joinerIn(drawer)).getByRole('radio', { name: 'في عمود مستقل' }));
     await user.click(drawer.getByRole('button', { name: 'حفظ التغييرات' }));
-    expect(await screen.findByText('حُفظت طريقة عرض الفروق للمجموعة، وتسري على المسيرات التي تُنشأ من الآن.')).toBeVisible();
-    expect(store.saved).toEqual([{ pay_group_id: group, input: { day_basis: 'DAYS_30', proration: null, joiner_difference: 'OWN_LINES', paid_leave_difference: null } }]);
+    expect(await screen.findByText('حُفظت إعدادات الفروق للمجموعة، وتسري على المسيرات التي تُنشأ من الآن.')).toBeVisible();
+    expect(store.saved).toEqual([{ pay_group_id: group, input: { day_basis: 'DAYS_30', proration: null, joiner_difference: 'OWN_LINES', paid_leave_difference: null, salary_change_in_month: null } }]);
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
@@ -550,7 +550,22 @@ describe('how differences are shown, for the whole pay group (T-0280 S7)', () =>
     await user.click((await leaveIn(drawer)).getByRole('radio', { name: 'في عمود مستقل' }));
     expect((await joinerIn(drawer)).getByRole('radio', { name: 'ضمن الراتب الأساسي والبدلات' })).toBeChecked();
     await user.click(drawer.getByRole('button', { name: 'حفظ التغييرات' }));
-    await waitFor(() => expect(store.saved.map(({ input }) => input)).toEqual([{ day_basis: null, proration: null, joiner_difference: null, paid_leave_difference: 'OWN_LINES' }]));
+    await waitFor(() => expect(store.saved.map(({ input }) => input)).toEqual([{ day_basis: null, proration: null, joiner_difference: null, paid_leave_difference: 'OWN_LINES', salary_change_in_month: null }]));
+  });
+
+  it('what a raise inside the month pays is chosen beside them, and says that it changes the pay (S7 c)', async () => {
+    const api = setup();
+    const store = calcSettingsOf(api.db);
+    const { user } = api.show(OFFICER);
+    await table();
+    const drawer = await drawerOf(user);
+    const raise = within(await drawer.findByRole('group', { name: 'تغيير الراتب خلال الشهر' }));
+    expect(raise.getByRole('radio', { name: 'الشهر كله بالراتب الجديد' })).toBeChecked();
+    expect(raise.getByText(/هذا الاختيار يغيّر ما يُدفع/)).toBeVisible();
+    expect((await joinerIn(drawer)).getByText('لا يغيّر الإجمالي ولا الخصومات ولا الصافي.')).toBeVisible();
+    await user.click(raise.getByRole('radio', { name: 'من يوم التغيير' }));
+    await user.click(drawer.getByRole('button', { name: 'حفظ التغييرات' }));
+    await waitFor(() => expect(store.saved.map(({ input }) => input.salary_change_in_month)).toEqual(['FROM_ITS_DAY']));
   });
 
   it('the standard table does not touch the setting of the group, and says that the choice was not saved', async () => {
@@ -597,11 +612,11 @@ describe('how differences are shown, for the whole pay group (T-0280 S7)', () =>
     const drawer = await drawerOf(user);
     await user.click(await (await joinerIn(drawer)).findByRole('radio', { name: 'في عمود مستقل' }));
     await user.click(drawer.getByRole('button', { name: 'حفظ التغييرات' }));
-    expect(await drawer.findByText(/لا نعرف هل حُفظت طريقة عرض الفروق/)).toBeVisible();
+    expect(await drawer.findByText(/لا نعرف هل حُفظت إعدادات الفروق/)).toBeVisible();
     expect((await joinerIn(drawer)).getByRole('radio', { name: 'في عمود مستقل' })).toBeChecked();
     // Leaving it there does not turn "not known" into "not saved" (q1051-7).
     await user.click(drawer.getByRole('button', { name: 'العودة للجدول الافتراضي' }));
-    expect(await screen.findByText(/^لم يصل رد على حفظ طريقة عرض الفروق، فلا نعرف هل حُفظت/)).toBeVisible();
+    expect(await screen.findByText(/^لم يصل رد على حفظ إعدادات الفروق، فلا نعرف هل حُفظت/)).toBeVisible();
     expect(screen.queryByText(DROPPED)).toBeNull();
   });
 
@@ -617,13 +632,13 @@ describe('how differences are shown, for the whole pay group (T-0280 S7)', () =>
         }),
       ],
     });
-    const NOT_KNOWN = /^لم يصل رد على حفظ طريقة عرض الفروق، فلا نعرف هل حُفظت/;
+    const NOT_KNOWN = /^لم يصل رد على حفظ إعدادات الفروق، فلا نعرف هل حُفظت/;
     const { user } = api.show(OFFICER);
     await table();
     const drawer = await drawerOf(user);
     await user.click(await (await joinerIn(drawer)).findByRole('radio', { name: 'في عمود مستقل' }));
     await user.click(drawer.getByRole('button', { name: 'حفظ التغييرات' }));
-    expect(await drawer.findByText(/لا نعرف هل حُفظت طريقة عرض الفروق/)).toBeVisible();
+    expect(await drawer.findByText(/لا نعرف هل حُفظت إعدادات الفروق/)).toBeVisible();
     await user.click(drawer.getByRole('button', { name: 'إلغاء' }));
     expect(await screen.findByText(NOT_KNOWN)).toBeVisible();
 
@@ -631,11 +646,11 @@ describe('how differences are shown, for the whole pay group (T-0280 S7)', () =>
     const again = await drawerOf(user);
     await user.click(await (await joinerIn(again)).findByRole('radio', { name: 'ضمن الراتب الأساسي والبدلات' }));
     await user.click(again.getByRole('button', { name: 'حفظ التغييرات' }));
-    expect(await again.findByText(/لا نعرف هل حُفظت طريقة عرض الفروق/)).toBeVisible();
+    expect(await again.findByText(/لا نعرف هل حُفظت إعدادات الفروق/)).toBeVisible();
     await waitFor(() => expect(again.getByRole('button', { name: 'حفظ التغييرات' })).toBeEnabled());
     lose = false;
     await user.click(again.getByRole('button', { name: 'حفظ التغييرات' }));
-    expect(await screen.findByText(/^حُفظت طريقة عرض الفروق للمجموعة/)).toBeVisible();
+    expect(await screen.findByText(/^حُفظت إعدادات الفروق للمجموعة/)).toBeVisible();
     expect(screen.queryByText(NOT_KNOWN)).toBeNull();
     expect(calcSettingsOf(api.db).saved.map(({ input }) => input.joiner_difference)).toEqual(['IN_PAY']);
   });

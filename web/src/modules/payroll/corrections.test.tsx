@@ -139,6 +139,18 @@ describe('correcting a locked payslip (T-0203)', () => {
     expect(await screen.findByText(/القسيمة صحيحة/)).toBeInTheDocument();
   });
 
+  it('half a day is shown as it is, and is not typed over as a whole one (q1066-4)', async () => {
+    const api = setup();
+    api.slip.lines.push({ code: 'ABSENCE', kind: 'DEDUCTION', amount: 35_000, quantity: 3, quantity_x100: 350, unit: 'DAYS', rate_bp: null });
+    const { user } = api.form();
+    await user.click(await screen.findByRole('radio', { name: /ابدأ من القسيمة/ }));
+    expect((await screen.findAllByText('3.5 يوم')).length).toBeGreaterThan(0);
+    await user.click(screen.getByRole('button', { name: /^اكتب الصحيح: خصم الغياب/ }));
+    const field = within(await screen.findByRole('dialog')).getByLabelText(/الأيام الصحيحة/);
+    expect(field).toHaveValue('');
+    expect(field).toHaveAccessibleDescription(/المسجّل الآن 3\.5 يوم\. هنا تُكتب الأيام الكاملة فقط/);
+  });
+
   it('on a phone every line is a card with its buttons', async () => {
     setWidth(false);
     const api = setup();
