@@ -19,22 +19,22 @@ export function useDoneText() {
     settled({ loan: next, settled_amount, repeated }: EarlySettlement, problem: FileResult | null, where: 'here' | 'inFile', changed = false): string {
       const already = repeated || changed ? [t('settle.already', { amount: formatSar(settled_amount), remaining: formatSar(next.outstanding) }), ...(changed ? [t('settle.changedNotSaved')] : [])].join(' ') : null;
       if (problem) {
-        const why = { MAYBE: 'Maybe', LOST: 'Lost', OTHER: 'Other' };
-        const what = problem === 'MAYBE' || problem === 'LOST' || problem === 'OTHER' ? t(`inFile.settlements.file${why[problem]}`) : t('inFile.settlements.fileFailed', { why: tFiles(`problem.${problem}`, { n: 10 }) });
-        return [...(already ? [already] : []), what, t(`inFile.settlements.addFile${where === 'here' ? 'Here' : 'InFile'}`)].join(' ');
+        const why = { MAYBE: 'Maybe', LOST: 'Lost', HELD_BACK: 'Other' };
+        const what = problem === 'MAYBE' || problem === 'LOST' || problem === 'HELD_BACK' ? t(`inFile.settlements.file${why[problem]}`) : t('inFile.settlements.fileFailed', { why: tFiles(`problem.${problem}`, { n: 10 }) });
+        return [...(already ? [already] : []), what, t(`inFile.settlements.${problem === 'HELD_BACK' ? 'addOther' : problem === 'MAYBE' || where === 'inFile' ? 'addFile' : 'addLost'}${where === 'here' ? 'Here' : 'InFile'}`)].join(' ');
       }
       if (already) return already;
       if (next.stage === 'REPAID') return t('settle.done');
       if (next.in_payroll === next.outstanding) return t('settle.donePartial', { remaining: formatSar(next.in_payroll) });
       return t('settle.donePart', { amount: formatSar(settled_amount), remaining: formatSar(next.outstanding) });
     },
-    /** `before` = the loan as it was; `changed`: forgiven by an earlier try, whose reason stands. */
-    forgiven(before: Loan, { loan: next, forgiven_amount, left_in_payroll: left, repeated }: LoanForgiving, changed: boolean): string {
+    /** `held` = what payroll runs held before it; `changed`: forgiven by an earlier try, whose reason stands. */
+    forgiven(held: readonly number[], { loan: next, forgiven_amount, left_in_payroll: left, repeated }: LoanForgiving, changed: boolean): string {
       return [
         t(repeated || changed ? 'forgive.already' : next.stage === 'FORGIVEN' ? 'forgive.done' : 'forgive.donePart', { amount: formatSar(forgiven_amount) }),
         ...(changed ? [t('forgive.firstReason')] : []),
         ...(left > 0 ? [t('forgive.left', { amount: formatSar(left) })] : []),
-        ...(leftARun(before, next) ? [t('forgive.recalculate')] : []),
+        ...(leftARun(held, next) ? [t('forgive.recalculate')] : []),
       ].join(' ');
     },
     paidOut(loan: Loan, next: Loan): string {

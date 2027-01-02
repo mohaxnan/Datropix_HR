@@ -10,6 +10,7 @@ import { RiyalText } from '@/modules/payroll/RiyalText';
 import { LoanDetails } from '@/modules/payroll/run/loans/LoanDetails';
 import { CancelLoanDialog, RescheduleDialog } from '../ChangeDialogs';
 import { ForgiveDialog } from '../ForgiveDialog';
+import { ForgivingFound } from '../ForgivingFound';
 import { LOAN_PAPER_OWNER_TYPE, RequestFilesButton, hasRequestFiles, mayOpenPapers } from '../LoanPapers';
 import { AddToLoanDialog } from '../LoanWords';
 import { loansApi } from '../loansApi';
@@ -23,7 +24,7 @@ import { useLoanTypeName } from '../useLoanTypeName';
 import { useLoansTranslation } from '../useLoansTranslation';
 import { usePayoutRun } from '../usePayoutRun';
 import { Settlements } from './Settlements';
-import { useHolders } from './useHolders';
+import { useHolders, useMayForgive } from './useHolders';
 
 type Dialog = 'disburse' | 'way' | 'reschedule' | 'add' | 'cancel' | 'settle' | 'forgive';
 
@@ -54,6 +55,7 @@ export function FileLoan({ loan, whose, name, own, known, onLoan, onClose }: { l
   /** The request the dialog opened with: it keeps its link when it is closed meanwhile, and the server refuses a second payment. */
   const [answering, setAnswering] = useState<LoanChangeRequest | null>(null);
   const allowed = loanActions(loan, { own, can });
+  const mayForgive = useMayForgive(loan, allowed.forgive, revision);
   const manages = known && !own && can(PERMISSION.loansManage);
   const open = loan.status === 'PENDING' || loan.status === 'ACTIVE';
 
@@ -79,7 +81,7 @@ export function FileLoan({ loan, whose, name, own, known, onLoan, onClose }: { l
     { key: 'reschedule', label: t('reschedule.open'), icon: ListRestartIcon, may: known && allowed.reschedule },
     { key: 'add', label: t('words.add'), icon: PlusIcon, may: manages && open },
     { key: 'cancel', label: t('cancel.open'), may: known && allowed.cancel && !(payoutRun?.known && !payoutRun.open) },
-    { key: 'forgive', label: t('forgive.open'), icon: HandHeartIcon, may: known && allowed.forgive },
+    { key: 'forgive', label: t('forgive.open'), icon: HandHeartIcon, may: known && mayForgive },
   ];
   const offered = actions.filter(({ may }) => may);
   const papers = known && open && (own || mayOpenPapers(can));
@@ -136,6 +138,7 @@ export function FileLoan({ loan, whose, name, own, known, onLoan, onClose }: { l
         whose={
           <>
             {whose}
+            {known && !own && dialog !== 'forgive' ? <ForgivingFound loan={loan} /> : null}
             <div ref={said} role="status" className="empty:hidden">
               {notice ? (
                 <InlineMessage tone={notice.tone}>
@@ -172,7 +175,7 @@ export function FileLoan({ loan, whose, name, own, known, onLoan, onClose }: { l
         />
       ) : null}
       {dialog === 'forgive' ? (
-        <ForgiveDialog {...dialogProps} requestWaits={approved !== null} onForgiven={(result, changed) => saved(result.loan, doneText.forgiven(loan, result, changed), changed ? 'warning' : 'success')} />
+        <ForgiveDialog {...dialogProps} requestWaits={approved !== null} onForgiven={(result, changed, held) => saved(result.loan, doneText.forgiven(held, result, changed), changed ? 'warning' : 'success')} />
       ) : null}
     </>
   );

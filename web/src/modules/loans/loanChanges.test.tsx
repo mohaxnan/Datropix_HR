@@ -256,6 +256,8 @@ describe('the answer of a change is lost (q1029-1)', () => {
     // This server keeps no files.
     const said = await screen.findByText(/Add it in the employee's file: open the loan in the pay tab/);
     expect(said.closest('[class*="warning"]')).not.toBeNull();
+    expect(said).toHaveTextContent(/the file was not uploaded/);
+    expect(said).not.toHaveTextContent(/changed payment/);
     expect(api.db.settlements.get(loan.id)).toHaveLength(1);
   });
 
@@ -405,6 +407,75 @@ describe('one key for one early payment, until its answer is known (q1040-1)', (
     blind = false;
     await user.click(dialog.getByRole('button', { name: LOOK }));
     expect(await screen.findByText(/^This payment was already recorded the first time: 2,000\.00 SAR.*What you changed after that was not saved\./)).toBeInTheDocument();
+  });
+
+  /** The payment is recorded, its answer is lost and the payments cannot be read; `back` ends that. */
+  async function inDoubt() {
+    const seen = { blind: false, files: 0 };
+    const api = mockApi(
+      [
+        http.get('*/v1/loans/:id/settlements', () => (seen.blind ? HttpResponse.error() : undefined)),
+        http.post('*/v1/files*', () => {
+          seen.files += 1;
+          return undefined;
+        }),
+      ],
+      { ...HR, lost: (request) => posts('/settle')(request) && (seen.blind = true) },
+    );
+    const { user } = open(api, REPAYING);
+    const start = async () => {
+      await user.click(await button('Early settlement'));
+      const dialog = await dialogOf('Settle the loan early');
+      return { dialog, look: () => user.click(dialog.getByRole('button', { name: LOOK })), file: () => user.upload(dialog.getByLabelText(/^File of the payment/), new File(['%PDF-1.7 synthetic'], 'slip.pdf', { type: 'application/pdf' })) };
+    };
+    const first = await start();
+    const { dialog } = first;
+    await waitFor(() => expect(dialog.getByLabelText(/^Payment date/)).toBeEnabled());
+    await user.click(dialog.getByRole('radio', { name: 'A part of it' }));
+    await user.type(dialog.getByLabelText(/^Amount in SAR/), '2000');
+    await user.type(dialog.getByLabelText(/^Payment date/), api.db.today);
+    await user.selectOptions(dialog.getByLabelText(/^Payment method/), 'CASH');
+    await user.type(dialog.getByLabelText(/^Note/), 'Paid at the desk');
+    await user.click(dialog.getByRole('button', { name: 'Record payment' }));
+    await dialog.findByRole('button', { name: LOOK });
+    return { user, start, first, back: () => void (seen.blind = false), seen };
+  }
+  const NOT_SAVED = /What you changed after that was not saved\./;
+
+  it.each(['effect', 'note'] as const)('only the %s is another one: that is said, and the chosen file goes to the payment (q1050-7)', async (change) => {
+    const { user, first, back, seen } = await inDoubt();
+    if (change === 'effect') await user.click(first.dialog.getByRole('radio', { name: 'The same number at a lower amount' }));
+    else await user.clear(first.dialog.getByLabelText(/^Note/));
+    await first.file();
+    back();
+    await first.look();
+    const said = await screen.findByText(NOT_SAVED);
+    expect(said).toHaveTextContent(/^This payment was already recorded the first time: 2,000\.00 SAR/);
+    expect(said).not.toHaveTextContent(/you chose it for the changed payment/);
+    expect(seen.files).toBe(1);
+  });
+
+  it('another amount: its file is held back, and may be added only if it belongs to the recorded payment (q1050-7)', async () => {
+    const { user, first, back, seen } = await inDoubt();
+    const amount = first.dialog.getByLabelText(/^Amount in SAR/);
+    await user.clear(amount);
+    await user.type(amount, '1500');
+    await first.file();
+    back();
+    await first.look();
+    const said = await screen.findByText(NOT_SAVED);
+    expect(said).toHaveTextContent(/The file you chose was not added.*If it belongs to the recorded payment, add it in the employee's file/);
+    expect(seen.files).toBe(0);
+  });
+
+  it('a reopened dialog does not know the note: left empty, nothing is said to be unsaved (q1050-7)', async () => {
+    const { user, start, first, back } = await inDoubt();
+    await user.click(first.dialog.getByRole('button', { name: 'Cancel' }));
+    const again = await start();
+    back();
+    await again.look();
+    expect(await screen.findByText(/^A payment of 2,000\.00 SAR is recorded/)).toBeInTheDocument();
+    expect(screen.queryByText(NOT_SAVED)).toBeNull();
   });
 
   it('another amount, and the first payment cannot be found: nothing more can be sent from here', async () => {

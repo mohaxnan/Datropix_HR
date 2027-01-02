@@ -26,7 +26,7 @@ export function useSentence(): (entry: LoanTimelineEntry, all: readonly LoanTime
   return (entry, all) => {
     // A loan that was forgiven in part or whole is closed, never repaid.
     if (entry.kind === 'COMPLETED' && all.some(({ kind }) => kind === 'FORGIVEN')) return t('timeline.closed');
-    if (entry.kind === 'FORGIVEN' && entry.month === entry.to_month) return t('timeline.forgivenOne', { amount: entry.amount === null ? '—' : formatSar(entry.amount), month: entry.month ? monthLabel(entry.month) : '—' });
+    if (entry.kind === 'FORGIVEN' && entry.month === entry.to_month) return t((entry.count ?? 1) > 1 ? 'timeline.forgivenMonth' : 'timeline.forgivenOne', { count: entry.count ?? 1, amount: entry.amount === null ? '—' : formatSar(entry.amount), month: entry.month ? monthLabel(entry.month) : '—' });
     if (entry.kind === 'PAYOUT_DUE_CHANGED') {
       const { due_before: was, due_after: now } = entry;
       return t(now ? (was ? 'timeline.PAYOUT_DUE_CHANGED' : 'timeline.dueSet') : 'timeline.dueGone', { before: was ? dates.civil(was) : '—', after: now ? dates.civil(now) : '—' });

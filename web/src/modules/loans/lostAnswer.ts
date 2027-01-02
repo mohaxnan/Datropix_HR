@@ -9,7 +9,7 @@ import type { EarlySettlement, Loan, LoanForgiving, LoanInput, LoanSettlement, S
  * What the server shows after an answer was lost. `moved`: the schedule is another one now and does not say whose change it
  * was. `unknown`: it could not be read. `changed`: what is saved is not what was sent or stands in the form last.
  */
-export type Look<T> = { kind: 'saved'; data: T; changed?: boolean } | { kind: 'notSaved' } | { kind: 'moved' } | { kind: 'unknown' };
+export type Look<T> = { kind: 'saved'; data: T; changed?: boolean; /** Not even the same payment: a file that was chosen later is not its file. */ other?: boolean } | { kind: 'notSaved' } | { kind: 'moved' } | { kind: 'unknown' };
 /** `taken`: the server has what was sent first, and it is not among what can be read: nothing more is sent (KEY_REUSED). */
 export type Doubt = Exclude<Look<unknown>['kind'], 'saved'> | 'taken';
 
@@ -39,15 +39,18 @@ export interface PaymentAttempt {
   file: boolean;
 }
 
+export type ShownPayment = Omit<SentPayment, 'schedule_version'> & { note?: string | null };
+
 /** The server works out "all that is left", so any amount may be the answer to it. */
 const isSame = (row: LoanSettlement, sent: Omit<SentPayment, 'schedule_version'>) => (sent.amount === null || row.amount === sent.amount) && row.paid_on === sent.paid_on && row.method === sent.method && (row.reference ?? null) === (sent.reference ?? null);
 
 /**
  * An early payment that was not there before (`known`) and is as one of those sent. The loan is read first: when the payment
  * is not there then, the next try goes with the version of that reading, so a payment that arrives late makes the server
- * refuse it (q1029-8). `attempt` = it as it is after this. `shown` = what stands in the form now, null = nothing that could be sent.
+ * refuse it (q1029-8). `attempt` = it as it is after this. `shown` = what stands in the form now, null = nothing that could be sent;
+ * its `note` is left out when the note that was sent is not known any more.
  */
-export async function lookForPayment(client: ApiClient, loanId: string, attempt: PaymentAttempt, shown: Omit<SentPayment, 'schedule_version'> | null): Promise<{ seen: Look<EarlySettlement>; attempt: PaymentAttempt }> {
+export async function lookForPayment(client: ApiClient, loanId: string, attempt: PaymentAttempt, shown: ShownPayment | null): Promise<{ seen: Look<EarlySettlement>; attempt: PaymentAttempt }> {
   const unknown = { seen: { kind: 'unknown' }, attempt } as const;
   const first = await callApi(() => loansApi.get(client, loanId));
   if (!first.ok) return unknown;
@@ -59,23 +62,32 @@ export async function lookForPayment(client: ApiClient, loanId: string, attempt:
   if (!mine) return { seen: { kind: 'notSaved' }, attempt: { ...attempt, version, sent: attempt.sent.filter((one) => one.schedule_version === version) } };
   const now = await callApi(() => loansApi.get(client, loanId));
   if (!now.ok) return unknown;
-  return { seen: { kind: 'saved', data: { loan: now.data, payment_id: mine.id, settled_amount: mine.amount, left_in_payroll: now.data.in_payroll }, changed: !shown || !isSame(mine, shown) }, attempt };
+  const other = !shown || !isSame(mine, shown);
+  // The server keeps no effect for a payment of everything that was open.
+  const changed = other || (mine.effect !== null && mine.effect !== shown.effect) || (shown.note !== undefined && shown.note !== mine.note);
+  return { seen: { kind: 'saved', data: { loan: now.data, payment_id: mine.id, settled_amount: mine.amount, left_in_payroll: now.data.in_payroll }, changed, other }, attempt };
 }
 
-/** A forgiving whose answer is not known. `before`: what was forgiven of the loan until then. `sent`: the schedule each try was for. `key`: as of a payment. */
+/** A forgiving whose answer is not known. `before`: what was forgiven of the loan until then. `held`: the installments runs held then. `sent`: the schedule each try was for. `key`: as of a payment. */
 export interface ForgiveAttempt {
   key: string;
   before: number;
+  held: readonly number[];
   sent: readonly number[];
 }
 
-/** More is forgiven than before: whoever did it, nothing more is to be sent. */
-export async function lookForForgiving(client: ApiClient, loanId: string, attempt: ForgiveAttempt): Promise<{ seen: Look<LoanForgiving>; attempt: ForgiveAttempt }> {
+/** More is forgiven than before: whoever did it, nothing more is to be sent. `reason` = what stands in the form now: when it is not the recorded one, that is said (q1050-1). */
+export async function lookForForgiving(client: ApiClient, loanId: string, attempt: ForgiveAttempt, reason: string): Promise<{ seen: Look<LoanForgiving>; attempt: ForgiveAttempt }> {
   const now = await callApi(() => loansApi.get(client, loanId));
   if (!now.ok) return { seen: { kind: 'unknown' }, attempt };
   const loan = now.data;
   const more = (loan.forgiven ?? 0) - attempt.before;
-  if (more > 0) return { seen: { kind: 'saved', data: { forgiven_amount: more, left_in_payroll: loan.in_payroll, loan } }, attempt };
+  if (more > 0) {
+    const history = reason ? await callApi(() => loansApi.timeline(client, loanId)) : null;
+    if (history && !history.ok) return { seen: { kind: 'unknown' }, attempt };
+    const recorded = history?.data.items.filter(({ kind }) => kind === 'FORGIVEN').at(-1)?.reason;
+    return { seen: { kind: 'saved', data: { forgiven_amount: more, left_in_payroll: loan.in_payroll, loan }, changed: reason !== '' && recorded !== reason }, attempt };
+  }
   return { seen: { kind: 'notSaved' }, attempt: { ...attempt, sent: attempt.sent.filter((version) => version === loan.schedule_version) } };
 }
 

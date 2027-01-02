@@ -9,11 +9,13 @@ export function ForgivenNote({ loan, own, className }: { loan: Loan; own: boolea
   const { t } = useLoansTranslation();
   const open = loan.open_after_forgiving;
   if (!open) return null;
-  const free = freeInstallments(loan).length > 0;
-  const text = t(free ? 'forgiven.openFree' : 'forgiven.openHeld', { amount: formatSar(loan.forgiven ?? 0), open: formatSar(open) });
+  // Of several runs one may have let its installments go, and another not (q1050-3).
+  const free = freeInstallments(loan).reduce((sum, { amount }) => sum + amount, 0);
+  const held = open - free;
+  const text = t(free <= 0 ? 'forgiven.openHeld' : held > 0 ? 'forgiven.openBoth' : 'forgiven.openFree', { amount: formatSar(loan.forgiven ?? 0), open: formatSar(open), held: formatSar(held), free: formatSar(free) });
   return (
     <InlineMessage tone="info" className={className}>
-      {free && !own ? `${text} ${t('forgiven.again')}` : text}
+      {free > 0 && !own ? `${text} ${t(held > 0 ? 'forgiven.againPart' : 'forgiven.again', { free: formatSar(free) })}` : text}
     </InlineMessage>
   );
 }
