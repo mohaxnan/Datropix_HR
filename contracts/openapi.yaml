@@ -14674,7 +14674,7 @@ paths:
       responses:
         "200":
           description: >-
-            Every active pay group in one month, on one page (T-0278): its people, its run, how many people the last calculation left out, the step to do now and the earlier open month a new run would be refused with. Of every legal entity, or of one; an unknown legal entity has no groups. Calculates nothing. 400 `month` INVALID_FORMAT. Needs payroll.run.read.
+            Every active pay group in one month, on one page (T-0278): its people, its run, how many people the last calculation left out, the step to do now and the earlier open month a new run would be refused with. With the six steps and whom each waits for, every month the group never ran, and how many salaries of the last calculation are in order (T-0280). Of every legal entity, or of one; an unknown legal entity has no groups. Calculates nothing. 400 `month` INVALID_FORMAT. Needs payroll.run.read.
           content:
             application/json:
               schema:
@@ -14712,6 +14712,104 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PayrollMonthState"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/months/of-employee:
+    get:
+      tags:
+        - payroll
+      operationId: getPayrollMonthsOfEmployee
+      description: |-
+        Which pay group pays an employee in each month, and in which run he is (T-0280). A month with a payslip is that of its run; any other month follows where he is placed. Calculates nothing.
+        Needs `payroll.run.read`; a payroll manager of a group sees the months his groups pay. 400 `from`, `to` INVALID_FORMAT, `to` BEFORE_FROM, TOO_LONG (more than 24 months). 404 unknown employee, also of another company.
+      parameters:
+        - name: employee_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: from
+          in: query
+          description: The first month, `YYYY-MM`.
+          required: true
+          schema:
+            type: string
+            pattern: ^\d{4}-\d{2}$
+        - name: to
+          in: query
+          description: The last month, `YYYY-MM`; at most 24 months in all.
+          required: true
+          schema:
+            type: string
+            pattern: ^\d{4}-\d{2}$
+      responses:
+        "200":
+          description: The months somebody pays him in, oldest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollEmployeeMonths"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/added-people:
+    get:
+      tags:
+        - payroll
+      operationId: listPayrollRunAddedPeople
+      description: |-
+        Whom the next calculation of an open run pays and the last one did not (T-0280); for a run that was never calculated, who was added or placed in its group since it was opened. Calculates nothing.
+        Needs `payroll.run.read`, or a role in the run's pay group. 404 unknown run, also of another company.
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Who came since, by employee code.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollRunAddedPeople"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/activity:
+    get:
+      tags:
+        - payroll
+      operationId: listPayrollRunActivity
+      description: |-
+        What was done with the run, by whom and when (T-0280), newest first: opened, calculated, sent, decided, locked, reopened, skipped, and the files that left. Changes of amounts are in the history of each person's entries.
+        Needs `payroll.run.read`, or a role in the run's pay group. A reason or comment is null with `reason_withheld` true for a reader who may not read it. 404 unknown run, also of another company.
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The activity log, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollRunActivity"
         default:
           description: Any error, in the standard error format.
           content:
@@ -47032,6 +47130,209 @@ components:
                 The run of the month as the run list shows it; null when there is none. `is_trial` tells a trial run from a live
                 one: a group has at most one run a month, live or trial.
             - type: "null"
+        steps:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayrollMonthStep"
+          description: |-
+            The six steps of the month state for this group: its people, its run and where it takes attendance from (T-0280). The payroll
+            managers of the group are among those a step waits for, as far as their role goes. ATTENDANCE is DONE once the sheet of the
+            legal entity is confirmed. Empty for a skipped month and for a calculated trial run; a trial run has no SEND, APPROVE and
+            LOCK. Always sent.
+        unrun_months:
+          type: array
+          items:
+            type: string
+          description: |-
+            `YYYY-MM`, oldest first: every month up to this one for which somebody is placed in the group and which it never ran (T-0280).
+            A skipped month counts as run, a trial run does not. Empty for a group without placed people. Always sent.
+        health:
+          oneOf:
+            - $ref: "#/components/schemas/PayrollMonthHealth"
+              description: |-
+                How many salaries the last calculation found in order (T-0280). Null without a calculation (no run, DRAFT, SKIPPED) and once
+                the run is LOCKED. Always sent.
+            - type: "null"
+    PayrollRunActivityAction:
+      type: string
+      description: |-
+        What was done with a run. OUT_OF_DATE: The sending was refused because the pay of somebody changed since: it asks for a new calculation. SENT: Sent for approval. APPROVED: A step of the approval was approved. RETURNED: The approver sent it back. SEND_CANCELLED: The sending was taken back. REOPENED: By hand (`reason_code` REOPENED_BY_HAND), or a lock that was refused because something changed since. SKIPPED: The month was skipped. BANK_FILE: The bank file was made. SUMMARY_FILE: The report of the run was made.
+      enum: [ CREATED, CALCULATED, OUT_OF_DATE, SENT, APPROVED, REJECTED, RETURNED, SEND_CANCELLED, LOCKED, REOPENED, SKIPPED, UNSKIPPED, BANK_FILE, SUMMARY_FILE ]
+    PayrollRunActivityItem:
+      type: object
+      description: |-
+        One thing that was done with a run.
+      required: [ at, action, actor_kind, by, step, people_count, net_total, reason_code, reason, reason_withheld ]
+      properties:
+        at:
+          $ref: "#/components/schemas/Timestamp"
+        action:
+          $ref: "#/components/schemas/PayrollRunActivityAction"
+        actor_kind:
+          $ref: "#/components/schemas/ActorKind"
+          description: |-
+            USER, or SYSTEM / PLATFORM when no member of the company did it (a time limit of the approval).
+        by:
+          oneOf:
+            - $ref: "#/components/schemas/EmployeeRef"
+              description: |-
+                Who did it, by his employee record today; null when the user has none.
+            - type: "null"
+        step:
+          type: [integer, "null"]
+          format: int32
+          description: |-
+            APPROVED, REJECTED, RETURNED, SEND_CANCELLED: the step of the approval.
+        people_count:
+          type: [integer, "null"]
+          format: int64
+          description: |-
+            CALCULATED: people with a payslip.
+        net_total:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+              description: |-
+                CALCULATED, SENT, LOCKED: the net of the whole run then.
+            - type: "null"
+        reason_code:
+          type: [string, "null"]
+          description: |-
+            OUT_OF_DATE, REOPENED: why, as a code.
+        reason:
+          type: [string, "null"]
+          description: |-
+            What was written: the reason of a skipped month or of a reopening, the comment of a decision. Null when nothing was, and for
+            a reader who may not read it. The reason of a reopening is read with `payroll.run.reopen` or `platform.audit.read`, and by
+            whoever wrote it; the comment of a decision by whoever took part in the request, and with `approvals.request.read` for the
+            whole company.
+        reason_withheld:
+          type: boolean
+          description: |-
+            Something was written, and this reader may not read it.
+    PayrollRunActivity:
+      type: object
+      description: |-
+        The activity log of a run.
+      required: [ run_id, items ]
+      properties:
+        run_id:
+          type: string
+          format: uuid
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayrollRunActivityItem"
+          description: |-
+            Newest first. Empty for a run whose acts were not recorded (demo data).
+    PayrollRunAddedPerson:
+      type: object
+      description: |-
+        Somebody the last calculation of a run does not have.
+      required: [ employee, hire_date, moved_from_group ]
+      properties:
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        hire_date:
+          $ref: "#/components/schemas/CivilDate"
+        moved_from_group:
+          oneOf:
+            - $ref: "#/components/schemas/PayslipMovedFrom"
+              description: |-
+                The pay group that paid him last, when it was another one; null when none did. Its fields are null for a reader who may
+                not see that group.
+            - type: "null"
+    PayrollRunAddedPeople:
+      type: object
+      description: |-
+        Who came to a run since its last calculation.
+      required: [ run_id, since, items ]
+      properties:
+        run_id:
+          type: string
+          format: uuid
+        since:
+          $ref: "#/components/schemas/Timestamp"
+          description: |-
+            The last calculation, or the opening of a run that was never calculated.
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayrollRunAddedPerson"
+          description: |-
+            By employee code. The next calculation pays them. Empty for a run that is LOCKED or SKIPPED.
+    PayrollEmployeeMonth:
+      type: object
+      description: |-
+        One month of an employee.
+      required: [ month, pay_group_id, legal_entity_id, name_ar, name_en, is_default, run_id, run_status, is_trial, has_payslip ]
+      properties:
+        month:
+          type: string
+          description: |-
+            `YYYY-MM`.
+        pay_group_id:
+          type: string
+          format: uuid
+        legal_entity_id:
+          type: string
+          format: uuid
+        name_ar:
+          type: string
+        name_en:
+          type: [string, "null"]
+        is_default:
+          type: boolean
+        run_id:
+          type: [string, "null"]
+          format: uuid
+          description: |-
+            The run of the group in this month; null when there is none.
+        run_status:
+          oneOf:
+            - $ref: "#/components/schemas/RunStatus"
+            - type: "null"
+        is_trial:
+          type: boolean
+          description: |-
+            That run is a trial run.
+        has_payslip:
+          type: boolean
+          description: |-
+            He has a payslip in that run. False also before its first calculation, and when he came after it.
+    PayrollEmployeeMonths:
+      type: object
+      description: |-
+        The months of an employee.
+      required: [ employee, items ]
+      properties:
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayrollEmployeeMonth"
+          description: |-
+            The months of the range in which somebody pays him, oldest first. Who may not know of leavers is told nothing after the month
+            the group runs next, as in the overview of a month.
+    PayrollMonthHealth:
+      type: object
+      description: |-
+        The salaries of a calculated run that are in order, as the check of the month judges them (`stopped_count` there): from the stored
+        payslips, with the bank account and identity number on file now. What changed since the calculation is known only to the check.
+      required: [ people_count, stopped_count, calculated_at ]
+      properties:
+        people_count:
+          type: integer
+          format: int64
+          description: |-
+            People with a payslip.
+        stopped_count:
+          type: integer
+          format: int64
+          description: |-
+            Of these: people with something that stops their salary or the sending of the run.
+        calculated_at:
+          $ref: "#/components/schemas/Timestamp"
     PayrollMonthOverview:
       type: object
       description: >-

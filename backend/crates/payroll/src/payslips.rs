@@ -744,6 +744,20 @@ pub struct PayslipMovedFrom {
     pub name_en: Option<String>,
 }
 
+impl PayslipMovedFrom {
+    /// `seen`: the groups the reader may see; None = every one.
+    pub(crate) fn of(group: &crate::pay_groups::NamedGroup, seen: Option<&[Uuid]>) -> Self {
+        if seen.is_some_and(|seen| !seen.contains(&group.id)) {
+            return PayslipMovedFrom::default();
+        }
+        PayslipMovedFrom {
+            id: Some(group.id),
+            name_ar: Some(group.name_ar.clone()),
+            name_en: group.name_en.clone(),
+        }
+    }
+}
+
 /// The bank of an account at a bank in the Kingdom, without the number.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -957,17 +971,9 @@ pub async fn list_as(
         // None: every group of the company.
         let seen = groups_with(&mut tx, caller, GroupRight::View).await?;
         for person in &mut employees {
-            person.moved_from_group = moved.get(&person.employee_id).map(|group| {
-                let shown = seen.as_ref().is_none_or(|seen| seen.contains(&group.id));
-                if !shown {
-                    return PayslipMovedFrom::default();
-                }
-                PayslipMovedFrom {
-                    id: Some(group.id),
-                    name_ar: Some(group.name_ar.clone()),
-                    name_en: group.name_en.clone(),
-                }
-            });
+            person.moved_from_group = moved
+                .get(&person.employee_id)
+                .map(|group| PayslipMovedFrom::of(group, seen.as_deref()));
         }
     }
     if reads_people && listing.with_identity {

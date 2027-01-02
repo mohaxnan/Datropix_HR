@@ -2422,6 +2422,30 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             None,
             HR,
         ),
+        // T-0280: the months of a person, who came to a run and what was done with it.
+        case(
+            "GET",
+            "/v1/payroll/months/of-employee",
+            format!(
+                "/v1/payroll/months/of-employee?employee_id={employee}&from=2026-01&to=2026-03"
+            ),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/runs/{run_id}/added-people",
+            format!("/v1/payroll/runs/{draft}/added-people"),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/runs/{run_id}/activity",
+            format!("/v1/payroll/runs/{draft}/activity"),
+            None,
+            HR,
+        ),
         case(
             "GET",
             "/v1/payroll/runs/{run_id}",

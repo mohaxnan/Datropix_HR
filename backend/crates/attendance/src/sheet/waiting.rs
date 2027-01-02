@@ -81,13 +81,28 @@ pub async fn for_pay(
 /// The members who can confirm a sheet of `entity`: the active holders of `time.sheet.confirm` for the whole company
 /// or for this legal entity.
 pub async fn may_confirm(tx: &mut TenantTx, entity: Uuid) -> Result<Vec<Uuid>, AppError> {
-    let entity = Subject {
-        membership_id: None,
-        legal_entity_id: Some(entity),
-        org_units: Vec::new(),
-        managers: Vec::new(),
-    };
-    Ok(Holders::of(tx, SHEET_CONFIRM).await?.covering(&entity))
+    let mut of_each = may_confirm_each(tx, &[entity]).await?;
+    Ok(of_each.remove(&entity).unwrap_or_default())
+}
+
+/// [`may_confirm`] of several legal entities; the rights are read once (T-0280).
+pub async fn may_confirm_each(
+    tx: &mut TenantTx,
+    entities: &[Uuid],
+) -> Result<HashMap<Uuid, Vec<Uuid>>, AppError> {
+    let holders = Holders::of(tx, SHEET_CONFIRM).await?;
+    Ok(entities
+        .iter()
+        .map(|entity| {
+            let subject = Subject {
+                membership_id: None,
+                legal_entity_id: Some(*entity),
+                org_units: Vec::new(),
+                managers: Vec::new(),
+            };
+            (*entity, holders.covering(&subject))
+        })
+        .collect())
 }
 
 /// Whom a sheet waits for.

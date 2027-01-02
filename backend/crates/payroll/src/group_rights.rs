@@ -247,6 +247,27 @@ pub(crate) async fn roles_of(
         .collect())
 }
 
+/// (pay group, membership, role) of every active payroll manager whose role gives one of `rights` in that group. One statement.
+pub(crate) async fn managers_with(
+    tx: &mut TenantTx,
+    rights: &[GroupRight],
+) -> Result<Vec<(Uuid, Uuid, GroupRole)>, AppError> {
+    let rows: Vec<(Uuid, Uuid, String)> = sqlx::query_as(
+        "SELECT g.pay_group_id, g.membership_id, g.role FROM payroll_pay_group_managers g \
+           JOIN user_memberships m ON m.tenant_id = g.tenant_id AND m.id = g.membership_id \
+         WHERE g.tenant_id = $1 AND m.status = 'active'",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the managers of pay groups"))?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|(group, member, role)| Some((group, member, GroupRole::from_db(&role)?)))
+        .filter(|(_, _, role)| rights.iter().any(|right| role.gives(*right)))
+        .collect())
+}
+
 async fn by_role(
     tx: &mut TenantTx,
     caller: &Caller<'_>,

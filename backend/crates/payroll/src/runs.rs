@@ -60,6 +60,8 @@ pub const RUN_OUT_OF_DATE: Action = Action::new("payroll.run.out_of_date");
 pub const RUN_LOCKED: Action = Action::new("payroll.run.lock");
 /// The run went back to CALCULATED: a refused lock (T-0219) or a returned approval (T-0185).
 pub const RUN_REOPENED: Action = Action::new("payroll.run.reopen");
+/// The `reason` code of a reopening that the return of its approval caused.
+pub(crate) const APPROVAL_RETURNED: &str = "APPROVAL_RETURNED";
 pub const ENTRY_CREATED: Action = Action::new("payroll.entry.create");
 pub const ENTRY_UPDATED: Action = Action::new("payroll.entry.update");
 pub const ENTRY_DELETED: Action = Action::new("payroll.entry.delete");
@@ -2061,7 +2063,7 @@ async fn reopen_returned(
             entity_id: Some(run_id),
             before: Some(json!({ "status": run.status })),
             after: Some(json!({
-                "status": RunStatus::Calculated, "reason": "APPROVAL_RETURNED",
+                "status": RunStatus::Calculated, "reason": APPROVAL_RETURNED,
                 "approval_request_id": approval,
             })),
         },
