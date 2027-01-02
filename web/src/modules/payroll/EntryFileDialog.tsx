@@ -73,7 +73,14 @@ export function EntryFileDialog({ run, onClose, onCalculate }: { run: PayrollRun
             {saved ? <SavedResult state={state} saved={saved} draft={draft} /> : <CheckResult state={state} check={check!} />}
           </div>
         ) : (
-          <Start state={state} />
+          <>
+            {run.last_entry_file ? (
+              <p className="flex justify-between gap-4 rounded-card border border-border bg-muted px-4 py-3 text-sm">
+                {t('lastFile.acceptedLast')} <span className="font-semibold tabular-nums">{run.last_entry_file.saved}</span>
+              </p>
+            ) : null}
+            <Start state={state} />
+          </>
         )}
         {/* Below a long list too, the answer to the last button is in view. */}
         <div className="sticky -bottom-6 -mx-6 -mb-6 mt-auto flex flex-col gap-3 border-t border-border bg-card px-6 py-3">
@@ -307,7 +314,7 @@ function RefusedActions({ state }: { state: EntryFile }) {
 }
 
 /** Rows shown before "show all": the file may have a thousand. */
-const FIRST_ROWS = 20;
+export const FIRST_ROWS = 20;
 
 function RowGroup({ title, text, rows, children }: { title: string; text: ReactNode; rows: readonly EntryFileRow[]; children?: ReactNode }) {
   const { t } = usePayrollTranslation();
@@ -361,13 +368,19 @@ function FileRow({ row }: { row: EntryFileRow }) {
       {row.new_name ? <p className="text-info-fg">{t('excel.newName')}</p> : null}
       {row.note ? <p className="break-words text-muted-foreground">{row.note}</p> : null}
       {row.same_name_in_run ? <p className="text-warning-fg">{t('excel.sameName')}</p> : null}
-      {row.problems.map(({ field, code }) => (
-        <p key={field} className="text-danger-fg">
-          {t([`excel.problem.${field}.${code}`, `excel.problem.${field}.other`, 'excel.problem.row.other'])}
-        </p>
-      ))}
+      <RowProblems problems={row.problems} />
     </li>
   );
+}
+
+/** Why a row is refused, each reason on its line. */
+export function RowProblems({ problems }: { problems: EntryFileRow['problems'] }) {
+  const { t } = usePayrollTranslation();
+  return problems.map(({ field, code }) => (
+    <p key={field} className="text-danger-fg">
+      {t([`excel.problem.${field}.${code}`, `excel.problem.${field}.other`, 'excel.problem.row.other'])}
+    </p>
+  ));
 }
 
 // --- after the save --------------------------------------------------------------------------------

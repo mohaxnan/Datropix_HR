@@ -13,7 +13,7 @@ import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
 import { renderScreen } from '@/test/fakeApi';
 import { PayrollRunPage } from '../PayrollRunPage';
 import { formatSar } from '../payrollModel';
-import { openLeftOut } from './runPageTestKit';
+import { openLeftOut, rowNote } from './runPageTestKit';
 
 // The payslip beside the table, who is new, a run that changed meanwhile, the move of a left-out person and cells of 0.00
 // that open (T-0280 S5, part 3).
@@ -107,6 +107,40 @@ it('only who joined in the month of the run is marked as new', async () => {
   const nameCell = (id: string) => within(within(rowOf(id)).getByRole('rowheader'));
   await waitFor(() => expect(nameCell(first!.employee_id).getByText('جديد هذا الشهر')).toBeVisible());
   expect(nameCell(second!.employee_id).queryByText('جديد هذا الشهر')).toBeNull();
+});
+
+it('who was moved into the group is marked, with the old group where its name may be known', async () => {
+  const api = setup();
+  const [first, second, third] = api.slips();
+  for (const slip of [first!, second!, third!]) api.person(slip.employee_id).hire_date = `${shiftMonth(api.run.month, -3)}-01`;
+  api.db.movedFrom = new Map([
+    [first!.employee_id, { id: '11111111-0000-4000-8000-000000000001', name_ar: 'مجموعة الفروع', name_en: null }],
+    [second!.employee_id, { id: null, name_ar: null, name_en: null }],
+  ]);
+  const { user } = api.show();
+  await table();
+  const nameCell = (id: string) => within(within(rowOf(id)).getByRole('rowheader'));
+  expect(nameCell(first!.employee_id).getByText('موظف منقول')).toBeVisible();
+  expect(nameCell(second!.employee_id).getByText('موظف منقول')).toBeVisible();
+  expect(nameCell(third!.employee_id).queryByText('موظف منقول')).toBeNull();
+  expect(await rowNote(user, rowOf(first!.employee_id))).toHaveTextContent('من مجموعة «مجموعة الفروع»');
+  await user.keyboard('{Escape}');
+  expect(await rowNote(user, rowOf(second!.employee_id))).toHaveTextContent('من مجموعة أخرى');
+});
+
+it('an amount closes in the new view and leads back in the old one', async () => {
+  const api = setup();
+  const id = api.slips()[0]!.employee_id;
+  const { user } = api.show();
+  await table();
+  const last = async () => {
+    await user.click(within(cellOf(id, 'BASIC')).getAllByRole('button')[0]!);
+    return within(await screen.findByRole('dialog', { name: /الأساسي/ })).getAllByRole('button').map((button) => button.textContent);
+  };
+  expect(await last()).toContain('إغلاق');
+  await user.keyboard('{Escape}');
+  await user.click(screen.getByRole('switch', { name: 'جدول الرواتب الجديد' }));
+  expect(await last()).toContain('عودة');
 });
 
 describe('a run that changed meanwhile', () => {

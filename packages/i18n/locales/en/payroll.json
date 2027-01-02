@@ -3267,7 +3267,10 @@
       "ending": "Service is ending",
       "lastDay": "Last day of service: {{date}}",
       "own": "Custom",
-      "keys": "The left and right arrow keys move between the cells of an employee, those of 0.00 included. Enter opens the cell."
+      "keys": "The left and right arrow keys move between the cells of an employee, those of 0.00 included. Enter opens the cell.",
+      "moved": "Moved employee",
+      "movedFrom": "Moved to this run from the group “{{group}}”. This is the first month paid here.",
+      "movedNoName": "Moved to this run from another group. This is the first month paid here."
     },
     "tabs": {
       "label": "Who the table shows",
@@ -5490,5 +5493,21 @@
     "note": "Recorded for information and not part of the net. Nothing records here whether it was paid.",
     "total": "Total",
     "also": "With the same name {{amount}} SAR is to be paid to this employee by hand outside the run and is not in this amount. It is in the list of what was entered."
+  },
+  "lastFile": {
+    "title": "Last uploaded file",
+    "details": "View details",
+    "accepted": "Accepted",
+    "refused": "Refused",
+    "already": "Saved before",
+    "at": "Uploaded on",
+    "by": "Uploaded by",
+    "acceptedLast": "Entries accepted in the last file",
+    "hint": "These rows weren't saved. Correct them in your file and upload it again: what was saved isn't added twice.",
+    "uploadFixed": "Upload the corrected file",
+    "uploadOther": "Upload another file",
+    "noRight": "Only people who can enter amounts in this run can see the refused rows.",
+    "closed": "Refused rows are shown only while the run is open.",
+    "moved": "The last file changed or the run was closed since this page was opened. Refresh the page to see where it stands now."
   }
 }

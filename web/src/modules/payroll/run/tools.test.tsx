@@ -458,8 +458,9 @@ describe('the report', () => {
     await table();
     await openSummary(shown.user);
     const line = document.querySelector('[data-report-company]')!;
-    const first = api.run.legal_entity_id.endsWith('1');
-    expect(line).toHaveTextContent(first ? 'شركة المثال للتجارة · السجل التجاري: 1010000001 · رقم المنشأة: 1-1000001' : 'مؤسسة النموذج للخدمات');
+    // The title has the name already.
+    expect(line.textContent).not.toContain('شركة المثال للتجارة');
+    expect(line).toHaveTextContent('السجل التجاري: 1010000001 · رقم المنشأة: 1-1000001');
   });
 
   it('the file at the head and at the end, the approved titles, and the symbol of the riyal (q974-3, q974-4)', async () => {

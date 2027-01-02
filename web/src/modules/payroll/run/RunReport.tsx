@@ -70,7 +70,7 @@ export function RunReport({ run, entityName, company, summary, outdated, downloa
                   </>
                 ) : null}
               </DialogPrimitive.Description>
-              {company ? <CompanyLine company={company} /> : null}
+              {company ? <CompanyLine company={company} title={name} /> : null}
             </div>
             <div className="flex flex-wrap items-center gap-3 print:hidden">
               {download}
@@ -99,25 +99,30 @@ export function RunReport({ run, entityName, company, summary, outdated, downloa
 
 type Company = Pick<Schemas['LegalEntity'], 'name_ar' | 'name_en' | 'cr_number' | 'mhrsd_establishment_no'>;
 
-/** Whose report it is, for whoever gets it on paper: the legal entity with the numbers that are recorded for it. */
-function CompanyLine({ company }: { company: Company }) {
+/** Whose report it is, for whoever gets it on paper: the recorded numbers of the legal entity, and its name where the title has another one. */
+function CompanyLine({ company, title }: { company: Company; title: string }) {
   const { t } = usePayrollTranslation();
   const pick = usePick();
   const numbers = [
     ['cr', company.cr_number],
     ['mhrsd', company.mhrsd_establishment_no],
   ] as const;
-  return (
+  const name = pick(company.name_ar, company.name_en);
+  const parts = [
+    ...(name === title ? [] : [<span key="name">{name}</span>]),
+    ...numbers.flatMap(([key, number]) =>
+      number
+        ? [
+            <span key={key}>
+              {t(`tools.report.${key}`)} <bdi dir="ltr">{number}</bdi>
+            </span>,
+          ]
+        : [],
+    ),
+  ];
+  return parts.length === 0 ? null : (
     <p data-report-company="" className="mt-1 text-sm text-muted-foreground">
-      {pick(company.name_ar, company.name_en)}
-      {numbers.map(([key, number]) =>
-        number ? (
-          <span key={key}>
-            {' · '}
-            {t(`tools.report.${key}`)} <bdi dir="ltr">{number}</bdi>
-          </span>
-        ) : null,
-      )}
+      {parts.flatMap((part, index) => (index > 0 ? [' · ', part] : [part]))}
     </p>
   );
 }

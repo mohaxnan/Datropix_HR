@@ -79,6 +79,8 @@ const GOSI_CAP = 4_500_000;
 export type HeldByRun = Partial<Record<'loan_installments' | 'loan_payouts' | 'penalties' | 'refunds' | 'corrections' | 'attendance_differences', number>>;
 
 export interface PayrollDb {
+  /** Who was moved into the group of his run this month, and from which (T-0280 S5). */
+  movedFrom?: Map<string, NonNullable<PayslipEmployee['moved_from_group']>>;
   /** The uploaded files (`filesHandlers`), when the screen shows the files of the entries. */
   files: FilesDb | null;
   people: PeopleDb;
@@ -1023,8 +1025,9 @@ function rowFacts(db: PayrollDb, slip: Payslip, withIdentity = false): PayslipEm
     employment_kind: contractOf(db, slip.employee_id)?.employment_kind ?? 'FULL_TIME',
     business_unit_name_ar: business?.name_ar ?? null,
     business_unit_name_en: business?.name_en ?? null,
-    // Only the payslip list fills it in.
+    // Only the payslip list fills them in.
     end_date: null,
+    moved_from_group: null,
     ...(!withIdentity || db.hidesIdentity
       ? {}
       : db.damagedIdentity?.has(slip.employee_id)
@@ -1314,7 +1317,7 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       const { id, name_ar, name_en } = MOCK_LEGAL_ENTITIES.find((entity) => entity.id === run.legal_entity_id)!;
       return HttpResponse.json({
         ...page,
-        employees: page.items.map((slip) => ({ ...rowFacts(db, slip, url.searchParams.get('with_identity') === 'true'), ...(url.searchParams.get('with_bank') === 'true' && !db.hidesIdentity ? { bank: bankFact(db, slip.employee_id) } : {}), end_date: db.people.employees.find(({ id }) => id === slip.employee_id)?.end_date ?? null })),
+        employees: page.items.map((slip) => ({ ...rowFacts(db, slip, url.searchParams.get('with_identity') === 'true'), ...(url.searchParams.get('with_bank') === 'true' && !db.hidesIdentity ? { bank: bankFact(db, slip.employee_id) } : {}), end_date: db.people.employees.find(({ id }) => id === slip.employee_id)?.end_date ?? null, moved_from_group: db.movedFrom?.get(slip.employee_id) ?? null })),
         establishment: { legal_entity_id: id, name_ar, name_en, gosi_registration_no: '900000001' },
       });
     }),

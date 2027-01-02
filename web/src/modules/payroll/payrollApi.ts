@@ -226,6 +226,8 @@ export const payrollApi = {
     client.POST('/v1/payroll/runs/{run_id}/entries-excel', { params: { ...run(runId), query: { check } }, ...excelBody(content) }),
   refusedEntryRows: (client: ApiClient, runId: string, content: ArrayBuffer) =>
     client.POST('/v1/payroll/runs/{run_id}/entries-excel/refused', { params: run(runId), parseAs: 'blob', ...excelBody(content) }),
+  /** The refused rows of the last saved file, while the run is open (T-0280 S5). */
+  refusedRowsOfLastFile: (client: ApiClient, runId: string) => client.GET('/v1/payroll/runs/{run_id}/entries-excel/refused', { params: run(runId) }),
   /** The names to offer for an addition or a deduction; `q` = the letters typed so far. */
   /** `payGroupId`: how each addition is paid there (T-0280 S3f); without it as the company states it. */
   entryNames: (client: ApiClient, kind: EntryKind, q: string, payGroupId?: string) =>

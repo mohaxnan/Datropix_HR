@@ -30,6 +30,7 @@ import { ReturnNotice, runReturnOf, useRunRequest } from './ReturnedRun';
 import type { DrawerPerson } from './run/AmountDrawer';
 import { EmployeesTable } from './run/EmployeesTable';
 import { DraftTable } from './run/DraftTable';
+import { LastEntryFile } from './run/LastEntryFile';
 import { payNotesOf } from './run/payNotes';
 import { readPayslips } from './run/payslips';
 import type { Picking } from './run/picking';
@@ -738,6 +739,7 @@ function EmployeesSection({
           {t('row.entriesFailed')}
         </RunLine>
       ) : null}
+      {run.last_entry_file ? <LastEntryFile run={run} file={run.last_entry_file} onUpload={editable ? onUpload : null} /> : null}
       {run.calculated_at ? (
         <EmployeesTable key={warned.turn} warningsOnly={warned.on} onWarningsOnly={onWarnedOnly} month={month} data={data} tableView={tableView} changedEntries={changedEntries} onShow={onShow} onAdd={onAdd} onUpload={editable ? onUpload : null} onReport={onReport} onBankFile={onBankFile} picking={picking} />
       ) : (
