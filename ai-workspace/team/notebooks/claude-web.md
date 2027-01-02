@@ -9,6 +9,8 @@
   Outside my zone → issue in reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2027-01-02, T-0284 web (#1034, on #1032): two kinds of exempt employees. `NoDeductionNote` (`time/timeUi.tsx`) is the one line for an exempt day; `costsNothing` in `sheetModel.ts` takes the
+  decision away from an exempt absence or missing punch. Lesson: the decisions board and the sheet show nothing until a legal entity is chosen, a picture script must choose one first.
 - 2027-01-02, T-0280 S6 and review of #1016: create page with three steps (`payroll/landing/firstChoices.ts`), exempt employees (`payroll/paySettings/exempt/`, `runEach` = one call per person with an
   answer each, a lost answer is asked for). Lessons: a new group has no settings to read before it exists, so the company's attendance source is read from another group; "remove" of a dated rule ends it
   yesterday, a delete would judge past days again; a page with an unsaved guard is left by a link, never by `navigate`.

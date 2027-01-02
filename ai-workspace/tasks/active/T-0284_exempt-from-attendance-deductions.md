@@ -58,7 +58,7 @@ The day of a sheet keeps its result (late, early leave, absent, missing punch) a
 - [ ] The estimate, the run and the settlement give the same amount for the same days.
 - [ ] Batch: 3 employees, one of them outside the caller's scope → two created, one refused, and the answer names him by id only.
 - [ ] Tenant isolation on the new column and the batch; the permission matrix has the new call.
-- [ ] Web: both kinds read differently in Arabic and English, and the first says that overtime stays.
+- [x] Web: both kinds read differently in Arabic and English, and the first says that overtime stays. (`exempt.test.tsx`, pictures)
 
 ## Open questions
 - Does a warning or penalty under the discipline rules still count the lateness of an exempt employee? Proposal: no proposal is made for an exempt day, the record stays.
@@ -95,8 +95,11 @@ Decided while writing the contract:
 
 ## Web part (claude-web), branch `task/T-0284-exempt-deductions-web`
 - 2027-01-02: claimed, on 5e129d94e. Files: `payroll/paySettings/exempt/**`, the sheet, board and payslip screens, `mocks/scheduleHandlers.ts`. `SpecialCasesPage.tsx` stays with the server branch.
-  - Written, not run: the tab with both kinds (column, filter, what each does, choice when adding), the batch calls, the list by kind with its cursor.
-  - Next: place names in the mock rows, tests of the tab, what the sheet, the board and the payslip say on exempt days, pictures. Paused for the review of #1029.
-  - Handoff 2027-01-02 (weekly limit): **this branch does not compile yet.** Typecheck fails in `mocks/scheduleHandlers.ts` 180-182 (employees have no unit, position or place names: take them from the units, the job data and the places) and in `time/sheet/confirmModel.ts` 79-80 (`deduction_exempt_days` may be absent). No test, lint or build was run.
-  - In `exempt.test.tsx` the single calls become `/batch` and `/end`, and nobody is signed in as the first employee (OWN_RECORD). To add: kind, filter, OWN_RECORD, more than one page.
-  - Exempt days still to be said in: `DayStatusBadge`, `ItemRow` and `sheetModel.actionsOf`, `SheetTotalsList`, `MyMonthSheet`, the board row, `payroll/AttendanceFacts.tsx`.
+  - Done: the tab with both kinds (what each does, choice when adding, column, filter), adding and ending in batches of up to 200 with an answer per person,
+    the list by kind and day with its cursor, the reason when somebody may not exempt himself (`OWN_RECORD`).
+  - Done: an exempt day says what was found and that nothing is deducted: month, daily board, decisions board ("waived"), sheet rows and totals, the questions before the
+    confirmation, the employee's own sheet, the payslip (`attendance.exempt`). On the sheet nobody is asked about an exempt absence or missing punch; overtime is still decided.
+  - The mock company has one exempt employee, E1003, from the first of last month.
+  - Checks: see the daily report `2027-01-02_claude-web_T-0284-exempt-web.md`. On mock data only, not run on a real server.
+  - Handoff: waits for #1032 with main merged; then that head is merged here (no conflict was found with its local merge f37375d4d) and the web checks run once more.
+  - No picture of this tab exists in the reference folders, so it was not compared side by side; its order and words follow the description there.
