@@ -1306,7 +1306,7 @@ paths:
         required: true
       responses:
         "200":
-          description: "The employee is paid by this group from `from_month` on, until his next move. Only for a month that no run of his old or new group covers yet: 409 `from_month` MONTH_OPENED (detail `opened_month:<YYYY-MM>` = that run's status), so a month never changes its group once a run of it exists. Also 409 MONTH_OPENED for a month before the latest live run of this group, whatever his next move is (the detail names that latest run): a group never adds a run before its latest one. 404 unknown group; 400 `from_month` INVALID_FORMAT, `employee_id` NOT_IN_LEGAL_ENTITY; 409 `pay_group_id` GROUP_OFF or ALREADY_IN_GROUP; 409 `expected_pay_group_id` MOVED_MEANWHILE when it was sent and another group pays him in that month by now. Needs payroll.run.manage. Audited."
+          description: "The employee is paid by this group from `from_month` on, until his next move. Only for a month that no run of his old or new group covers yet: 409 `from_month` MONTH_OPENED (detail `opened_month:<YYYY-MM>` = that run's status), so a month never changes its group once a run of it exists. Also 409 MONTH_OPENED for a month before the latest live run of this group, whatever his next move is (the detail names that latest run): a group never adds a run before its latest one. 409 `from_month` SHEET_CONFIRMED when one of the two groups has its own attendance sheet (`cutoff_day`) and a sheet of it or of the legal entity is confirmed for that month or a later one: open it again first. 404 unknown group; 400 `from_month` INVALID_FORMAT, `employee_id` NOT_IN_LEGAL_ENTITY; 409 `pay_group_id` GROUP_OFF or ALREADY_IN_GROUP; 409 `expected_pay_group_id` MOVED_MEANWHILE when it was sent and another group pays him in that month by now. Needs payroll.run.manage. Audited."
           content:
             application/json:
               schema:
@@ -8826,11 +8826,12 @@ paths:
       description: |-
         Which attendance sheets of a month the caller may work on: one entry per legal entity with at least one person in
         his reach. Needs one of `time.sheet.review`, `time.sheet.manage`, `time.sheet.confirm`. A legal entity where he
-        reaches nobody is not listed. The open rows are in `getTimeSheet`. 400 `month` INVALID_FORMAT or IN_THE_FUTURE.
+        reaches nobody is not listed. The open rows are in `getTimeSheet`. Of a month that has not begun only the sheets
+        of pay groups whose days of it have begun. 400 `month` INVALID_FORMAT or IN_THE_FUTURE.
       parameters:
         - name: month
           in: query
-          description: "`YYYY-MM`, at most the current month."
+          description: "`YYYY-MM`, at most the current month; the one after it when the days of a pay group for it have begun."
           required: true
           schema:
             type: string

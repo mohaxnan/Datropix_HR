@@ -1324,6 +1324,22 @@ pub(crate) async fn gate(tx: &mut TenantTx, run: &PayrollRun) -> Result<(), AppE
         if used.moved(&in_force) {
             return Err(changed());
         }
+        // The sheet of a pay group was confirmed before an earlier month had its run or its sheet: days of this run stand on none
+        // (q1096-4).
+        if let Some(version) = in_force.get(&own).filter(|_| own.of.group.is_some()) {
+            let (first, last) = attendance::sheet::confirmed_days(tx, *version).await?;
+            let (from, to) = run.attendance_window.days();
+            if first > from || last != to {
+                let mut error = conflict(
+                    "The attendance sheet of this pay group was confirmed with other days than this run counts. Open it again and confirm it, calculate the run again, then send it.",
+                    "run",
+                    ATTENDANCE_CHANGED,
+                );
+                let days = format!("days:{from}/{to}");
+                error.details.push(field_error(days, ATTENDANCE_CHANGED));
+                return Err(error);
+            }
+        }
     }
     if used.only(source) {
         Ok(())

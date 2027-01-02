@@ -358,7 +358,8 @@ pub(crate) async fn store_trials(tx: &mut TenantTx, group: Uuid) -> Result<(), A
     Ok(())
 }
 
-/// The days `group` counts for the month starting `month`: those of its run, else as if the months between had run.
+/// The days `group` counts for the month starting `month`: those of its run, else as if the months between had run. A confirmed sheet of
+/// its stands for the run that will read it, so the next one begins the day after (q1096-4).
 pub(crate) async fn window_of_month(
     tx: &mut TenantTx,
     group: Uuid,
@@ -368,7 +369,14 @@ pub(crate) async fn window_of_month(
     if let Some(run) = of_run.filter(|run| run.month == month) {
         return Ok(run.days);
     }
-    let last = of_run.map(|last| (last.month, last.to));
+    let of_run = of_run.map(|last| (last.month, last.to));
+    let of_sheet = attendance::sheet::last_confirmed_of(tx, group, month).await?;
+    // By month: of one and the same month the run counts.
+    let last = match (of_run, of_sheet) {
+        (Some(run), Some(sheet)) if sheet.0 > run.0 => Some(sheet),
+        (None, sheet) => sheet,
+        (run, _) => run,
+    };
     Ok(ends_of(tx, group).await?.window(last, month, true))
 }
 
@@ -717,6 +725,19 @@ pub(crate) fn check_settings(ahead: &Ahead, cutoff: Option<i32>) -> Result<bool,
         ));
     }
     Ok(changes)
+}
+
+/// `group` counts other days than the calendar month in the month starting `month` or can in a later one: it has sheets of its own.
+pub(crate) async fn has_own_sheets(
+    tx: &mut TenantTx,
+    group: Uuid,
+    month: NaiveDate,
+) -> Result<bool, AppError> {
+    let ends = ends_of(tx, group).await?;
+    if ends.cutoff.is_some() || ends.by_hand.keys().any(|of| *of >= month) {
+        return Ok(true);
+    }
+    Ok(window_of_month(tx, group, month).await? != (month, month_end(month)))
 }
 
 /// 409 `field` [`SHEET_CONFIRMED`] when a sheet of `group`, or the one of its legal entity, is confirmed for `month` or a later month
