@@ -993,5 +993,38 @@
     "timesNextDay": "{{part}}: {{start}} to {{end}}, both on the next day",
     "label": "Half day",
     "fact": "half a day ({{part}})"
+  },
+  "yearFix": {
+    "action": "Action",
+    "open": "Correct",
+    "openFor": "Correct the year end of {{type}} on {{date}}",
+    "nothingHeld": "No balance to correct",
+    "wasWritten": "First recorded: {{days}}",
+    "pendingBefore": "A leave request that starts before this year end is still waiting for a decision. If it is approved and fewer days lapse because of it, an automatic correction is added.",
+    "list": "Corrections, newest first",
+    "byPerson": "Corrected by {{who}} on {{when}}. Lapsed: {{lapsed}}, carried: {{kept}}.",
+    "automatic": "Automatic correction on {{when}}, after a leave that started before the year end was approved. Lapsed: {{lapsed}}, carried: {{kept}}.",
+    "title": "Correct a year end of {{name}}",
+    "description": "{{type}}, year end on {{date}}. The balance was {{held}}. The recorded line stays as it is; the correction is added to it and the balance follows the correction.",
+    "lapsed": "Days that lapse",
+    "lapsedHint": "From 0 to {{held}}. Type 0 to carry the whole balance.",
+    "carriedNow": "Carried now",
+    "carriedAfter": "Carried after the correction",
+    "reason": "Reason for the correction",
+    "reasonHint": "{{min}} to {{max}} characters. Everyone who can see this employee's balance year sees the reason.",
+    "later": "A later year end is already recorded and is not worked out again. Check it, and correct it too if needed.",
+    "submit": "Save the correction",
+    "saved": "Year end on {{date}} corrected. Carried: {{kept}}, lapsed: {{lapsed}}.",
+    "unsure": "The connection was lost and we don't know whether the correction was saved. Press save again: we check first, and it will not be saved twice.",
+    "error": {
+      "DAYS_REQUIRED": "Type the number of days that lapse.",
+      "DAYS_RANGE": "Type a number from 0 to {{held}}.",
+      "SAME": "This is the number that counts now; type the right one.",
+      "REASON": "Type a reason of {{min}} to {{max}} characters."
+    },
+    "refusal": {
+      "OWN": "You can't correct a year end of your own balance; another user who holds the leave management right corrects it.",
+      "LINE_NOT_FOUND": "We couldn't find this year end. Refresh the page and try again."
+    }
   }
 }

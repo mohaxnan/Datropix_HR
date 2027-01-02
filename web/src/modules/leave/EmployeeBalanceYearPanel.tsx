@@ -10,7 +10,7 @@ import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
-import { FormDialog, Notice, TableRegion } from '@/modules/approvals/approvalsUi';
+import { FormDialog, Notice } from '@/modules/approvals/approvalsUi';
 import {
   type YearChoice,
   type YearFormValues,
@@ -25,9 +25,9 @@ import {
 import type { EntitlementEmployee } from './EmployeeEntitlementPanel';
 import { leaveApi } from './leaveApi';
 import { type YearEndRuleSetting, yearEndRuleOf } from './balanceBreakdownModel';
-import type { BalanceYear, EmployeeBalanceYear, LeaveYearEndLine, LeaveYearEndRule } from './leaveTypes';
-import { Days, leaveTdClasses, leaveThClasses, useLeaveTypes } from './leaveUi';
+import type { BalanceYear, EmployeeBalanceYear } from './leaveTypes';
 import { useLeaveTranslation } from './useLeaveTranslation';
+import { YearEndLines, yearEndRuleWords } from './YearEndLines';
 
 const CHOICES: readonly YearChoice[] = ['COMPANY', 'JOINING_DATE', 'CALENDAR', 'CUSTOM'];
 type CompanySettings = Schemas['CompanySettingsResponse'];
@@ -46,10 +46,18 @@ function useYearWords() {
  * The leave year part of the employee file (T-0252 S3): the year the employee is in (the company's or the employee's
  * own), when the next one starts, and the year ends the daily job wrote (held, carried, lapsed, and the rule). HR with
  * `leave.type.manage` sets the employee's own year or the company's again; never on one's own file (OWN_BALANCE_YEAR),
- * and not on a file that is not in active service (said in a line, u675-4).
+ * and not on a file that is not in active service (said in a line, u675-4). A written year end is corrected from its
+ * row, also after the service ended: the balance is still paid then.
  * Lines of a private type outside the reader's circle never arrive (the server leaves them out).
  */
-export function EmployeeBalanceYearPanel({ employee }: { employee: EntitlementEmployee }) {
+export function EmployeeBalanceYearPanel({
+  employee,
+  onBalanceChanged,
+}: {
+  employee: EntitlementEmployee;
+  /** A new balance year or a corrected year end: the balance shown elsewhere on the page is no longer true. */
+  onBalanceChanged?: () => void;
+}) {
   const { t } = useLeaveTranslation();
   const client = useApiClient();
   const dates = useDateFormatters();
@@ -114,7 +122,16 @@ export function EmployeeBalanceYearPanel({ employee }: { employee: EntitlementEm
         <p className="font-medium">{t('year.current', { from: dates.civil(view.year_start), to: dates.civil(yearLastDay(view)) })}</p>
         <YearEndRuleLine nextYearStart={view.next_year_start} />
       </div>
-      <YearEndLines lines={view.lines} />
+      <YearEndLines
+        employee={employee}
+        lines={view.lines}
+        mayCorrect={canManage && !employee.self}
+        onCorrected={(saved, text) => {
+          setData(saved);
+          setNotice(text);
+          onBalanceChanged?.();
+        }}
+      />
       {editing ? (
         <BalanceYearDialog
           employee={employee}
@@ -124,6 +141,7 @@ export function EmployeeBalanceYearPanel({ employee }: { employee: EntitlementEm
             setEditing(false);
             setData(saved);
             setNotice(t('year.saved', { rule: yearWords(yearInUse(saved)) }));
+            onBalanceChanged?.();
           }}
         />
       ) : null}
@@ -175,59 +193,6 @@ function YearEndRuleLine({ nextYearStart }: { nextYearStart: string }) {
         </Link>
       ) : null}
     </>
-  );
-}
-
-/** "Carry up to 30 days" / "Carry up to the cap" / "Carry the whole balance" / "Reset the balance". */
-function yearEndRuleWords(t: ReturnType<typeof useLeaveTranslation>['t'], rule: LeaveYearEndRule, capDays: number | null): string {
-  return rule === 'CARRY_UP_TO' && capDays !== null
-    ? t('year.rule.CARRY_UP_TO', { days: t('common.days', { n: capDays, count: capDays }) })
-    : t(`year.rule.${rule === 'CARRY_UP_TO' ? 'CARRY_UP_TO_CAP' : rule}`);
-}
-
-/** The written year ends, newest first: the balance history of each year end. */
-function YearEndLines({ lines }: { lines: readonly LeaveYearEndLine[] }) {
-  const { t } = useLeaveTranslation();
-  const dates = useDateFormatters();
-  const leaveTypes = useLeaveTypes();
-  if (lines.length === 0) return <p className="text-sm text-muted-foreground">{t('year.noLines')}</p>;
-  const ruleText = (line: LeaveYearEndLine) => yearEndRuleWords(t, line.rule, line.cap_days);
-  return (
-    <TableRegion label={t('year.lines')}>
-      <table className="w-full text-sm">
-        <caption className="sr-only">{t('year.lines')}</caption>
-        <thead className="bg-muted text-muted-foreground">
-          <tr>
-            <th scope="col" className={leaveThClasses}>{t('year.col.end')}</th>
-            <th scope="col" className={leaveThClasses}>{t('year.col.type')}</th>
-            <th scope="col" className={leaveThClasses}>{t('year.col.held')}</th>
-            <th scope="col" className={leaveThClasses}>{t('year.col.kept')}</th>
-            <th scope="col" className={leaveThClasses}>{t('year.col.lapsed')}</th>
-            <th scope="col" className={leaveThClasses}>{t('year.col.rule')}</th>
-            <th scope="col" className={leaveThClasses}>{t('year.col.written')}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {lines.map((line) => (
-            <tr key={`${line.leave_type_code}|${line.year_end}`} className="border-t border-border">
-              <th scope="row" className={leaveThClasses}>
-                {dates.civil(line.year_end)}
-              </th>
-              <td className={leaveTdClasses}>{leaveTypes.name(line.leave_type_code)}</td>
-              <td className={leaveTdClasses}>
-                <Days x100={line.held_x100} />
-              </td>
-              <td className={leaveTdClasses}>
-                <Days x100={line.kept_x100} />
-              </td>
-              <td className={leaveTdClasses}>{line.lapsed_x100 === 0 ? t('year.noneLapsed') : <Days x100={line.lapsed_x100} />}</td>
-              <td className={leaveTdClasses}>{ruleText(line)}</td>
-              <td className={leaveTdClasses}>{dates.instant(line.written_at)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </TableRegion>
   );
 }
 

@@ -11,6 +11,7 @@ import type {
   LeaveStatus,
   LeaveTypeCreateInput,
   LeaveTypeVersionInput,
+  LeaveYearEndCorrectionInput,
 } from './leaveTypes';
 
 type RequestQuery = { employee_id?: string; status?: LeaveStatus; limit?: number; cursor?: string };
@@ -92,4 +93,7 @@ export const leaveApi = {
   /** His own year, or `own: null` for the company's (`leave.type.manage`; never one's own: OWN_BALANCE_YEAR). */
   setBalanceYear: (client: ApiClient, employeeId: string, body: EmployeeBalanceYearInput) =>
     client.PUT('/v1/leave/employees/{employee_id}/balance-year', { params: { path: { employee_id: employeeId } }, body }),
+  /** A correction line for a written year end; the line stays (`leave.type.manage`; never one's own: OWN_BALANCE_YEAR). */
+  correctYearEnd: (client: ApiClient, employeeId: string, body: LeaveYearEndCorrectionInput) =>
+    client.POST('/v1/leave/employees/{employee_id}/year-end-corrections', { params: { path: { employee_id: employeeId } }, body }),
 };
