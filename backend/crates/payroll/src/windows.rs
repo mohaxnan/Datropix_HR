@@ -86,7 +86,8 @@ impl AttendanceWindow {
 pub struct PayslipWindow {
     pub from: CivilDate,
     pub to: CivilDate,
-    /// Days of his that no run counts yet: of a leaver after the cut-off of his last run. Not sent when there are none.
+    /// Days of his that no run counts: between the last run that counted him and this one, when a month had no run or was skipped; and of a
+    /// leaver after the cut-off of his last run. Not sent when there are none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub not_counted: Vec<AttendanceWindow>,
     /// Halalas: what these days cost above the salary of the month. It was not taken, and no later run takes it.
@@ -428,7 +429,62 @@ pub(crate) async fn of_people(
             windows.not_counted.insert(one.id, missing);
         }
     }
+    for (employee, days) in between(tx, &windows, employees).await? {
+        let missing = windows.not_counted.entry(employee).or_default();
+        missing.insert(0, days);
+    }
     Ok(windows)
+}
+
+/// The days between the last run that counted each of `employees` and the one of `windows`: a month had no run, or was skipped.
+/// They are counted by no run; whoever has some is named with them. Nobody where no cut-off day is at work on either side: a missing
+/// calendar month is missing as it always was.
+async fn between(
+    tx: &mut TenantTx,
+    windows: &PeopleWindows,
+    employees: &[PayrollEmployee],
+) -> Result<Vec<(Uuid, Span)>, AppError> {
+    let month = windows.month.0;
+    let asked: Vec<Uuid> = employees
+        .iter()
+        .filter(|one| one.hire_date < month)
+        .map(|one| one.id)
+        .collect();
+    if asked.is_empty() {
+        return Ok(Vec::new());
+    }
+    let rows: Vec<(Uuid, NaiveDate, bool)> = sqlx::query_as(concat!(
+        "SELECT e.id, latest.last_day, latest.by_days FROM employees e CROSS JOIN LATERAL ( \
+           SELECT COALESCE(r.window_to, r.period_end) AS last_day, r.window_to IS NOT NULL AS by_days FROM payroll_runs r \
+           WHERE r.tenant_id = e.tenant_id AND r.period_start < $3 AND NOT r.is_trial AND r.status <> 'SKIPPED' AND ( \
+             EXISTS (SELECT 1 FROM payroll_payslips p WHERE p.tenant_id = r.tenant_id AND p.run_id = r.id AND p.employee_id = e.id) \
+             OR EXISTS (SELECT 1 FROM payroll_run_exclusions x WHERE x.tenant_id = r.tenant_id AND x.run_id = r.id \
+                        AND x.employee_id = e.id) \
+             OR (e.legal_entity_id = r.legal_entity_id AND",
+        crate::pay_groups::run_pays!("r", "e.id"),
+        ")) ORDER BY r.period_start DESC, last_day DESC LIMIT 1) latest WHERE e.tenant_id = $1 AND e.id = ANY($2)"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(&asked)
+    .bind(month)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the last days that were counted"))?;
+    let latest: HashMap<Uuid, (NaiveDate, bool)> = rows
+        .into_iter()
+        .map(|(employee, last, by_days)| (employee, (last, by_days)))
+        .collect();
+    Ok(employees
+        .iter()
+        .filter_map(|one| {
+            let (last, by_days) = latest.get(&one.id).copied()?;
+            let first = one.hire_date.max(next_day(last));
+            let end = windows.of(one.id).0.pred_opt()?;
+            let end = one.end_date.map_or(end, |left| left.min(end));
+            let at_work = by_days || windows.differs(one.id);
+            (at_work && first <= end).then_some((one.id, (first, end)))
+        })
+        .collect())
 }
 
 /// The days the payslips of a run that was ever locked counted; None = it keeps none: those of its month.

@@ -855,7 +855,7 @@ numbers and is never logged (the audit row holds counts only).
 - **Stored on the run when it is opened** (`store`, also for trial runs) and never changed once it was sent or locked. NULL = the calendar month, also when a cut-off gives exactly that.
 - **At most the salary:** with other days than the month's, the lines of pay not earned never take more than the fixed pay of the month (`EmployeeMonth::within_the_salary`). The rest is `window.not_taken` with the warning ATTENDANCE_OVER_SALARY; nothing carries it on.
 - **Locks of past days** (`time_locks`) read `counted_from`, `window_from` and `window_to`; the attendance sheet and the months of loans stay on the calendar month.
-- **Not counted yet**, said by ATTENDANCE_DAYS_NOT_COUNTED and `window.not_counted`: a leaver's days after his last cut-off (S3).
+- **Not counted yet**, said by ATTENDANCE_DAYS_NOT_COUNTED and `window.not_counted`: the days between the last run that counted him and this one when a month had no run or was skipped (`between`; never counted by themselves, and only where a cut-off day is at work), and a leaver's days after his last cut-off (S3).
 - **The confirmed sheet** (src/sheet_places.rs, S2, migration 0163): a group whose days are not the calendar month has its own sheet with these days, whatever it takes attendance from. `sheet_places::of_month` tells attendance who
   stands on which sheet, from the same windows; the run reads only the sheet of its group and names it, its days and who can confirm it. A cut-off day or a day by hand is refused (SHEET_CONFIRMED) while a sheet with these days is confirmed.
 
