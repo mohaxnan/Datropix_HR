@@ -2248,3 +2248,4 @@
 - 2027-01-02 T-0280 S4c loan policy and types per legal entity (branch `task/T-0280-s4c-loan-policy-entity`, migration 0137). Lessons: (1) "wider than himself" is not a right on an
   entity: ask `Grants::covers(Target::LegalEntity(id))`, and for a request take the employee and check the right on him. (2) A number that counts the whole company needs the company's right,
   also in an answer about one entity. (3) `FOR KEY SHARE OF t` with a LEFT JOIN locks t only and can read the joined row as it was before the wait: lock first, read in a second statement.
+- 2027-01-02 T-0280 S3h/S3i: what is taken from one person on the attendance sheet is `Records::policy` (company + his pay group), never `scope.policy`; a confirmed version keeps both (0140). State and next steps: `reports/daily/2027-01-02_claude-backend_T-0280-s3h-s3i.md`.

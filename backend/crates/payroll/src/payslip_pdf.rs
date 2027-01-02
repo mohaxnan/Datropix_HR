@@ -376,7 +376,11 @@ fn explained(basis: &OvertimeBasis, line: &PayLine, ar: bool) -> Value {
     let mut steps = vec![
         format!(
             "{}: {} ÷ {days} ÷ {day} = {wage}",
-            pick("أجر الساعة من الأجر الكامل", "Hour of the full wage"),
+            if line.formula.is_some() {
+                pick("أجر الساعة من أساس الحساب", "Hour of the chosen base")
+            } else {
+                pick("أجر الساعة من الأجر الكامل", "Hour of the full wage")
+            },
             sar(basis.monthly_wage)
         ),
         format!(
@@ -390,7 +394,14 @@ fn explained(basis: &OvertimeBasis, line: &PayLine, ar: bool) -> Value {
             pick("من", "of")
         ),
     ];
-    if let Some(minutes) = line.quantity {
+    let raised = line.formula.as_ref().and_then(|rule| rule.raised_to);
+    if let Some(amount) = raised {
+        steps.push(format!(
+            "{} = {}",
+            pick("رُفع إلى الحد الأدنى النظامي", "Raised to the legal minimum"),
+            sar(amount)
+        ));
+    } else if let Some(minutes) = line.quantity {
         steps.push(format!(
             "{} {} × {hour} = {}",
             pick("الساعات", "Hours"),

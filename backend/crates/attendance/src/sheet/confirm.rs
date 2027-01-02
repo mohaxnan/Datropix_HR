@@ -25,8 +25,9 @@ use super::review;
 use super::write::{lock_scope, record};
 use super::{
     Person, Records, Scope, SheetChange, SheetConfirmInput, SheetDifferenceCause, SheetEvent,
-    SheetEventKind, SheetHistory, SheetReopenInput, SheetStatus, Version, covers_all, last_day,
-    month_end, month_of, month_text, names_of, open_for_write, people_of, records_of, refusal,
+    SheetEventKind, SheetHistory, SheetReopenInput, SheetStatus, SwitchesOf, Version, covers_all,
+    last_day, month_end, month_of, month_text, names_of, open_for_write, people_of, records_of,
+    refusal,
 };
 use crate::compute::DayStatus;
 use crate::{Attendance, SHEET_CONFIRM, SHEET_MANAGE, invalid, query_failed};
@@ -60,7 +61,7 @@ fn out_of_reach() -> AppError {
 // --- the numbers as one text ----------------------------------------------------------------------
 
 /// The sheet as it would be confirmed: people, their days with the decisions applied, the open rows,
-/// the closing day and the policy. Two equal keys confirm the same numbers.
+/// the closing day, the policy and what their pay groups state over it. Two equal keys confirm the same numbers.
 pub(super) async fn facts_key(
     tx: &mut TenantTx,
     scope: &Scope,
@@ -84,6 +85,10 @@ fn person_text(person: &Person, records: &Records) -> String {
     let employee = person.facts.id;
     let excluded = records.exclusions.contains_key(&employee);
     let mut text = format!("\n{employee}:{}", u8::from(excluded));
+    let own = records.switches.as_ref().and_then(|of| of.get(&employee));
+    if let Some(own) = own {
+        text.push_str(&format!("|{own:?}"));
+    }
     for day in records.days.get(&employee).into_iter().flatten() {
         let value = records.value(employee, day);
         text.push_str(&format!("\n{}={}", day.date, value.key()));
@@ -177,7 +182,9 @@ pub async fn confirm(
     } else {
         None
     };
-    let version = insert_version(&mut tx, caller, sheet, &scope, reason, review).await?;
+    let switches = records.switches.as_ref();
+    let version =
+        insert_version(&mut tx, caller, sheet, (&scope, switches), reason, review).await?;
     if !input.without_effect {
         insert_days(&mut tx, version.id, &people, &records).await?;
     }
@@ -392,16 +399,20 @@ async fn insert_version(
     tx: &mut TenantTx,
     caller: &Caller<'_>,
     sheet: Uuid,
-    scope: &Scope,
+    (scope, switches): (&Scope, Option<&SwitchesOf>),
     without_effect_reason: Option<&str>,
     review: Option<Uuid>,
 ) -> Result<Version, AppError> {
     let number = scope.stored.map_or(0, |stored| stored.version_count) + 1;
     let policy = serde_json::to_value(scope.policy).map_err(|_| AppError::internal())?;
+    let switches = switches
+        .map(serde_json::to_value)
+        .transpose()
+        .map_err(|_| AppError::internal())?;
     let (id, at): (Uuid, DateTime<Utc>) = sqlx::query_as(
         "INSERT INTO time_sheet_versions (tenant_id, sheet_id, version_no, closed_through, without_effect, \
-         without_effect_reason, policy, confirmed_by_membership_id, review_request_id) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id, confirmed_at",
+         without_effect_reason, policy, confirmed_by_membership_id, review_request_id, switches) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id, confirmed_at",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(sheet)
@@ -412,6 +423,7 @@ async fn insert_version(
     .bind(policy)
     .bind(caller.principal.membership_id)
     .bind(review)
+    .bind(switches)
     .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("store sheet version"))?;

@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { ThemeScopeProvider } from '@/lib/themeScope';
 import { createMockApiClient } from '@/mocks/mockApiClient';
-import { addPayGroup, defaultGroupOf, placeInGroup } from '@/mocks/payGroupsMock';
+import { addPayGroup, defaultGroupOf, payGroupsOf, placeInGroup } from '@/mocks/payGroupsMock';
 import { trackRun } from '@/mocks/paymentsMock';
 import { createPayrollDb, createPayrollHandlers } from '@/mocks/payrollHandlers';
 import { MOCK_LEGAL_ENTITIES, createPeopleDb } from '@/mocks/peopleData';
@@ -503,8 +503,106 @@ describe('a new group', () => {
     await user.click(await dialog.findByRole('checkbox', { name: new RegExp(person.employee_code) }));
     await user.click(dialog.getByRole('button', { name: 'اختيار الموظفين' }));
     expect(await screen.findByText(new RegExp(`^تدفع المجموعة «${FACTORY}» للموظف .*${person.employee_code}`))).toBeInTheDocument();
-    await user.click(await screen.findByRole('button', { name: 'إنهاء' }));
+    await user.click(await screen.findByRole('link', { name: 'إنهاء' }));
     expect(window.location.pathname).toMatch(/^\/payroll\/runs\/groups\/.+/);
+  });
+
+  const NEXT = { name: 'التالي' };
+  const PAY_DAY = { name: 'تاريخ صرف الحوالة' };
+  const SETTER = grantedPermissions([PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.employeeRead, PERMISSION.payrollComponentManage]);
+  async function named(api: ReturnType<typeof setup>, permissions: typeof HR) {
+    const { user } = show(api, permissions, PAYROLL_PATHS.newGroup);
+    await screen.findByRole('option', { name: FRESH.name_ar });
+    await user.selectOptions(screen.getByRole('combobox', { name: /الكيان النظامي/ }), FRESH.id);
+    await user.type(screen.getByRole('textbox', { name: /الاسم بالعربية/ }), FACTORY);
+    return user;
+  }
+  const settingsOfNew = (api: ReturnType<typeof setup>) => {
+    const group = payGroupsOf(api.payroll).groups.find(({ name_ar: name }) => name === FACTORY)!;
+    return payGroupsOf(api.payroll).settings.get(group.id);
+  };
+
+  it('takes the pay day and the attendance choice with it, for who may change the settings', async () => {
+    const api = setup();
+    const user = await named(api, SETTER);
+    await user.selectOptions(screen.getByRole('combobox', PAY_DAY), '27');
+    await user.click(await screen.findByRole('switch'));
+    await user.click(screen.getByRole('button', NEXT));
+    await screen.findByRole('heading', { level: 2, name: `أضف موظفي «${FACTORY}»` });
+    expect(settingsOfNew(api)).toMatchObject({ pay_day: 27, attendance_source: 'NONE' });
+    expect(screen.queryByText(/لم يتأكد حفظ/)).toBeNull();
+  });
+
+  it('untouched it follows the company and nothing is sent; without the right nothing is offered', async () => {
+    const puts = vi.fn();
+    const api = setup([http.put('*/v1/payroll/pay-groups/:id/settings', () => void puts())]);
+    const user = await named(api, SETTER);
+    // There and back is no choice of its own.
+    await user.click(await screen.findByRole('switch'));
+    await user.click(screen.getByRole('switch'));
+    await user.click(screen.getByRole('button', NEXT));
+    await screen.findByRole('heading', { level: 2, name: `أضف موظفي «${FACTORY}»` });
+    expect(puts).not.toHaveBeenCalled();
+  });
+
+  it('without the right to change settings neither is offered', async () => {
+    await named(setup(), HR);
+    expect(screen.queryByRole('combobox', PAY_DAY)).toBeNull();
+    expect(screen.queryByRole('switch')).toBeNull();
+  });
+
+  it('a choice that was not saved is said, with the way to the settings of the group that is there', async () => {
+    const api = setup([http.put('*/v1/payroll/pay-groups/:id/settings', () => HttpResponse.json({ error: { code: 'INTERNAL', message: '', request_id: null, details: [] } }, { status: 500 }))]);
+    const user = await named(api, SETTER);
+    await user.selectOptions(screen.getByRole('combobox', PAY_DAY), '27');
+    await user.click(screen.getByRole('button', NEXT));
+    expect(await screen.findByText(/لم يتأكد حفظ تاريخ الصرف/)).toBeInTheDocument();
+    const group = payGroupsOf(api.payroll).groups.find(({ name_ar: name }) => name === FACTORY)!;
+    expect(screen.getByRole('link', { name: 'إعدادات المجموعة' })).toHaveAttribute('href', PAYROLL_PATHS.payGroup(group.id, 'data'));
+  });
+
+  it('a group whose answer was lost is found again and gets what was chosen with it (q1026-6)', async () => {
+    let posts = 0;
+    const api = setup([
+      http.post('*/v1/payroll/pay-groups', async ({ request }) => {
+        posts += 1;
+        addPayGroup(api.payroll, (await request.json()) as { legal_entity_id: string; name_ar: string });
+        return HttpResponse.error();
+      }),
+    ]);
+    const user = await named(api, SETTER);
+    await user.selectOptions(screen.getByRole('combobox', PAY_DAY), '27');
+    await user.click(screen.getByRole('button', NEXT));
+    await screen.findByRole('heading', { level: 2, name: `أضف موظفي «${FACTORY}»` });
+    expect(settingsOfNew(api)).toMatchObject({ pay_day: 27 });
+    expect(posts).toBe(1);
+  });
+
+  it('a group of that name that was there before is never taken for the new one', async () => {
+    const api = setup([http.post('*/v1/payroll/pay-groups', () => HttpResponse.error())]);
+    const old = addPayGroup(api.payroll, { legal_entity_id: FRESH.id, name_ar: FACTORY });
+    const user = await named(api, SETTER);
+    await user.selectOptions(screen.getByRole('combobox', PAY_DAY), '27');
+    await user.click(screen.getByRole('button', NEXT));
+    await waitFor(() => expect(screen.getByRole('button', NEXT)).not.toHaveAttribute('aria-busy'));
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: /الاسم بالعربية/ })).toHaveValue(FACTORY);
+    expect(payGroupsOf(api.payroll).settings.get(old.id)?.pay_day ?? null).toBeNull();
+  });
+
+  it('ends with the approvers and managers for who may choose them, and asks before an unsaved choice is left', async () => {
+    const api = setup();
+    const user = await named(api, grantedPermissions([PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.employeeRead, PERMISSION.approvalsTypeManage]));
+    await user.click(screen.getByRole('button', NEXT));
+    await screen.findByRole('heading', { level: 2, name: `أضف موظفي «${FACTORY}»` });
+    expect(screen.queryByRole('link', { name: 'إنهاء' })).toBeNull();
+    await user.click(screen.getByRole('button', NEXT));
+    const heading = await screen.findByRole('heading', { level: 2, name: 'من يعتمد مسير هذه المجموعة ومن يعمل عليه؟' });
+    await waitFor(() => expect(heading).toHaveFocus());
+    await user.click(await screen.findByRole('switch'));
+    await user.click(screen.getByRole('link', { name: 'إنهاء' }));
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(window.location.pathname).toBe(PAYROLL_PATHS.newGroup);
   });
 });
 

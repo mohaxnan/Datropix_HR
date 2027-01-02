@@ -59,8 +59,9 @@ pub struct LineFormula {
     pub sentence: Sentence,
     /// Each value once, in the order of the formula.
     pub values: Vec<LineFormulaValue>,
-    /// Halalas. Only with housing, when the formula gives less than the contract does for the days of this month: what the
-    /// contract gives, which is the amount of the line. Not sent otherwise.
+    /// Halalas, and the amount of the line. Only with housing, when the formula gives less than the contract does for the days of
+    /// this month: what the contract gives; and with overtime, when the base gives less than the law: what the law gives. Not
+    /// sent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub raised_to: Option<i64>,
     /// Halalas. Only with a deduction, when the formula gives more than the law allows for the same days or minutes (those at
@@ -281,31 +282,47 @@ impl SpokenRules<'_> {
         if not_in_days > 0 {
             month.days_wage = Some(month.monthly_wage() - not_in_days);
         }
+        // Overtime and a penalty read the full wage; what is taken off reads what a day of this month is paid.
+        let of_full_wage = [item_base::OVERTIME, item_base::PENALTY];
+        let by_wage = |rule: &RunBase| of_full_wage.contains(&rule.code.as_str());
+        full_month.wage(month.monthly_wage());
+        self.bases(month, &mut full_month, &mut stops, by_wage);
         full_month.as_days_cost(month, &less_in_days);
-        self.bases(month, &mut full_month, &mut stops);
+        self.bases(month, &mut full_month, &mut stops, |rule| !by_wage(rule));
         stops
     }
 
     /// What the days and hours taken off `month` are priced from. A base that cannot be worked out costs nothing, and is a stop
     /// when the month has such a line.
-    fn bases(&self, month: &mut EmployeeMonth, worked: &mut Worked, stops: &mut Vec<FormulaStop>) {
-        for (rule, words) in self.rules.bases.iter().zip(&self.of_bases) {
-            let (monthly, used) = match worked.base(&rule.base) {
-                Ok(found) => found,
+    fn bases(
+        &self,
+        month: &mut EmployeeMonth,
+        worked: &mut Worked,
+        stops: &mut Vec<FormulaStop>,
+        which: impl Fn(&RunBase) -> bool,
+    ) {
+        let rules = self.rules.bases.iter().zip(&self.of_bases);
+        for (rule, words) in rules.filter(|(rule, _)| which(rule)) {
+            let (monthly, used, problem) = match worked.base(&rule.base) {
+                Ok((monthly, used)) => (monthly, used, None),
                 Err(problem) => {
-                    let takes = calculate(month).lines.iter().any(|l| l.code == rule.code);
+                    // A penalty is asked for only when there is one.
+                    let takes = rule.code == item_base::PENALTY
+                        || calculate(month).lines.iter().any(|l| l.code == rule.code);
                     if takes {
                         let name = label(&rule.code).map_or_else(|| same(&rule.code), both);
                         stops.push(stop(&rule.code, name, problem));
                     }
-                    (Exact::ZERO, Vec::new())
+                    (Exact::ZERO, Vec::new(), Some(problem))
                 }
             };
             let mut values = shown(used, &self.names);
-            values.push(value_of(
-                Variable::DaysInMonth,
-                Exact::whole(month.rules.day_divisor(month.days_in_period)),
-            ));
+            let days = if rule.code == item_base::OVERTIME {
+                30
+            } else {
+                month.rules.day_divisor(month.days_in_period)
+            };
+            values.push(value_of(Variable::DaysInMonth, Exact::whole(days)));
             if rule.by_the_hour() {
                 values.push(value_of(Variable::HoursInDay, month.hours_in_day()));
             }
@@ -317,6 +334,7 @@ impl SpokenRules<'_> {
                     raised_to: None,
                     lowered_to: None,
                 },
+                problem,
             };
             month.bases.insert(rule.code.clone(), base);
         }
@@ -494,10 +512,13 @@ impl Worked {
                 *value = lower;
             }
         }
-        let wage = Exact::from_halalas(month.wage_of_days());
-        self.values
-            .variables
-            .insert(Variable::FullPackage, Value::Number(wage));
+        self.wage(month.wage_of_days());
+    }
+
+    /// What FULL_PACKAGE stands for from now on, in halalas.
+    fn wage(&mut self, wage: i64) {
+        let wage = Value::Number(Exact::from_halalas(wage));
+        self.values.variables.insert(Variable::FullPackage, wage);
     }
 
     /// The monthly amount a base gives, and the values used.
@@ -609,7 +630,11 @@ pub(crate) async fn stated(tx: &mut TenantTx) -> Result<StatedFormulas, AppError
 
 /// The same for what days and hours taken off are priced from: whole formulas, with their frames.
 pub(crate) async fn stated_bases(tx: &mut TenantTx) -> Result<StatedFormulas, AppError> {
-    stated_of(tx, PayItemKind::Deduction).await
+    let mut stated = stated_of(tx, PayItemKind::Deduction).await?;
+    stated.extend(stated_of(tx, PayItemKind::Addition).await?);
+    // An entry of one month has no formula.
+    stated.retain(|(_, code), _| BASE_ITEMS.contains(&code.as_str()));
+    Ok(stated)
 }
 
 async fn stated_of(tx: &mut TenantTx, kind: PayItemKind) -> Result<StatedFormulas, AppError> {
@@ -638,7 +663,7 @@ async fn stated_of(tx: &mut TenantTx, kind: PayItemKind) -> Result<StatedFormula
 /// run does not work it out again ([`in_force`]), so it pays and shows what it did before these words existed.
 /// The same for days and hours taken off, which are priced from the full wage ([`crate::item_base`]).
 pub(crate) fn built_in(code: &str) -> Option<Vec<Part>> {
-    if let Some(whole) = item_base::whole(code, &item_base::built_in()) {
+    if let Some(whole) = item_base::whole(code, &item_base::built_in(code)) {
         return Some(whole);
     }
     let amount = match code {
@@ -716,6 +741,8 @@ pub(crate) async fn of_run(
     } else {
         let mut stored = in_force(&stated(tx).await?, Some(pay_group_id));
         stored.extend(in_force(&stated_bases(tx).await?, Some(pay_group_id)));
+        // Read when a violation is recorded, never by a run.
+        stored.remove(item_base::PENALTY);
         stored
     };
     RunRules::of(stored)
@@ -1264,6 +1291,73 @@ mod tests {
         vec![var(Variable::FullPackage)]
     }
 
+    /// What a run prices: a penalty is priced when it is recorded.
+    fn in_a_run() -> impl Iterator<Item = &'static str> {
+        BASE_ITEMS
+            .into_iter()
+            .filter(|code| *code != item_base::PENALTY)
+    }
+
+    fn of_a_run(parts: &[Part]) -> Vec<(&'static str, Vec<Part>)> {
+        in_a_run().map(|code| (code, base(code, parts))).collect()
+    }
+
+    /// 95 minutes at 10 077.82 a month with 7 333.37 basic: 8 hours a day, so 41.9909… an hour and 15.2778… on top.
+    #[test]
+    fn overtime_is_priced_from_its_base_and_never_below_the_law() {
+        let overtime = |parts: &[Part], month: &EmployeeMonth| {
+            let rules = rules(&[(item_base::OVERTIME, base(item_base::OVERTIME, parts))]);
+            let (found, stops) = worked(&rules, month);
+            assert!(stops.is_empty());
+            let mut lines = found.lines.into_iter();
+            lines.find(|line| line.code == item_base::OVERTIME).unwrap()
+        };
+        let month = month_with_everything(31, 0);
+        let plain = calculate(&month);
+        let law = amount(&plain, "OVERTIME");
+        assert_eq!(law, 9_068);
+
+        // The basic salary gives 72.57 and is raised.
+        let low = overtime(&[var(Variable::BasicSalary)], &month);
+        let rule = low.formula.unwrap();
+        assert_eq!((low.amount, rule.raised_to), (law, Some(law)));
+        assert_eq!(rule.lowered_to, None);
+        let values: Vec<&str> = rule.values.iter().map(|v| v.value.as_str()).collect();
+        assert_eq!(values, ["7333.37", "30", "8", "1.5", "1.583333"]);
+        let said = "(((Basic salary) ÷ Days of the month ÷ ";
+        assert!(rule.sentence.en.starts_with(said), "{}", rule.sentence.en);
+        let basis = low.overtime.unwrap();
+        assert_eq!((basis.monthly_wage, basis.hour_amount), (733_337, 4_583));
+
+        // Twice the full wage is a promise of the company, and is paid.
+        let twice = [var(Variable::FullPackage), op(Operator::Times), number("2")];
+        let high = overtime(&twice, &month);
+        assert_eq!(high.amount, 15_716);
+        assert_eq!(high.formula.unwrap().raised_to, None);
+
+        // Unpaid days, a joiner or a month of 28 days change nothing in the hour.
+        let joined = month_with_everything(28, 20);
+        assert_eq!(overtime(&twice, &joined).amount, 15_716);
+
+        // A day of 9.6 hours by the company's choice: the floor keeps the day of 8.
+        let long = EmployeeMonth {
+            overtime_day: tenancy::settings::OvertimeDayRule::Contract,
+            work_days_per_week: 5,
+            ..month.clone()
+        };
+        let raised = overtime(&[var(Variable::BasicSalary)], &long);
+        assert_eq!(raised.amount, law);
+
+        // A policy above the law: its premium counts over the base, and here is enough.
+        let policy = EmployeeMonth {
+            overtime_premium_bp: 20_000,
+            ..month
+        };
+        let enough = overtime(&[var(Variable::BasicSalary)], &policy);
+        assert_eq!(enough.amount, 14_514);
+        assert_eq!(enough.formula.unwrap().raised_to, None);
+    }
+
     fn worked(rules: &RunRules, month: &EmployeeMonth) -> (Calculated, Vec<FormulaStop>) {
         let mut month = month.clone();
         let stops = rules.in_words(BTreeMap::new()).apply(&mut month);
@@ -1286,13 +1380,13 @@ mod tests {
         let transport = ("TRANSPORT", only_in_a_full_month());
         let plain = rules(std::slice::from_ref(&transport));
         let mut with = vec![transport];
-        with.extend(BASE_ITEMS.map(|code| (code, base(code, &full_package()))));
+        with.extend(of_a_run(&full_package()));
         let with = rules(&with);
         for (days, before) in (28..=31).flat_map(|d| (0..d).map(move |b| (d, b))) {
             let month = month_with_everything(days, before);
             let ((expected, _), (found, stops)) = (worked(&plain, &month), worked(&with, &month));
             assert!(stops.is_empty());
-            for code in BASE_ITEMS {
+            for code in in_a_run() {
                 let lines = taken(&found, code);
                 assert!(!lines.is_empty() && lines.iter().all(|(_, lowered)| lowered.is_none()));
                 let amounts = |of: &[(i64, _)]| of.iter().map(|(a, _)| *a).collect::<Vec<_>>();
@@ -1302,7 +1396,7 @@ mod tests {
         }
         // Built in, so a run does not even keep it.
         let stated = BASE_ITEMS
-            .map(|code| ((None, code.to_owned()), Some(base(code, &full_package()))))
+            .map(|code| ((None, code.to_owned()), built_in(code)))
             .into();
         assert!(in_force(&stated, None).is_empty());
     }
@@ -1311,7 +1405,7 @@ mod tests {
     #[test]
     fn a_lower_base_takes_less_and_the_line_shows_it() {
         let basic = [var(Variable::BasicSalary)];
-        let rules = rules(&BASE_ITEMS.map(|code| (code, base(code, &basic))));
+        let rules = rules(&of_a_run(&basic));
         let (found, stops) = worked(&rules, &month_with_everything(31, 0));
         assert!(stops.is_empty());
         for (code, amounts) in [
@@ -1347,10 +1441,12 @@ mod tests {
     #[test]
     fn a_base_above_the_full_wage_is_lowered_to_it() {
         let twice = [var(Variable::FullPackage), op(Operator::Times), number("2")];
-        let rules = rules(&BASE_ITEMS.map(|code| (code, base(code, &twice))));
+        let mut of = of_a_run(&twice);
+        of.retain(|(code, _)| *code != item_base::OVERTIME);
+        let rules = rules(&of);
         let month = month_with_everything(31, 0);
         let ((found, _), plain) = (worked(&rules, &month), calculate(&month));
-        for code in BASE_ITEMS {
+        for (code, _) in of {
             let lines: Vec<_> = taken(&plain, code)
                 .into_iter()
                 .map(|(amount, _)| (amount, Some(amount)))
