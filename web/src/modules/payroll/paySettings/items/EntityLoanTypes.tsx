@@ -1,0 +1,205 @@
+import { PencilIcon, PlusIcon, Undo2Icon } from 'lucide-react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { ApiFailureState, LoadingState } from '@/components/states';
+import { Button } from '@/components/ui/button';
+import { InlineMessage } from '@/components/ui/field';
+import { useApiClient } from '@/lib/api';
+import { FormDialog } from '@/modules/approvals/approvalsUi';
+import type { LoanPolicyEntity, LoanType } from '@/modules/loans/loanTypes';
+import { usePayrollTranslation } from '../../usePayrollTranslation';
+import { PayoutCard } from './PayoutCard';
+import { LoanTypeFormDialog } from './LoanTypeDialogs';
+import { TypeAbout } from './LoanTypes';
+import { useItemName } from './itemName';
+import { useTrouble } from './itemTrouble';
+import { type ItemRow, ItemsTable, RowSwitch } from './itemsUi';
+import { type OfEntity, type ReadTypes, changeTypeOfEntity, differences, typeValues, useLoanTypes } from './loanTypeChanges';
+
+type What = 'payout' | 'off' | 'on' | 'reset';
+type Task = { what: 'add' } | { what: What; type: LoanType };
+type Said = { tone: 'success' | 'warning'; text: string };
+
+/** The setting of the company about advances keeps it from being asked for, although it is on here. */
+const isHeldBack = (type: LoanType) => type.stopped_at === null && !type.offered;
+const ownParts = ({ of_entity: own }: LoanType) => [...(own && !own.switch_inherited ? (['switch'] as const) : []), ...(own && !own.payout_inherited ? (['payout'] as const) : [])];
+
+/** The types of loan as one legal entity has them (T-0280 S4c): on or off, and how they are paid out. Their names are the company's. */
+export function EntityLoanTypes({ entity, mayAdd, onSaved }: { entity: LoanPolicyEntity; /** He may change the company's list too. */ mayAdd: boolean; onSaved: () => void }) {
+  const { t } = usePayrollTranslation();
+  const nameOf = useItemName();
+  const { state, reload, setData, read } = useLoanTypes(entity.id);
+  const [task, setTask] = useState<Task | null>(null);
+  const [said, setSaid] = useState<Said | null>(null);
+  const saidRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (said) saidRef.current?.focus();
+  }, [said]);
+
+  if (state.status === 'loading') return <LoadingState lines={4} />;
+  if (state.status === 'failed') return <ApiFailureState failure={state.failure} onRetry={reload} headingLevel={3} />;
+  const list = state.data;
+  const { items: types, may_change: mayChange } = list;
+  const where = nameOf(entity);
+
+  function open(next: Task) {
+    setSaid(null);
+    setTask(next);
+  }
+  /** The change shows at once; the list is then read again, for what else it changed. */
+  function finish(said: Said, after?: LoanType) {
+    if (after) setData({ ...list, items: types.map((one) => (one.id === after.id ? after : one)) });
+    setTask(null);
+    setSaid(said);
+    void read();
+    onSaved();
+  }
+
+  const rows = types.map((type): ItemRow => {
+    const name = nameOf(type);
+    const own = ownParts(type);
+    const button = (what: What, icon: ReactNode) => (
+      <Button type="button" variant="ghost" size="icon" className="max-md:size-11" title={t(`paySettings.loans.entity.types.act.${what}`)} onClick={() => open({ what, type })}>
+        {icon}
+        <span className="sr-only">
+          {t(`paySettings.loans.entity.types.act.${what}`)}: {name}
+        </span>
+      </Button>
+    );
+    return {
+      key: type.ready ? type.kind : type.id,
+      name_ar: type.name_ar,
+      name_en: type.name_en,
+      state: type.offered ? 'on' : 'off',
+      about: (
+        <>
+          <TypeAbout type={type} />
+          <span className="block text-muted-foreground">{t(`paySettings.loans.entity.types.whose.${own.length === 0 ? 'company' : own.length === 2 ? 'both' : own[0]!}`)}</span>
+          {isHeldBack(type) ? <span className="block text-muted-foreground">{t('paySettings.loans.entity.types.heldBack')}</span> : null}
+        </>
+      ),
+      actions: mayChange ? (
+        <>
+          {own.length > 0 ? button('reset', <Undo2Icon aria-hidden="true" />) : null}
+          {button('payout', <PencilIcon aria-hidden="true" />)}
+          {isHeldBack(type) ? null : <RowSwitch on={type.offered} label={t('paySettings.items.use', { name })} onPress={() => open({ what: type.offered ? 'off' : 'on', type })} />}
+        </>
+      ) : undefined,
+    };
+  });
+
+  function saved(what: What, after: LoanType) {
+    const name = nameOf(after);
+    if (what !== 'off' && isHeldBack(after)) return finish({ tone: 'warning', text: t('paySettings.loans.entity.types.stillHeld', { name }) }, after);
+    finish({ tone: 'success', text: t(`paySettings.loans.entity.types.done.${what}`, { name, where }) }, after);
+  }
+  const close = () => setTask(null);
+  return (
+    <div className="flex flex-col gap-3">
+      <div ref={saidRef} role="status" aria-live="polite" tabIndex={-1} className="outline-none empty:hidden">
+        {said ? <InlineMessage tone={said.tone}>{said.text}</InlineMessage> : null}
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="min-w-0 flex-1 basis-64 text-sm text-muted-foreground">{t('paySettings.loans.entity.types.about', { name: where })}</p>
+        {mayAdd ? (
+          <Button type="button" variant="outline" className="max-md:h-11" onClick={() => open({ what: 'add' })}>
+            <PlusIcon aria-hidden="true" />
+            {t('paySettings.loans.types.add')}
+          </Button>
+        ) : null}
+      </div>
+      <ItemsTable label={t('paySettings.items.tab.loans')} rows={rows} />
+      {task?.what === 'add' ? (
+        <LoanTypeFormDialog
+          type={null}
+          types={types}
+          read={read}
+          onClose={close}
+          onGone={close}
+          onSaved={(after) => finish({ tone: 'success', text: t('paySettings.loans.entity.types.added', { name: nameOf(after) }) })}
+        />
+      ) : task ? (
+        <EntityTypeDialog
+          what={task.what}
+          type={task.type}
+          types={types}
+          entity={entity}
+          read={read}
+          onClose={close}
+          onGone={() => finish({ tone: 'warning', text: t('paySettings.items.done.gone', { name: nameOf(task.type) }) })}
+          onSaved={(after) => saved(task.what, after)}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+interface DialogProps {
+  what: What;
+  type: LoanType;
+  types: readonly LoanType[];
+  entity: LoanPolicyEntity;
+  read: ReadTypes;
+  onClose: () => void;
+  onGone: () => void;
+  onSaved: (type: LoanType) => void;
+}
+
+/** One change of a type for this entity: asked first, and only what it is about is changed. */
+function EntityTypeDialog({ what, type: opened, types, entity, read, onClose, onGone, onSaved }: DialogProps) {
+  const { t } = usePayrollTranslation();
+  const client = useApiClient();
+  const nameOf = useItemName();
+  const [type, setType] = useState(opened);
+  const [ways, setWays] = useState(() => typeValues(opened));
+  const [missing, setMissing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const trouble = useTrouble({});
+  const name = nameOf(type);
+  const where = nameOf(entity);
+
+  async function submit() {
+    trouble.clear();
+    const payout = { payout_ways: ways.payout_ways, default_payout: ways.default_payout };
+    if (what === 'payout') {
+      setMissing(payout.payout_ways.length === 0);
+      if (payout.payout_ways.length === 0) return true;
+      if (differences(typeValues(type), ways).length === 0) {
+        onClose();
+        return false;
+      }
+    }
+    const change: OfEntity = what === 'payout' ? { payout } : what === 'reset' ? { stopped: null, payout: null } : { stopped: what === 'off' };
+    setSaving(true);
+    const outcome = await changeTypeOfEntity(client, type, entity.id, change, read);
+    setSaving(false);
+    if (outcome.kind === 'saved') onSaved(outcome.item);
+    else if (outcome.kind === 'gone') onGone();
+    else if (outcome.kind === 'stale' || outcome.kind === 'differs') {
+      setType(outcome.item);
+      setWays(typeValues(outcome.item));
+      trouble.setNotice(t(what === 'payout' ? 'paySettings.loans.entity.types.stalePayout' : 'paySettings.loans.types.refused.stale'));
+    } else if (outcome.kind === 'refused') trouble.setFailure(outcome.failure);
+    else trouble.lost(outcome.kind);
+    return false;
+  }
+
+  const last = what === 'off' && !types.some((one) => one.id !== type.id && one.offered);
+  return (
+    <FormDialog
+      title={t(`paySettings.loans.entity.types.title.${what}`, { name })}
+      saving={saving}
+      failure={trouble.failure}
+      hasErrors={missing}
+      onClose={onClose}
+      onSubmit={submit}
+      submitLabel={t(what === 'payout' ? 'paySettings.items.form.save' : what === 'reset' ? 'paySettings.loans.entity.resetAction' : `paySettings.items.turn.${what}Action`)}
+      stickyActions={what === 'payout'}
+    >
+      {last ? <InlineMessage tone="warning">{t('paySettings.loans.entity.types.lastOne', { name: where })}</InlineMessage> : null}
+      {trouble.message}
+      <p className="text-sm">{t(`paySettings.loans.entity.types.effect.${what}`, { name: where })}</p>
+      {what === 'payout' ? <PayoutCard values={ways} error={missing ? t('paySettings.loans.types.payout.missing') : undefined} onChange={(next) => setWays({ ...ways, ...next })} /> : null}
+      {what === 'payout' ? null : <p className="text-sm text-muted-foreground">{t('paySettings.loans.keeps')}</p>}
+    </FormDialog>
+  );
+}

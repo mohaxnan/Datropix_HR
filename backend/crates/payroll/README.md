@@ -441,12 +441,23 @@ way HOUSING is worked out is set here (next section).
 - **Kept.** Formulas in `payroll_runs.item_rules`, the result per person in `facts.attendance.rates.bases`: later attendance differences, corrections that start from what was paid and the
   review of sick days read it there. A second correction of a month whose wage was read anew does not know the base: WAGE_UNKNOWN, start from the data.
 - Below zero or a division by zero: FORMULA_STOPPED, only for who has such a line.
-- **Switches** (`src/item_switches.rs`): absence for the company and a group; lateness, early leave, short hours (a group only OFF, `may_switch_on`) and a missing punch for a group, over the company settings (`setting_key`), which stay the company's
-  switch and are frozen in a confirmed sheet. Off: the facts stay on sheet and payslip, no line. `payroll_runs.item_switches` and `facts.attendance.rates.switches` keep what was stated. The sheet itself
-  does not know pay groups: it shows and compares minutes by the company's policy only.
+- **Switches** (`src/item_switches.rs`): absence for the company and a group; lateness, early leave, short hours and a missing punch for a group, over the company settings (`setting_key`), which stay the company's
+  switch and are frozen in a confirmed sheet. Off: the facts stay on sheet and payslip, no line. `payroll_runs.item_switches` and `facts.attendance.rates.switches` keep what was stated.
+- **The sheet knows them** (T-0280 S3i, migration 0140): `LockedMonths::sheet_switches` gives the attendance sheet what each person's group states, over the company's policy. A confirmation keeps it with
+  the version, so a month is paid, and a later difference priced, by what both stated then; a change reaches it only when the sheet is opened again. A version from before 0140 has none: the company's
+  policy judges its differences, the group's switch of now stands over it in an open run, but what it switches ON is not taken there (`Switches::before_0140`).
+- **No effect** (`AttendanceItem.has_effect`): from live attendance only absence and lateness are deducted, without attendance neither. `enabled` alone does not say it.
+- **A base that cannot be worked out** is kept as `ItemBase.problem`, never as a base of 0: a later difference of such a day is not priced (warning ATTENDANCE_DIFFERENCE_NOT_PAID), and a correction that starts from what was
+  paid answers WAGE_UNKNOWN.
 - **Missing punch** (MISSING_PUNCH, one day a case): only a case settled as NOT_WORKED on the attendance sheet, and only where `payroll.missing_punch_deduction` = DAY_RATE or the group says so.
   The minutes of such a day are not taken as well. An open or kept case costs nothing; live attendance knows no such answer.
-- Days taken off by hand (WORK_DAYS_DEDUCTED) keep the full wage. Penalties are not here: the discipline module fixes their amount.
+- Days taken off by hand (WORK_DAYS_DEDUCTED) keep the full wage. 
+- **Overtime** (OVERTIME, T-0280 S3h, migration 0139, an ADDITION row): base over the hour of the full wage, plus the premium of his overtime policy on the basic hour, which the base does not
+  change. Floor (Art. 107): hour of the full wage + 50 % of the basic hour, with a day of at most 8 hours also where the company divides by the contract's day; below it the line is raised
+  (`LineFormula::raised_to`, `calc::overtime_at`). Built in, the full wage is paid as before, without this floor for the contract's day. The base reads the full wage also in a month worked in part.
+- **Penalties** (DISCIPLINARY_DEDUCTION, every penalty that takes money): built in is the BASIC salary. No run reads it and no change marks one. `full_month::PenaltyWages` answers the discipline
+  module (port `discipline::PenaltyWage`, wired by the api) when a violation is previewed or recorded, with the group and the amounts of the day it occurred, at most the full wage; the amount is frozen
+  there. The caps of a month stay counted on the basic salary (`calc::monthly_penalty_cap`).
 
 ## The annual ticket policy (src/ticket_policy.rs, T-0282, migration 0133)
 `/v1/payroll/ticket-policy` (read `payroll.run.read`, change `payroll.component.manage`): one policy per company (`payroll_ticket_policies`) and a
@@ -552,6 +563,9 @@ one, so `totals_in_run` + the left-out rows = `totals`. The summary's `in_run` a
 returned is no cost, T-0280 s3w-12), calculated in one place (`RunGroupTotals::net_plus_employer`); a party to the approval without the payroll right gets neither. The payslips, the
 left-out people and `calculated_at` are read by `one_calculation.rs`: `calculated_at` before and after the figures, again when it moved, 409 `run`
 PAYROLL_BUSY after five attempts. Whoever reads figures of a run in several statements uses it.
+
+**Filters of a group's people (T-0280 S6).** `GET …/pay-groups/{id}/members` takes the same filters as `/summary` (`run_people.rs`) under the names of that page
+(`org_unit_id`, `work_location_id`, `nationality`, `employment_type`, `payment_method`), before the count and the pages. An org unit or work location the company does not have is 400.
 
 **Notes, bank, part of the people, names of the month (T-0280 S5, migration 0141).**
 - `src/run_notes.rs`: notes of the payroll team on a person in a run. Read by who reads the run, written, changed and deleted by who edits its

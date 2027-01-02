@@ -6,7 +6,7 @@ monthly attendance sheet with its daily issues board. Migrations 0019, 0033, 003
 | Module | What |
 |--------|------|
 | `shifts`, `patterns`, `book` | work patterns and who has which one on a day (temporary › standing › org unit › default) |
-| `roster`, `rules` | draft → publish, my schedule; special cases (punch exemption, Ramadan hours) |
+| `roster`, `rules` | draft → publish, my schedule; special cases (punch exemption, Ramadan hours); a change is checked against past days, locked months and confirmed sheets on the days it changes only (`rules::changed_days`, T-0289) |
 | `punches` | by hand (with an optional note) and from a CSV file; `any_punch` for payroll |
 | `compute` | pure: punches + pattern + leave → one judged day, and the totals of days |
 | `report` | `compute` = the days of many employees in one transaction (payroll uses it too); summary; own days |
@@ -200,6 +200,9 @@ same pattern and plan again, and a day that had no work plan, are left alone. No
   The sheet's `facts_key` covers every day value and every answer; another value gives 409 `SHEET_CHANGED`.
 - The confirmer must reach everyone of the sheet (403 `OUT_OF_REACH`); others read `facts_key` null.
 - A confirmed sheet is shown from the stored days, never computed again.
+- **Pay groups** (`sheet/switches.rs`, T-0280 S3i, migration 0140): the policy of a person is `Records::policy`, the company's with what his pay group states over it
+  (`PayrollLocks::sheet_switches`). `insert_version` keeps it in `time_sheet_versions.switches`; NULL = confirmed before 0140, judged by the company's policy alone. Never read `scope.policy` for
+  what is taken from one person.
 - Reopening: refused from the pay run state SENT on, and when a difference of the month was settled. The run row is held through
   `PayrollLocks::run_state` (`NOWAIT`; 409 `PAYROLL_BUSY`). Waiting differences become VOID: their days count in the sheet again.
 

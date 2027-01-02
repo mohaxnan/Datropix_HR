@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-web
 
-> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-30 (T-0280 S2: settings home and pay components)
+> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2027-01-02 (T-0280 S6: group settings)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `web/**`, `packages/i18n/**`, `packages/design-tokens/**`, `packages/date-utils/**` (`packages/ui/**` if created).
@@ -9,6 +9,9 @@
   Outside my zone → issue in reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2027-01-02, T-0280 S6 and review of #1016: create page with three steps (`payroll/landing/firstChoices.ts`), exempt employees (`payroll/paySettings/exempt/`, `runEach` = one call per person with an
+  answer each, a lost answer is asked for). Lessons: a new group has no settings to read before it exists, so the company's attendance source is read from another group; "remove" of a dated rule ends it
+  yesterday, a delete would judge past days again; a page with an unsaved guard is left by a link, never by `navigate`.
 - 2026-12-30, T-0280 S2, PR #985, review answered: settings menu on every settings page, pay components in four tabs (`payroll/paySettings/items/`), new insurance rate version. Lesson: a sentence on what a pay setting reaches is written from the server code that reads it (request, approval, payout, postponement, lock), never from the comment beside the key.
   Company settings have no version: save them with `saveSettings` there (reads again before, and after a lost answer). A deduction that is
   turned on may still take nothing: early leave and short hours need the source CONFIRMED_SHEET. Text in two languages in one cell: `<span class="block"><bdi>`,
@@ -2332,3 +2335,15 @@
 - `SavedValue.reread`: read the list before the item goes on, or an old description comes back with a new version.
 - `PayLine` in `payrollTypes.ts` is written by hand, not taken from the contract: a new field of a line has to be added there.
 - Lines merged into one row go through `withName`, which drops what is true of only one of them (`name_*`, `of_code`).
+
+## 2027-01-02 — T-0280 S5 run table, part 1 (branch `task/T-0280-s5-run-table-web`)
+- `isNotPaid` decides the dashes, for everybody the run leaves out. What is entered after the calculation still shows beside the dash.
+- The head of an entered column has the word as its description (`aria-describedby`), not in its name; in tests read heads with `headText`.
+- Inside a flex button a leading space in a nested span is lost in the accessible name: put `{' '}` directly in the button.
+- The month of the mock is not calculated at first: press "calculate" before a picture of the table.
+## 2027-01-02 — T-0280 S4c web: loan policy per legal entity (branch `task/T-0280-s4c-loan-policy-web`)
+- A save sends all that the entity states (`statedWith`, `statedAfter`): a value nobody touched goes as null and stays with the company. The same for a type, or its other half is lost.
+- `scopesOf` decides who sees the picker, once as the page opens; the search of the settings opens the company's values.
+- Two siblings with the same `key` leave the old one on the page, with only a console warning: give each its own prefix.
+- `SettingsHistory` takes a `source` for a log that is kept under another entity type.
+- The loans mock has one legal entity; `seedLoanEntities` adds the second.

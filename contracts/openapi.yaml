@@ -1217,6 +1217,36 @@ paths:
           required: false
           schema:
             type: string
+        - name: org_unit_id
+          in: query
+          description: "Only these people (T-0280 S6), by their record of today: ids of departments, comma-separated, at most 100; NONE = nobody set one. A department under it is not counted in. This filter and the four below all have to hold, each for one of its values."
+          required: false
+          schema:
+            type: string
+        - name: work_location_id
+          in: query
+          description: "Ids of work locations, comma-separated, or NONE."
+          required: false
+          schema:
+            type: string
+        - name: nationality
+          in: query
+          description: "ISO 3166-1 alpha-3, comma-separated; NON_SAUDI = every recorded one but SAU, NONE = not recorded."
+          required: false
+          schema:
+            type: string
+        - name: employment_type
+          in: query
+          description: "FULL_TIME or PART_TIME of the contract, comma-separated."
+          required: false
+          schema:
+            type: string
+        - name: payment_method
+          in: query
+          description: "BANK_TRANSFER, NO_BANK_ACCOUNT or CASH, comma-separated, as in the run table."
+          required: false
+          schema:
+            type: string
         - name: limit
           in: query
           description: Items per page (1-200, default 50).
@@ -1234,7 +1264,7 @@ paths:
             type: string
       responses:
         "200":
-          description: "Whom the group pays in a month, by the rule of the runs, with the department, the group that pays him, his next move and from when he can be moved; or with `who=OTHERS` the other employees of its legal entity, who can be added. Without `month` it is the month the group runs next: that of its open run, else the one after its latest run, else this month. 404 unknown group; 400 `month` INVALID_FORMAT, `q` TOO_LONG, `cursor` INVALID_VALUE (the list changed: begin again). MEMBERS needs payroll.run.read or a role in this group; OTHERS needs payroll.run.manage."
+          description: "Whom the group pays in a month, by the rule of the runs, with the department, the group that pays him, his next move and from when he can be moved; or with `who=OTHERS` the other employees of its legal entity, who can be added. Without `month` it is the month the group runs next: that of its open run, else the one after its latest run, else this month. 404 unknown group; 400 `month` INVALID_FORMAT, `q` TOO_LONG, a filter INVALID_VALUE (also a department or a work location the company does not have) or TOO_MANY, `cursor` INVALID_VALUE (the list changed: begin again). MEMBERS needs payroll.run.read or a role in this group; OTHERS needs payroll.run.manage."
           content:
             application/json:
               schema:
@@ -12128,8 +12158,12 @@ paths:
     put:
       tags: [time]
       operationId: updateEmployeeRule
-      description: Needs `time.exemption.manage` on the employee. 409 `from` SHEET_CONFIRMED when the attendance
-        sheet of a changed day is confirmed (T-0149). Audited.
+      description: Needs `time.exemption.manage` on the employee. Only the days that change are checked (T-0289). When only
+        the end moves, they are those between the old and the new end. A change of the reason alone checks none. 403 `from`
+        PAST_DATE when one is before today without `time.roster.change_past`; 409 `from` PAYROLL_LOCKED when a payroll
+        month from the first of them to yesterday is locked and, for a rule that began before today, also when a later
+        one of them is in a locked month; SHEET_CONFIRMED when the attendance sheet of one is
+        confirmed (T-0149). Audited.
       parameters:
         - name: rule_id
           in: path
@@ -41987,9 +42021,11 @@ components:
       additionalProperties: false
     AttendanceItem:
       type: object
-      description: A deduction that attendance or leave works out, for the company or for one pay group.
+      description: |-
+        A deduction that attendance or leave works out, a disciplinary penalty or overtime, for the company or for one pay group.
       required:
         - code
+        - kind
         - name_ar
         - name_en
         - pay_group_id
@@ -41998,6 +42034,7 @@ components:
         - enabled_inherited
         - may_switch
         - may_switch_on
+        - has_effect
         - setting_key
         - base
         - base_inherited
@@ -42006,9 +42043,13 @@ components:
         code:
           type: string
           description: |-
-            The code of its payslip line: UNPAID_LEAVE, SICK_LEAVE_REDUCED, ABSENCE, LATE, EARLY_LEAVE, SHORT_HOURS or
-            MISSING_PUNCH. Of a missing punch only the days that somebody settled as not worked on the attendance sheet are taken;
-            every other one costs nothing.
+            The code of its payslip line: UNPAID_LEAVE, SICK_LEAVE_REDUCED, ABSENCE, LATE, EARLY_LEAVE, SHORT_HOURS,
+            MISSING_PUNCH, DISCIPLINARY_DEDUCTION or OVERTIME. Of a missing punch only the days that somebody settled as not worked
+            on the attendance sheet are taken; every other one costs nothing. DISCIPLINARY_DEDUCTION is every penalty that takes
+            money: its base is read when a violation is recorded, and a recorded one keeps its amount.
+        kind:
+          $ref: "#/components/schemas/PayItemKind"
+          description: ADDITION for OVERTIME, DEDUCTION for the others.
         name_ar:
           type: string
         name_en:
@@ -42032,35 +42073,40 @@ components:
         may_switch:
           type: boolean
           description: |-
-            `enabled` can be sent here. Never for unpaid leave and sick days. Of the minutes and of a missing punch the company's switch is a company
-            setting: `setting_key`.
+            `enabled` can be sent here. Never for unpaid leave, sick days, penalties and overtime. Of the minutes and of a missing
+            punch the company's switch is a company setting: `setting_key`.
         may_switch_on:
           type: boolean
+          description: "`enabled: true` can be sent here as well: wherever `may_switch` is true."
+        has_effect:
+          type: boolean
           description: |-
-            `enabled: true` can be sent here as well. False with `may_switch`: a pay group can only send false, or null to follow the
-            company. So it is for LATE, EARLY_LEAVE and SHORT_HOURS: the attendance sheet counts minutes by the company's switch.
+            False: nothing is taken whatever `enabled` says, because of where attendance is taken from here (the pay group's choice,
+            else the company's). From live attendance only absence and lateness are ever deducted; with no attendance neither. Of the
+            company it says so for the company's own choice: a pay group can have another.
         setting_key:
           type:
             - string
             - "null"
           description: |-
             Only for LATE, EARLY_LEAVE, SHORT_HOURS and MISSING_PUNCH: the key of the company setting that is the company's switch, changed like every
-            setting. A month whose attendance sheet is confirmed keeps the value of that time, unless the pay group states its own.
-            Early leave, short hours and a missing punch are only ever taken from a confirmed or open sheet, never from live
-            attendance.
+            setting. A month whose attendance sheet is confirmed keeps the value of that time, and so it keeps what the pay group stated
+            then: a change of either reaches that month only when its sheet is opened and confirmed again.
         base:
           type: array
           items:
             $ref: "#/components/schemas/FormulaPart"
           description: |-
-            What a day or an hour is priced from, as the company writes it. In force here, maybe the company's or the built-in full
-            wage.
+            What a day or an hour is priced from, as the company writes it. In force here, maybe the company's or the built-in one:
+            the full wage, of a penalty the basic salary.
         base_inherited:
           type: boolean
           description: "Not stated here: a pay group follows the company, the company the built-in base."
         formula:
           $ref: "#/components/schemas/ItemFormula"
-          description: The whole formula, the base in its frame. Nobody is charged more than the same days or minutes at the full wage.
+          description: |-
+            The whole formula, the base in its frame. Nobody is charged more than the same days or minutes at the full wage, and no
+            hour of overtime pays less than the hour of the full wage and half the hour of the basic salary.
     AttendanceItemList:
       type: object
       required:
@@ -42089,7 +42135,7 @@ components:
           type:
             - boolean
             - "null"
-          description: "Null or left out: not stated here. NOT_OFFERED where `may_switch` is false, and true where `may_switch_on` is."
+          description: "Null or left out: not stated here. NOT_OFFERED where `may_switch` is false."
         base:
           type:
             - array
@@ -42097,7 +42143,7 @@ components:
           items:
             $ref: "#/components/schemas/FormulaPart"
           description: |-
-            At most 60 parts. Null or left out: not stated here, so the base of the company, or the full wage, is in force.
+            At most 60 parts. Null or left out: not stated here, so the base of the company, or the built-in one, is in force.
       additionalProperties: false
     AttendanceItemCheckInput:
       type: object
@@ -42489,8 +42535,9 @@ components:
             - "null"
           format: int64
           description: |-
-            Halalas. Only with housing, when the formula gives less than the contract does for the days of this month: what the
-            contract gives, which is the amount of the line. Not sent otherwise.
+            Halalas, and the amount of the line. Only with housing, when the formula gives less than the contract does for the days of
+            this month: what the contract gives; and with overtime, when the base gives less than the law: what the law gives. Not
+            sent otherwise.
         lowered_to:
           type:
             - integer
@@ -43268,7 +43315,7 @@ components:
         monthly_wage:
           type: integer
           format: int64
-          description: Every fixed component of a full month.
+          description: Every fixed component of a full month; with `formula` on the line, what its base gives for a full month (T-0280).
         premium_bp:
           type: integer
           format: int32
@@ -43854,7 +43901,7 @@ components:
           oneOf:
             - $ref: "#/components/schemas/LineFormula"
               description: |-
-                Only with an allowance that a formula works out, and with absence, unpaid leave, sick days and minutes taken
+                Only with an allowance that a formula works out, and with overtime, absence, unpaid leave, sick days and minutes taken
                 off that are not priced from the full wage (T-0280): the rule and the values of this person when the run was
                 calculated. Not sent for any other line.
             - type: "null"
@@ -46029,7 +46076,7 @@ components:
           type: object
           description: >-
             ABSENCE, LATE, EARLY_LEAVE, SHORT_HOURS or MISSING_PUNCH → taken or not, where payroll states it over the policy of the attendance sheet
-            (T-0280). Not sent when it states nothing.
+            (T-0280). Of a sheet that kept what his pay group stated, that. Not sent when it states nothing.
           additionalProperties:
             type: boolean
           propertyNames:
@@ -46046,6 +46093,13 @@ components:
           description: "The base for a full month, in riyals and exact: a whole number, or a fraction such as `10000/3`."
         rule:
           $ref: "#/components/schemas/LineFormula"
+        problem:
+          oneOf:
+            - $ref: "#/components/schemas/FormulaStopReason"
+              description: |-
+                The base could not be worked out for this person: `monthly` is 0 and means nothing. A later change of such a day or hour
+                is not priced. Not sent otherwise.
+            - type: "null"
     UnpricedAttendance:
       type: string
       description: Something attendance counted that changed no pay.
@@ -52792,7 +52846,9 @@ components:
       properties:
         daily_wage:
           $ref: "#/components/schemas/Money"
-          description: Basic salary / 30 on `occurred_on` (0 without a contract).
+          description: |-
+            The monthly base / 30 on `occurred_on` (0 without a contract). The base is the basic salary, or for a penalty that takes
+            money the one the company or the pay group chose (T-0280).
         deduction_amount:
           $ref: "#/components/schemas/Money"
           description: The money the penalty takes (DEDUCTION / SUSPENSION), else 0.
@@ -52820,7 +52876,8 @@ components:
           items:
             type: string
           description: |-
-            NO_CONTRACT, DISMISSAL_NEEDS_EOS, TABLE_NEEDS_VERIFICATION. (DISCOVERED_OVER_30_DAYS_AGO is
+            NO_CONTRACT, DISMISSAL_NEEDS_EOS, TABLE_NEEDS_VERIFICATION, PENALTY_BASE_NOT_WORKED_OUT (the chosen base cannot be
+            worked out for him, so the basic salary counts). (DISCOVERED_OVER_30_DAYS_AGO is
             a 422 since T-0128; violations recorded before may still carry it.)
     ReturnInput:
       type: object

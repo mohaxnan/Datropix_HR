@@ -755,6 +755,7 @@ pub async fn set(
     // The company's switch is the item's own: its rules, its audit entry. It raises the version of the row below (trigger).
     let mut item = item;
     if let Some(Some(enabled)) = input.enabled
+        && pay_group_id.is_none()
         && enabled == item.stopped_at.is_some()
     {
         let patch = PayItemPatch {

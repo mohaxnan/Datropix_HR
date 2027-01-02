@@ -1,7 +1,7 @@
 //! [`attendance::PayrollLocks`] (card T-0144 D4): a schedule change never reaches a day inside a
 //! LOCKED payroll run of the employee's legal entity. Read in the caller's tenant transaction.
 
-use attendance::sheet::{DifferenceHolder, SheetPayRunState};
+use attendance::sheet::{DifferenceHolder, SheetPayRunState, SwitchesOf};
 use attendance::{CalendarFuture, PayrollLocks};
 use chrono::NaiveDate;
 use db::TenantTx;
@@ -98,6 +98,20 @@ impl PayrollLocks for LockedMonths {
             Ok(Some(
                 crate::attendance_month::source_of_month(tx, group, month).await?,
             ))
+        })
+    }
+
+    /// T-0280 S3i: what the pay group that pays each of them in that month states.
+    fn sheet_switches<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        month: NaiveDate,
+        employees: &'a [Uuid],
+    ) -> CalendarFuture<'a, Option<SwitchesOf>> {
+        Box::pin(async move {
+            crate::item_switches::of_people(tx, month, employees)
+                .await
+                .map(Some)
         })
     }
 

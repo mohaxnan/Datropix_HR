@@ -2252,3 +2252,6 @@
 - 2027-01-02 T-0280 S5 printed papers and the switch per pay group (branch `task/T-0280-s5-run-print-server`, no migration). Lessons: (1) an English name of a company item can be the name of a later
   ready type too; only the types that came later give way, the old ones were always found first, and turning that round would save a file twice. (2) A list of ids in an audit entry needs parts of 500.
   (3) A switch with two levels changes every place that reads `stopped_at` of a name: offered, typed, chosen, file, and who blocks the switch. NEXT: web row s5p-1.
+- 2027-01-02 T-0289 and filters of the group people (branch `task/T-0289-small-server`, on #1022, no migration): built and tested. An update is checked on the days it changes (`rules::changed_days`), never on the whole range of the record.
+- 2027-01-02 T-0280 S3h/S3i: what is taken from one person on the attendance sheet is `Records::policy` (company + his pay group), never `scope.policy`; a confirmed version keeps both (0140). State and next steps: `reports/daily/2027-01-02_claude-backend_T-0280-s3h-s3i.md`.
+- 2027-01-02 A test Postgres on a tmpfs of 3 GB fills up in a long payroll run and then every later test fails with "recovery mode": give it 5 GB, `max_wal_size=256MB` and `wal_level=minimal`.

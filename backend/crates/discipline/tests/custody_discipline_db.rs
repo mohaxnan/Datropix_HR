@@ -1404,3 +1404,153 @@ async fn nobody_records_or_cancels_his_own_penalty() {
     .unwrap();
     assert_eq!(cancelled.status, RequestStatus::Cancelled);
 }
+
+/// T-0280 S3h: 10 000.00 basic and 2 500.00 housing. A penalty is priced from the basic salary until the company chooses, and a
+/// recorded one keeps its amount.
+#[tokio::test]
+async fn the_company_chooses_what_a_penalty_is_priced_from() {
+    use payroll::attendance_items::{self, AttendanceItemInput};
+    let mut w = world().await;
+    w.discipline = w
+        .discipline
+        .with_penalty_wage(Arc::new(payroll::full_month::PenaltyWages));
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("UPDATE contracts SET housing_allowance = 250000 WHERE employee_id = $1")
+        .bind(w.senior)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let hr = caller(&w.hr);
+    let set = async |version, base: Option<serde_json::Value>| {
+        let input = AttendanceItemInput {
+            expected_version: version,
+            enabled: None,
+            base: base.map(|base| serde_json::from_value(base).unwrap()),
+        };
+        let code = "DISCIPLINARY_DEDUCTION";
+        attendance_items::set(&w.payroll, &hr, &meta(), code, None, &input)
+            .await
+            .unwrap();
+    };
+    let full = serde_json::json!({"type": "VARIABLE", "key": "FULL_PACKAGE"});
+    let preview = async |code: &str| {
+        let input = PenaltyPreviewInput {
+            employee_id: w.senior,
+            violation_code: code.into(),
+            occurred_on: day(2026, 12, 1),
+        };
+        discipline::violations::preview(&w.discipline, &hr, &input)
+            .await
+            .unwrap()
+    };
+    // Its first step takes money.
+    let of_money = discipline::types::list(&w.discipline, &hr)
+        .await
+        .unwrap()
+        .items
+        .into_iter()
+        .find(|t| t.active && t.penalties[0].kind == PenaltyKind::Deduction)
+        .unwrap();
+    let (code, share) = (of_money.code, of_money.penalties[0].deduction_bp.unwrap());
+    let share_of = |monthly: i64| (monthly * i64::from(share) * 2 + 300_000) / 600_000;
+
+    let before = preview(&code).await;
+    assert_eq!(before.daily_wage.halalas(), 33_333);
+    assert_eq!(before.deduction_amount.halalas(), share_of(1_000_000));
+    let recorded = discipline::violations::record(
+        &w.discipline,
+        &hr,
+        &meta(),
+        &violation(w.senior, &code, day(2026, 12, 1)),
+    )
+    .await
+    .unwrap();
+
+    set(0, Some(serde_json::json!([full]))).await;
+    let now = preview(&code).await;
+    assert_eq!(now.daily_wage.halalas(), 41_667);
+    assert_eq!(now.deduction_amount.halalas(), share_of(1_250_000));
+    let kept = discipline::violations::get(&w.discipline, &hr, recorded.id)
+        .await
+        .unwrap();
+    assert_eq!(kept.daily_wage.halalas(), 33_333);
+    assert_eq!(kept.deduction_amount, before.deduction_amount);
+    // A warning takes no money: nothing to price.
+    let warning = preview("late_15_no_impact").await;
+    assert_eq!(warning.deduction_amount.halalas(), 0);
+
+    // Never more than a day of the full wage.
+    let times = serde_json::json!({"type": "OPERATOR", "name": "TIMES"});
+    let three = serde_json::json!({"type": "NUMBER", "value": "3"});
+    set(1, Some(serde_json::json!([full, times, three]))).await;
+    assert_eq!(preview(&code).await.daily_wage.halalas(), 41_667);
+
+    // What cannot be worked out for him is the basic salary, and the proposal says so.
+    let by = serde_json::json!({"type": "OPERATOR", "name": "DIVIDED_BY"});
+    let minus = serde_json::json!({"type": "OPERATOR", "name": "MINUS"});
+    let (open, close) = (
+        serde_json::json!({"type": "OPEN"}),
+        serde_json::json!({"type": "CLOSE"}),
+    );
+    set(
+        2,
+        Some(serde_json::json!([
+            full, by, open, full, minus, full, close
+        ])),
+    )
+    .await;
+    let stopped = preview(&code).await;
+    assert_eq!(stopped.daily_wage.halalas(), 33_333);
+    assert!(
+        stopped
+            .warnings
+            .contains(&"PENALTY_BASE_NOT_WORKED_OUT".to_owned())
+    );
+
+    // An allowance whose formula stops for him: the full wage is not known, the basic salary is.
+    let component = payroll::components::PayComponentInput {
+        code: None,
+        name_ar: "بدل مواصلات".into(),
+        name_en: None,
+        amount: kernel::Money::from_halalas(50_000),
+        effective_from: day(2026, 1, 1),
+        effective_to: None,
+    };
+    payroll::components::create(&w.payroll, &hr, &meta(), w.senior, &component)
+        .await
+        .unwrap();
+    let fixed = serde_json::json!({"type": "VARIABLE", "key": "FIXED_AMOUNT"});
+    let stops = serde_json::json!([fixed, by, open, fixed, minus, fixed, close]);
+    let transport = (payroll::pay_items::PayItemKind::Allowance, "TRANSPORT");
+    let now = payroll::item_settings::get(&w.payroll, &hr, transport.0, transport.1, None)
+        .await
+        .unwrap();
+    let input = payroll::item_settings::PayItemSettingInput {
+        expected_version: now.version,
+        enabled: Some(Some(now.enabled)),
+        payment_way: None,
+        default_payment_way: None,
+        calculation: Some(payroll::pay_items::PayItemCalculation::Formula),
+        formula: Some(serde_json::from_value(stops).unwrap()),
+    };
+    payroll::item_settings::set(&w.payroll, &hr, &meta(), transport, None, &input)
+        .await
+        .unwrap();
+    let said = |preview: &discipline::violations::PenaltyProposal| {
+        let code = "PENALTY_BASE_NOT_WORKED_OUT".to_owned();
+        (
+            preview.daily_wage.halalas(),
+            preview.warnings.contains(&code),
+        )
+    };
+    set(3, Some(serde_json::json!([full]))).await;
+    assert_eq!(said(&preview(&code).await), (33_333, true));
+    let basic = serde_json::json!({"type": "VARIABLE", "key": "BASIC_SALARY"});
+    let one = serde_json::json!({"type": "NUMBER", "value": "1"});
+    set(4, Some(serde_json::json!([basic, times, one]))).await;
+    assert_eq!(said(&preview(&code).await), (33_333, false));
+
+    set(5, None).await;
+    assert_eq!(preview(&code).await, before);
+}
