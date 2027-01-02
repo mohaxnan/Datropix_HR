@@ -12,7 +12,7 @@ import { usePaged } from '@/modules/approvals/usePaged';
 import { type Notification, announceNotificationsChanged, notificationsApi } from './notificationsApi';
 import { EMAIL_MANAGE } from './emailApi';
 import { notificationHref } from './notificationsModel';
-import { KindIcon, useCreatedAt, useNotificationText } from './notificationsUi';
+import { KindIcon, NotificationMessage, useCreatedAt, useNotificationText } from './notificationsUi';
 import { NOTIFICATIONS_PATHS, readUnreadFilter } from './paths';
 import { useNotificationsTranslation } from './useNotificationsTranslation';
 
@@ -125,6 +125,7 @@ export function NotificationsPage() {
                         sentence
                       )}
                     </p>
+                    <NotificationMessage n={n} />
                     <p className="text-xs text-muted-foreground">{createdAt(n)}</p>
                   </div>
                 </div>

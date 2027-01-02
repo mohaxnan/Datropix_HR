@@ -94,6 +94,7 @@
     "APPROVAL_STEP_TAKEN_RETURNED": "Returned for changes in your place: {{type}} for {{name}}. The reason is in the request, if you can open it.",
     "APPROVAL_STEP_TAKEN_RETURNED_BY": "{{actor}} returned in your place for changes: {{type}} for {{name}}. The reason is in the request.",
     "REQUEST_APPROVED": "{{type}} for {{name}} was approved.",
+    "REQUEST_APPROVED_UNNAMED": "{{type}} was approved.",
     "REQUEST_REJECTED": "{{type}} for {{name}} was rejected.",
     "LETTER_READY": "The “{{letter}}” letter for {{name}} is ready to download.",
     "PAYSLIP_AVAILABLE": "The payslip for {{period}} is available.",

@@ -431,3 +431,6 @@ my notebook, my daily report.
   Same day: 0188 signed by claude-security; q1180-1 to q1180-3 done; test for q1168-6; a waiting request keeps the tasks of a
   removed path (409 `task` WAITING_REQUESTS for a company task until then, text in #1172 still missing); main joined.
   NEXT: review of these additions and a CI run on the head of #1180; repair from its log.
+- 2027-01-02 claude-web: copy, removal and after-approval actions of a path, web, on `task/T-0236-chain-actions-web` (on top of #1181, joins
+  the server branches of #1169 and #1180 at 8fec82cc0). A copied path that is published takes the next free place. The text of a notice
+  is shown in the bell and on the notifications page. Mocks only. Card stays ACTIVE.

@@ -1,5 +1,6 @@
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import type {
+  AfterAction,
   ApprovalRequest,
   Chain,
   ChainInput,
@@ -20,6 +21,7 @@ import type {
   SubmitInput,
 } from '@/modules/approvals/approvalsTypes';
 import { FREE_STEPS, type NamedHeadActor, actorChoices, asApiObject, isAutomaticActor, noPersonAfter, silenceRefused, stepRules } from '@/modules/approvals/approvalsTypes';
+import { MAX_ACTIONS, actionValues, tellsSomebody } from '@/modules/approvals/afterActions';
 import { conditionFacts, conditionProblems } from './conditionFactsMock';
 import type { MockHead } from './departmentHeads';
 import { type FilesDb, takeFiles } from './filesHandlers';
@@ -111,7 +113,7 @@ export function assignMock(request: ApprovalRequest, membershipId: string | null
 /** A stored request: the summary plus its steps snapshot and (T-0147) answers with the fields of its form version. */
 export type MockRequest = ApprovalRequest & { steps: StepSpec[]; answers?: Record<string, unknown> | null; form_fields?: FormField[] };
 
-export type StoredChain = Omit<Chain, 'people'>;
+export type StoredChain = Omit<Chain, 'people' | 'after_actions'> & Partial<Pick<Chain, 'after_actions'>>;
 
 export interface ApprovalsDb {
   me: string;
@@ -382,8 +384,10 @@ const isActiveMember = (db: ApprovalsDb, id: string) => db.members.find((member)
 
 /** A path as the server sends it: with everybody its steps name, each once. */
 function chainView(db: ApprovalsDb, chain: StoredChain): Chain {
-  const ids = new Set(chain.steps.flatMap((step) => [step.membership_id, step.reassign_to_membership_id]).filter((id) => typeof id === 'string'));
-  return { ...chain, people: [...ids].map((id) => ({ membership_id: id, active: isActiveMember(db, id), person: mockPersonOf(id) })) };
+  const after_actions = chain.after_actions ?? [];
+  const inSteps = chain.steps.flatMap((step) => [step.membership_id, step.reassign_to_membership_id]);
+  const ids = new Set([...inSteps, ...after_actions.flatMap((action) => action.to.membership_ids ?? [])].filter((id) => typeof id === 'string'));
+  return { ...chain, after_actions, people: [...ids].map((id) => ({ membership_id: id, active: isActiveMember(db, id), person: mockPersonOf(id) })) };
 }
 
 /** Who gets a step. With a `reason` nobody was found for it, and it goes to the HR admin role. */
@@ -968,6 +972,17 @@ function stepProblems(db: ApprovalsDb, typeId: string, steps: readonly StepSpec[
   if (problems.length > 0) throw new MockError(400, 'VALIDATION_FAILED', problems);
 }
 
+/** `after_actions::problems_of`, and somebody named who is no active user. Texts are kept trimmed. */
+function checkedActions(db: ApprovalsDb, actions: readonly AfterAction[]): AfterAction[] {
+  if (actions.length > MAX_ACTIONS) throw new MockError(400, 'VALIDATION_FAILED', [{ field: 'after_actions', code: 'TOO_MANY' }]);
+  const problems = actions.flatMap((action, index) => [
+    ...(tellsSomebody(actionValues(action)) ? [] : [{ field: `after_actions[${index}].to`, code: 'REQUIRED' }]),
+    ...(action.to.membership_ids ?? []).flatMap((id, at) => (isActiveMember(db, id) ? [] : [{ field: `after_actions[${index}].to.membership_ids[${at}]`, code: 'NOT_FOUND' }])),
+  ]);
+  if (problems.length > 0) throw new MockError(400, 'VALIDATION_FAILED', problems);
+  return actions.map((action) => ({ ...action, text_ar: action.text_ar?.trim() || null, text_en: action.text_en?.trim() || null }));
+}
+
 function createDesignerHandlers(db: ApprovalsDb): RequestHandler[] {
   const at = () => db.now().toISOString();
   const today = () => at().slice(0, 10);
@@ -1304,6 +1319,7 @@ export function createApprovalsHandlers(db: ApprovalsDb = createApprovalsDb()): 
           request_type_id: typeId,
           condition: null,
           ...input,
+          after_actions: checkedActions(db, input.after_actions ?? []),
           version: 1,
           created_at: at(),
           updated_at: at(),
@@ -1331,8 +1347,38 @@ export function createApprovalsHandlers(db: ApprovalsDb = createApprovalsDb()): 
         ) {
           throw new MockError(409, 'CONFLICT', [{ field: 'priority', code: 'DUPLICATE' }]);
         }
-        Object.assign(chain, { condition: null, ...input, version: chain.version + 1, updated_at: at() });
+        // Left out: it keeps those it has.
+        const after_actions = input.after_actions ? checkedActions(db, input.after_actions) : chain.after_actions;
+        Object.assign(chain, { condition: null, ...input, after_actions, version: chain.version + 1, updated_at: at() });
         return HttpResponse.json(chainView(db, chain));
+      }),
+    ),
+    http.post('*/v1/approvals/chains/:id/copy', async ({ request, params }) =>
+      guard(async () => {
+        const from = db.chains.find((candidate) => candidate.id === params.id);
+        if (!from) throw new MockError(404, 'NOT_FOUND');
+        const { name } = (await request.json()) as { name: string };
+        if (!name.trim()) throw new MockError(400, 'VALIDATION_FAILED', [{ field: 'name', code: 'INVALID_VALUE' }]);
+        // Checked like a new path.
+        stepProblems(db, from.request_type_id, from.steps);
+        const after_actions = checkedActions(db, from.after_actions ?? []);
+        const copy: StoredChain = { ...structuredClone(from), id: next(db, '20000000'), name: name.trim(), after_actions, active: false, version: 1, created_at: at(), updated_at: at() };
+        db.chains.push(copy);
+        return HttpResponse.json(chainView(db, copy), { status: 201 });
+      }),
+    ),
+    http.delete('*/v1/approvals/chains/:id', ({ request, params }) =>
+      guard(() => {
+        const chain = db.chains.find((candidate) => candidate.id === params.id);
+        if (!chain) throw new MockError(404, 'NOT_FOUND');
+        const expected = new URL(request.url).searchParams.get('expected_version');
+        if (expected !== null && Number(expected) !== chain.version) {
+          throw new MockError(409, 'CONFLICT', [{ field: 'expected_version', code: 'STALE_VERSION' }]);
+        }
+        const another = db.chains.some((one) => one !== chain && one.request_type_id === chain.request_type_id && one.active && !one.condition);
+        if (chain.active && !chain.condition && !another) throw new MockError(409, 'CONFLICT', [{ field: 'chain', code: 'LAST_FALLBACK' }]);
+        db.chains = db.chains.filter((one) => one !== chain);
+        return new HttpResponse(null, { status: 204 });
       }),
     ),
 

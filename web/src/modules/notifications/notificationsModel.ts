@@ -263,8 +263,10 @@ export function sentenceKey(n: Notification): { key: string; counted?: { key: 'w
     return n.kind === 'APPROVAL_PENDING_LONG' ? { key, counted: waitingSince(n) } : { key };
   }
   switch (n.kind) {
-    case 'APPROVAL_WAITING':
     case 'REQUEST_APPROVED':
+      // An action of the approval path tells people who may not reach the employee: it names nobody (T-0236).
+      return { key: !n.employee && !isPayrollRun(n) ? 'kind.REQUEST_APPROVED_UNNAMED' : `${isPayrollRun(n) ? 'payrollRun' : 'kind'}.REQUEST_APPROVED` };
+    case 'APPROVAL_WAITING':
     case 'REQUEST_REJECTED':
     case 'LETTER_READY':
     case 'PAYSLIP_AVAILABLE':

@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils';
 import { DROPDOWN_SIZE, type Notification, announceNotificationsChanged, notificationsApi } from './notificationsApi';
 import { EMAIL_MANAGE } from './emailApi';
 import { notificationHref } from './notificationsModel';
-import { KindIcon, useCreatedAt, useNotificationText } from './notificationsUi';
+import { KindIcon, NotificationMessage, useCreatedAt, useNotificationText } from './notificationsUi';
 import { NOTIFICATIONS_PATHS } from './paths';
 import { useNotificationsTranslation } from './useNotificationsTranslation';
 
@@ -106,6 +106,7 @@ export function NotificationsDropdown({ onNavigate }: { onNavigate: () => void }
                   {!n.read ? <span className="sr-only">{t('item.unreadMark')}: </span> : null}
                   {sentence}
                 </span>
+                <NotificationMessage n={n} className="line-clamp-2" />
                 <span className="text-xs text-muted-foreground">{createdAt(n)}</span>
               </span>
               {!n.read ? <span aria-hidden="true" className="mt-1.5 size-2 shrink-0 rounded-full bg-primary" /> : null}

@@ -1,5 +1,6 @@
 import { daysBetween } from '@datropix/date-utils';
 import { toLatinDigits } from '@/lib/digits';
+import { type ActionErrors, type ActionValues, actionValues, toAfterAction, validateAction } from './afterActions';
 import type {
   Chain,
   ChainInput,
@@ -55,7 +56,7 @@ export function shortRef(id: string): string {
   return `#${id.replace(/-/g, '').slice(-8).toUpperCase()}`;
 }
 
-function nameError(value: string): string | undefined {
+export function nameError(value: string): string | undefined {
   const text = value.trim();
   if (!text) return REQUIRED;
   if (text.length > NAME_MAX) return TOO_LONG;
@@ -437,6 +438,7 @@ export interface ChainValues {
   active: boolean;
   condition: ConditionModel;
   steps: StepValues[];
+  actions: ActionValues[];
 }
 
 export interface ChainErrors {
@@ -445,6 +447,7 @@ export interface ChainErrors {
   steps?: string;
   conditionRows: ConditionRowErrors;
   stepErrors: StepErrors[];
+  actionErrors: ActionErrors[];
 }
 
 /** New chains default to a priority above every existing one, so they are tried first. */
@@ -456,6 +459,7 @@ export function chainValues(chain: Chain | null, existing: readonly Chain[] = []
       active: chain.active,
       condition: conditionModel(chain.condition as Record<string, unknown> | null, { lists: true }),
       steps: chain.steps.map(stepValues),
+      actions: chain.after_actions.map(actionValues),
     };
   }
   const top = existing.reduce((max, c) => Math.max(max, c.priority), 0);
@@ -465,6 +469,7 @@ export function chainValues(chain: Chain | null, existing: readonly Chain[] = []
     active: true,
     condition: { kind: 'simple', join: 'all', rows: [] },
     steps: [newStep()],
+    actions: [],
   };
 }
 
@@ -522,6 +527,32 @@ export function chainInputOf(chain: Chain, priority: number, rules: StepRules = 
   return { name: chain.name, priority, active: chain.active, condition: chain.condition ?? null, steps };
 }
 
+/**
+ * The place number a stored path is published with. Two active paths may not share one, and a copy has the number of the
+ * path it was made from: then the nearest free one after it, else before it.
+ */
+export function freePlace(chains: readonly Chain[], chain: Chain): number {
+  const taken = new Set(chains.filter((other) => other.active && other.id !== chain.id).map((other) => other.priority));
+  if (!taken.has(chain.priority)) return chain.priority;
+  for (let place = chain.priority - 1; place >= 0; place -= 1) if (!taken.has(place)) return place;
+  for (let place = chain.priority + 1; place <= MAX_PRIORITY; place += 1) if (!taken.has(place)) return place;
+  return chain.priority;
+}
+
+/** The active paths that get no new request once `chain` (null: a new path) is published without a condition at `place`. */
+export function pathsLeftWithout(chains: readonly Chain[], chain: Chain | null, place: number): Chain[] {
+  const active = chainOrder(chains).filter((other) => other.active && other.id !== chain?.id);
+  const firstCatchAll = active.find((other) => !other.condition);
+  // Behind another path without a condition it takes nothing itself.
+  if (firstCatchAll && firstCatchAll.priority > place) return [];
+  return active.filter((other) => other.priority < place);
+}
+
+/** The only active path without a condition: the server keeps it, or a request that fits no other would have no path. */
+export function isLastFallback(chains: readonly Chain[], chain: Chain): boolean {
+  return chain.active && !chain.condition && !chains.some((other) => other.id !== chain.id && other.active && !other.condition);
+}
+
 /** An active path without a condition catches every request: active paths after it never apply. */
 export function shadowedChains(chains: readonly Chain[]): string[] {
   const active = chainOrder(chains).filter((chain) => chain.active);
@@ -535,13 +566,14 @@ export function chainHasErrors(errors: ChainErrors): boolean {
     !!errors.priority ||
     !!errors.steps ||
     errors.conditionRows.some((row) => row.field || row.op || row.value) ||
-    errors.stepErrors.some((step) => Object.values(step).some(Boolean))
+    errors.stepErrors.some((step) => Object.values(step).some(Boolean)) ||
+    errors.actionErrors.some((action) => Object.values(action).some(Boolean))
   );
 }
 
 /** `saved`: the stored path that is edited; what is unchanged in its condition is sent back as stored. */
 export function validateChain(values: ChainValues, { rules = FREE_STEPS, saved }: { rules?: StepRules; saved?: Chain | null } = {}): { errors: ChainErrors; input: ChainInput | null } {
-  const errors: ChainErrors = { conditionRows: [], stepErrors: [] };
+  const errors: ChainErrors = { conditionRows: [], stepErrors: [], actionErrors: [] };
   const name = nameError(values.name);
   if (name) errors.name = name;
   const priority = intIn(values.priority, 0, MAX_PRIORITY);
@@ -551,7 +583,11 @@ export function validateChain(values: ChainValues, { rules = FREE_STEPS, saved }
   const condition = toCondition(values.condition, { saved: saved?.condition });
   errors.conditionRows = condition.errors;
   errors.stepErrors = values.steps.map((step) => validateStep(step, { rules }));
+  errors.actionErrors = values.actions.map(validateAction);
   if (chainHasErrors(errors) || priority === null) return { errors, input: null };
+  const actions = values.actions.map(toAfterAction);
+  // Left out = the path keeps those it has, also one that names somebody who has left since.
+  const sameActions = JSON.stringify(actions) === JSON.stringify((saved?.after_actions ?? []).map(actionValues).map(toAfterAction));
   return {
     errors,
     input: {
@@ -560,6 +596,7 @@ export function validateChain(values: ChainValues, { rules = FREE_STEPS, saved }
       active: values.active,
       condition: condition.condition ? asApiObject(condition.condition) : null,
       steps: values.steps.map((step, index) => toStepSpec(step, { last: noPersonAfter(values.steps, index), rules })),
+      ...(sameActions ? {} : { after_actions: actions }),
     },
   };
 }

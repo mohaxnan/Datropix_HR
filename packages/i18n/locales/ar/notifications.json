@@ -102,6 +102,7 @@
     "APPROVAL_STEP_TAKEN_RETURNED": "أُعيد للتعديل بدلًا عنك: {{type}} لـ{{name}}. السبب في الطلب، إن كان مفتوحًا لك.",
     "APPROVAL_STEP_TAKEN_RETURNED_BY": "أُعيد للتعديل بدلًا عنك بقرار من {{actor}}: {{type}} لـ{{name}}. السبب في الطلب.",
     "REQUEST_APPROVED": "تمت الموافقة على {{type}} لـ{{name}}.",
+    "REQUEST_APPROVED_UNNAMED": "تمت الموافقة على {{type}}.",
     "REQUEST_REJECTED": "تم رفض {{type}} لـ{{name}}.",
     "LETTER_READY": "صدر خطاب «{{letter}}» لـ{{name}} وهو جاهز للتنزيل.",
     "PAYSLIP_AVAILABLE": "قسيمة راتب شهر {{period}} متاحة الآن.",

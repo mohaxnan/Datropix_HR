@@ -545,7 +545,7 @@
   "chains": {
     "title": "Approval paths · {{name}}",
     "back": "Request types",
-    "rule": "Published paths are checked in order from the top. The first one whose condition matches the request applies, and the ones after it are not looked at. Change the order with the arrows. Changes apply to new requests only; current requests keep their path.",
+    "rule": "Published paths are checked in order from the top. The first one whose condition matches the request applies, and the ones after it are not looked at. Change the order with the arrows. Changes apply to new requests only; current requests keep their path. One exception: a change to the actions after approval also applies to requests not approved yet.",
     "add": "Add approval path",
     "caption": "Approval paths",
     "col": {
@@ -567,7 +567,8 @@
     "saved": "Approval path saved.",
     "formTitleNew": "Add approval path",
     "formTitleEdit": "Edit {{name}}",
-    "appliesNew": "Changes apply to new requests only. Current requests keep their existing path.",
+    "takesAll": "This path has no condition and comes before: {{paths}}. Once it is published it takes every new request that reaches it, and those paths get none. Add a condition, or change the order with the arrows after you save.",
+    "appliesNew": "Changes apply to new requests only. Current requests keep their existing path. One exception: a change to the actions after approval also applies to requests not approved yet.",
     "field": {
       "name": "Path name"
     },
@@ -728,6 +729,65 @@
     "left": {
       "named": "{{name}} is not an active user of the company. Choose someone else.",
       "unnamed": "The chosen person is not an active user of the company. Choose someone else."
+    },
+    "more": "More options for {{name}}",
+    "copy": {
+      "action": "Copy",
+      "title": "Copy {{name}}",
+      "name": "Copy of {{name}}",
+      "text": "The copy has the same condition, steps, tasks and actions after approval. It stays a draft and is used for no request until you publish it.",
+      "done": "“{{name}}” was added as a draft. Edit it, then publish it.",
+      "refused": "This path can't be copied: it has a condition, a step or an action that is no longer allowed. Open it with “Edit”, correct it, then copy it."
+    },
+    "remove": {
+      "action": "Delete",
+      "title": "Delete {{name}}",
+      "text": "The path is deleted for good and can't be restored, and no new request uses it. Requests waiting on it finish their steps. Once approved, they still open the tasks and send the notifications the path had when it was deleted. A task that is edited later opens as it is then, and one that is switched off later is not opened. A request returned to its requester takes another path when it is sent again.",
+      "done": "The path “{{name}}” was deleted.",
+      "last": "This path can't be deleted: it is the only published path without a condition, and requests that match no other path need it. Publish another path without a condition first.",
+      "stale": "Someone else changed this path after you opened the page, so it was not deleted. Reload the paths and look at it again before you delete it."
+    },
+    "after": {
+      "title": "Actions after approval (optional)",
+      "short": "After approval",
+      "intro": "The system tells the people you choose here as soon as a request on this path gets its final approval. Nobody is told from here when a request is rejected, and only those allowed to see the request can open it. A change to the actions also applies to requests not approved yet. Who is told on every path is set on the “After approval” tab.",
+      "empty": "No actions on this path.",
+      "add": "Add action",
+      "full": "You have reached the limit of {{max}} actions.",
+      "action": "Action {{n}}",
+      "remove": "Delete action {{n}}",
+      "what": "Action",
+      "pick": "Choose an action",
+      "kind": {
+        "NOTICE": "Send a notification",
+        "EMAIL": "Send an e-mail"
+      },
+      "hint": {
+        "NOTICE": "They get a notification in the app with the request type and that it was approved, without the employee's name or any amount.",
+        "EMAIL": "They get a notification in the app, and an e-mail with fixed words and a link. No e-mail goes out while the company's e-mail is off, or to someone who turned e-mail off for themselves."
+      },
+      "who": "Send to",
+      "to": {
+        "requester": "Requester",
+        "subject": "Employee concerned",
+        "manager": "Direct manager of the employee concerned"
+      },
+      "role": "People with a role",
+      "roleHint": "It reaches those who hold the role for the whole company.",
+      "addRole": "Add a role",
+      "people": "Specific people",
+      "peopleFull": "You have reached the limit of {{max}} people.",
+      "text_ar": "Text in Arabic (optional)",
+      "text_en": "Text in English (optional)",
+      "textHint": "The text is shown under the notification in the app, never in the e-mail. Written in one language only, everyone sees it in that one. Without a text, nobody the request already told is told again.",
+      "textTooLong": "Write at most 500 characters.",
+      "needKind": "Choose an action.",
+      "needTo": "Choose who gets it.",
+      "refusedTo": "A person or role chosen here no longer exists or is not active. Remove it and choose another.",
+      "left": "{{name}} is not an active user of the company and gets nothing.",
+      "somebody": "One of those chosen",
+      "line": "{{kind}} to: {{who}}",
+      "lineWithText": "{{kind}} with a text to: {{who}}"
     }
   },
   "rd": {

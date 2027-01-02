@@ -82,6 +82,12 @@ export const approvalsApi = {
       params: { path: { request_type_id: typeId } },
       body,
     }),
+  /** Same conditions, steps, tasks and actions under another name; switched off until somebody publishes it. */
+  copyChain: (client: ApiClient, id: string, name: string) =>
+    client.POST('/v1/approvals/chains/{chain_id}/copy', { params: { path: { chain_id: id } }, body: { name } }),
+  /** 204. 409 `chain` LAST_FALLBACK, 409 `expected_version` STALE_VERSION. */
+  removeChain: (client: ApiClient, id: string, expectedVersion: number) =>
+    client.DELETE('/v1/approvals/chains/{chain_id}', { params: { path: { chain_id: id }, query: { expected_version: expectedVersion } } }),
   /** `expectedVersion`: the chain's `version` on the screen; another one now = 409 STALE_VERSION (q569-1). */
   updateChain: (client: ApiClient, id: string, body: ChainInput, expectedVersion?: number) =>
     client.PUT('/v1/approvals/chains/{chain_id}', {
