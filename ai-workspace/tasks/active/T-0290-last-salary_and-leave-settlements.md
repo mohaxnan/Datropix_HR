@@ -95,3 +95,5 @@ company sees nothing · lock of a run and sending at the same moment on two conn
   change passes, a kept one is refused.
 - 2027-01-02: 0176 signed (sha256 3c23813bdc3bce4bf51174df22bb00601549dc65d57b41d07ae62e616705d1d7), the money path of 959dac86e approved subject to CI.
   Whoever joins #1151: its flight ticket line belongs in `payroll::last_salary::only_a_run_pays` (q1138-9).
+  Or, as agreed for `task/T-0290-settlement-pays-requests` (0181): a salary month has no trip and no ticket of a request at all, the settlement names
+  and takes the requests itself. Until one of the two is done, a trip or a ticket in the month must not be paid here.
