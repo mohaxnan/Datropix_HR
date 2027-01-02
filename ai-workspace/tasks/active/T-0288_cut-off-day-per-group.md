@@ -139,12 +139,25 @@ A run that is reopened keeps its windows. A day that changes inside a covered wi
 - All routes of a sheet take `pay_group_id`; left out = the sheet of the legal entity. The list shows both kinds with their days. The run names its sheet, the days of it and who can confirm it; the refusal at sending has `days:<from>/<to>`.
 - SHEET_IS_MONTHLY is gone: every source can have a cut-off day. In its place 409 SHEET_CONFIRMED while the sheet of the group or the one of its legal entity is confirmed for a month without a run.
 - A group has its own sheet for every month whose days are not the calendar month, also for the long month after the cut-off day was taken away.
-- Somebody recorded after the sheet of his group was confirmed stands on the sheet of the legal entity for that month: no day is lost, and the group's confirmed sheet does not change.
+- Somebody recorded after the sheet of his group was confirmed stands on no other sheet: his run says he was left out, and the sheet of the group is opened and confirmed again to count him (q1096-3).
 - Somebody who comes from such a group into one without brings the days nobody counted: they stand on the sheet of his legal entity, and its first day is then before the month.
 - Nobody has to act for the closing day of a group's sheet: the company's closing day is not for it.
 - Somebody left out of a confirmed sheet, or on one without effect, stands there with his days all the same (`time_sheet_people`, q0163-4): no second sheet takes them. Limit: sheets confirmed before 0163 have no such rows; that matters only for somebody left out there who moves into a group with a cut-off before the month has a run.
 - **Deploy note (0163).** (1) The release with S1 on every api and worker; an older one fails on every sheet after this file, also on those that exist. (2) The migration. (3) The release with S2 on every api and worker. No pay group gets a cut-off day before (3) is done.
 - Web, after S3: the list with the groups' sheets, `pay_group_id` in every call of the sheet page, who confirms which sheet on the run page, words for SHEET_CONFIRMED on the cut-off day.
+
+**S2b reviewer, S2c sheet left out (0168), S2d run sent without its sheet (0172).** Stacked PRs #1104, #1105, #1106; judge them by the tip (#1106): the lower ones alone fail clippy and lack the payroll locks of `Payroll::new`.
+- S2b: a pay group names who reviews its sheet. He sees that sheet only.
+- S2c: a whole sheet can be left out on purpose. The run, its approver and the chain of the sheet read how many days with a punch that is.
+- S2d: one yes sends a run without the sheets nobody confirmed. What such a sheet says later becomes differences PAID_BEFORE, measured against what the run paid: the day in full, or the leave it counted at its lock.
+- A run is refused (ATTENDANCE_CHANGED) when the sheet of its group begins before every day it counts: an earlier month with a confirmed sheet is paid first (q1103-1).
+- Known limits of S2d: a leave approved after the confirmation, before the lock, and cancelled after the lock opens no difference when he was present; a run not locked yet when the sheet takes force can leave a waiting difference worth 0; a holiday entered after the lock on a counted sick day is not given back.
+- After the re-checks, on top of 7e356c0ba: what a run paid is measured again when it is locked (q1106-9). Nobody who stands on a sheet leaves it out or confirms it without effect, except the account owner: 403 OWN_RECORD (q1104-2 of the auth review). The gate compares each person's first day on the sheet with the first day the run counts of him (q1103-3) and names an unpaid earlier month first, `unpaid_month:<YYYY-MM>` (q1103-4). A person recorded late has no named days before the group's first run (q1103-5). `payroll::unconfirmed::paid_without_sheet` is for the settlement (q1106-6). Not compiled yet.
+- q0154-1 (a sent run that comes back after the days changed): cannot happen. While a run is sent the cut-off day is refused (GROUP_RUN_OPEN) and so is its month by hand (GROUP_RUN_SENT), so no code; a test holds it. The day basis of T-0287 has no such refusal and needs its own function.
+- Row, not built (q1104-4): the naming of a reviewer survives a suspended membership and counts again when it is made active. Clear it, or show it at the reactivation.
+- q1105-2 is on the release list.
+
+**Evidence, local turn 2027-01-02, tree f8acbfc5a:** clippy with all targets and features for payroll, attendance, approvals, leave, reports, api: clean (before the last small edits). group_sheets_db: all 24 passed (23 in one run, the last one alone after its test data was corrected). run_figures_db 4 of 4. Contract check against the built server OK. Not run: permission_matrix, isolation, the two db tests of 0172, payroll lib and the other suites, a real server.
 
 ## Related
 T-0250 S2, T-0280 (section "What the cut-off day needs")

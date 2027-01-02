@@ -3394,6 +3394,7 @@ async fn lock_once(
     .execute(&mut *tx)
     .await
     .map_err(query_failed("lock run"))?;
+    crate::unconfirmed::locked(module, &mut tx, &run).await?;
     crate::entry_file_record::forget_rows(&mut tx, run_id).await?;
     // The loan installments this run held are now deducted (T-0122).
     let installments = loans::payroll::confirm_run(&mut tx, run_id).await?;

@@ -8,14 +8,14 @@
 //! - His days never count in the salary of their own month any more, also when that run is opened and calculated again. Who wants them
 //!   there opens the sheet and confirms it again, which ends the waiting differences.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
 use kernel::AppError;
 use uuid::Uuid;
 
-use super::{SheetOf, Version, reconcile, switches};
+use super::{SheetOf, Version, reconcile, stored_sheet, switches};
 use crate::{AbsenceCalendar, PayrollLocks, query_failed};
 
 /// Somebody whose run was sent without the sheet.
@@ -123,18 +123,61 @@ pub(super) async fn people_of(tx: &mut TenantTx, version: Uuid) -> Result<HashSe
     Ok(people.into_iter().collect())
 }
 
-/// The people written beside each of `versions`.
+/// Payroll calls it in the transaction that locks a run, after the lock: its leave is final now. Those of `people` whose sheet of `month`
+/// was confirmed after the run was sent are measured against it ([`reconcile::paid_at_lock`]).
+pub async fn run_locked(
+    calendar: &dyn AbsenceCalendar,
+    tx: &mut TenantTx,
+    month: NaiveDate,
+    people: &[Uuid],
+) -> Result<(), AppError> {
+    type Row = (Uuid, Option<Uuid>, Uuid);
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT s.legal_entity_id, s.pay_group_id, u.employee_id FROM time_sheet_unpaid_people u \
+         JOIN time_sheets s ON s.tenant_id = u.tenant_id AND s.current_version_id = u.version_id \
+         WHERE u.tenant_id = $1 AND s.month = $2 AND u.employee_id = ANY($3)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(month)
+    .bind(people)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed(
+        "read which sheets took force before a run was locked",
+    ))?;
+    let mut sheets: BTreeMap<SheetOf, Vec<Uuid>> = BTreeMap::new();
+    for (entity, group, employee) in rows {
+        let of = SheetOf { entity, group };
+        sheets.entry(of).or_default().push(employee);
+    }
+    for (of, people) in sheets {
+        reconcile::lock_entity(tx, of.entity, true).await?;
+        let stored = stored_sheet(tx, of, month).await?;
+        if let Some(version) = stored.and_then(|stored| stored.version) {
+            reconcile::paid_at_lock(calendar, tx, &version, &people).await?;
+        }
+    }
+    Ok(())
+}
+
+/// The people written beside each of `versions`, by version and person, with the overtime the version accepted for them: their run does not
+/// pay it.
 pub async fn paid_without_of(
     tx: &mut TenantTx,
     versions: &[Uuid],
-) -> Result<HashSet<(Uuid, Uuid)>, AppError> {
-    let people: Vec<(Uuid, Uuid)> = sqlx::query_as(
-        "SELECT version_id, employee_id FROM time_sheet_unpaid_people WHERE tenant_id = $1 AND version_id = ANY($2)",
+) -> Result<HashMap<(Uuid, Uuid), i64>, AppError> {
+    let people: Vec<(Uuid, Uuid, i64)> = sqlx::query_as(
+        "SELECT u.version_id, u.employee_id, COALESCE(sum(d.overtime_accepted_minutes), 0)::bigint FROM time_sheet_unpaid_people u \
+         LEFT JOIN time_sheet_days d ON d.tenant_id = u.tenant_id AND d.version_id = u.version_id AND d.employee_id = u.employee_id \
+         WHERE u.tenant_id = $1 AND u.version_id = ANY($2) GROUP BY u.version_id, u.employee_id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(versions)
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("read who was paid without some sheets"))?;
-    Ok(people.into_iter().collect())
+    Ok(people
+        .into_iter()
+        .map(|(version, employee, overtime)| ((version, employee), overtime))
+        .collect())
 }
