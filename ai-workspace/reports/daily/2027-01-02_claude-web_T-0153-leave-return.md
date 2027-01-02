@@ -4,7 +4,7 @@ Branch `task/T-0153-leave-return-web`, on the server branch `task/T-0153-leave-r
 
 **Built:** the four requests on an approved leave (cancel, return early, extend, confirm the return) for the employee and on behalf; the lists of change requests and of returns not confirmed; the approval card, facts and refusals of `leave_change`; three leave settings (confirmed return, its leave types, days for a late change); the notices LEAVE_CHANGED and LEAVE_CHANGE_NOT_APPLIED.
 
-**Checked:** At 32dd484dc: typecheck and lint pass, 916 tests in 50 files of the touched folders pass. Mock data only. Pictures in Arabic at 1440 and 390 and in English at 1440: no sideways scroll, no console error.
+**Checked:** At 32dd484dc: typecheck and lint pass, 916 tests in 50 files of the touched folders pass. At 7ab497244: lint, 498 tests of leave, today, app shell and mocks, and the build in its budgets. The word test then refused two keys without Arabic; they are gone in the last commit, and words (33), typecheck, lint and the leave and notification tests pass again on it. The build was not repeated. Mock data only. Pictures in Arabic at 1440 and 390 and in English at 1440: no sideways scroll, no console error.
 
 **Not checked:** a real server (its branch has not run yet), CI, the full suite.
 

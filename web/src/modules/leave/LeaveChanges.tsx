@@ -62,7 +62,7 @@ export function LeaveChangeButtons({ request, name, onOpen }: { request: LeaveRe
           size="sm"
           variant={kind === 'CONFIRM_RETURN' ? 'default' : 'outline'}
           className="max-sm:h-11"
-          aria-label={t('change.actionRow', { change: t(`change.action.${kind}`), name })}
+          aria-label={`${t(`change.action.${kind}`)}: ${name}`}
           onClick={() => onOpen(kind)}
         >
           {t(`change.action.${kind}`)}
@@ -314,7 +314,7 @@ export function LeaveNotBackPanel({ typeName, me }: { typeName: (code: string) =
                             size="sm"
                             variant="outline"
                             className="max-sm:h-11"
-                            aria-label={t('change.actionRow', { change: t('change.action.CONFIRM_RETURN'), name })}
+                            aria-label={`${t('change.action.CONFIRM_RETURN')}: ${name}`}
                             onClick={() =>
                               change.open({
                                 leave: { id: row.leave_request_id, leave_type_code: row.leave_type_code, start_date: row.start_date, end_date: row.end_date },

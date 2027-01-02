@@ -207,7 +207,7 @@ export function LeaveChangeDialog({
 
   return (
     <FormDialog
-      title={employeeName && !own ? t('change.titleFor', { change: t(`change.action.${kind}`), name: employeeName }) : t(`change.action.${kind}`)}
+      title={employeeName && !own ? `${t(`change.action.${kind}`)}: ${employeeName}` : t(`change.action.${kind}`)}
       description={t(`change.hint.${kind}`)}
       saving={saving}
       savingLabel={t('change.sending')}

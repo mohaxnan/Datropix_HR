@@ -707,8 +707,6 @@
       "EXTEND": "Extend the leave",
       "CONFIRM_RETURN": "Confirm the return"
     },
-    "actionRow": "{{change}}: {{name}}",
-    "titleFor": "{{change}}: {{name}}",
     "hint": {
       "CANCEL": "The whole leave is cancelled once the request is approved.",
       "EARLY_RETURN": "For coming back to work before the last day of the leave. The leave ends before the day of return.",

@@ -94,7 +94,7 @@ Decided here (safe until the reference is read):
 - Approvals: words and card of the request type `leave_change`, and why a last approval is refused.
 - Settings, Leave: confirmed return on or off, the leave types it holds for, days for extending and an early return.
 - Days, balance and payroll runs are shown only as the server's preview answers them; the screen works out nothing.
-- At 32dd484dc: typecheck and lint pass, 916 tests in 50 files of leave, approvals, settings, tasks admin and notifications pass.
+- At 32dd484dc: typecheck and lint pass, 916 tests in 50 files of leave, approvals, settings, tasks admin and notifications pass. At 7ab497244: lint, 498 tests of leave, today, app shell and mocks, and the build in its budgets. The word test then refused two keys without Arabic; they are gone in the last commit, and words (33), typecheck, lint and the leave and notification tests pass again on it. The build was not repeated.
 
 Open rows:
 - **q1176-5**: a payslip correction made after the decision job began and before it holds the run has the effect the lock had (q1176-1): in a month without a confirmed sheet the change looks older than the correction, and the list of late differences does not show it. `unconfirmed::leave_taken` has the check for sheets.
