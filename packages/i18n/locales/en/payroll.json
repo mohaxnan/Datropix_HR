@@ -3245,7 +3245,7 @@
       "fixed": "Always {{n}} days",
       "atMost": "At most {{n}} days",
       "limits": "Never more than the full salary is paid, and never less than the share of the days of service in the days of the month.",
-      "noneWorked": "Somebody whose days of service in the part month were all absence or unpaid leave has everything that is paid for that month taken off, even where it is more than the wage of those days.",
+      "noneWorked": "Somebody whose days of service in the part month were all absence or unpaid leave has all of the salary and monthly allowances of that month taken off, even where that is more than the wage of those days.",
       "leave": "This choice does not yet cover what is paid for days of leave."
     },
     "joiner_difference": {
