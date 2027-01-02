@@ -595,6 +595,9 @@ async fn a_change_of_the_day_basis_reaches_the_runs_that_were_never_sent() {
         marked.day_rules, BUILT_IN,
         "what its payslips were priced with"
     );
+    // Marked, it is not sent before it is calculated again.
+    let sent = payroll::runs::review(&w.module, &caller(&w.hr), &meta(), february.id).await;
+    assert_eq!(sent.unwrap_err().code, ErrorCode::Conflict);
     let draft = run(of_branch.id).await;
     assert!(!draft.needs_recalculation);
     assert_eq!(draft.day_rules.day_basis, DayBasis::Days24);
