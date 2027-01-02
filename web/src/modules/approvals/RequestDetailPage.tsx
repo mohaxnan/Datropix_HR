@@ -12,6 +12,8 @@ import { LeaveApprovalDetails, isLeaveApproval } from '@/modules/leave/LeaveAppr
 import { CorrectionApprovalDetails, isCorrectionApproval } from '@/modules/time/CorrectionApprovalDetails';
 import { OvertimeRequestApprovalDetails, isOvertimeRequestApproval } from '@/modules/time/OvertimeRequestApprovalDetails';
 import { ShortAbsenceApprovalDetails, isShortAbsenceApproval } from '@/modules/time/ShortAbsenceApprovalDetails';
+import { TicketApprovalDetails } from '@/modules/tickets/TicketApprovalDetails';
+import { TICKET_TYPE_CODE } from '@/modules/tickets/ticketTypes';
 import { TripApprovalDetails } from '@/modules/trips/TripApprovalDetails';
 import { TRIP_TYPE_CODE } from '@/modules/trips/tripTypes';
 import { RequestTasks } from '@/modules/tasks/RequestTasks';
@@ -85,6 +87,7 @@ export function RequestDetailPage({ id }: { id: string }) {
 
   const { request } = state.data;
   const isTrip = request.request_type_code === TRIP_TYPE_CODE;
+  const isTicket = request.request_type_code === TICKET_TYPE_CODE;
   const number = shortRef(request.id);
   const type = types.state.status === 'ready' ? types.state.data.items.find((c) => c.id === request.request_type_id) : undefined;
   const typeName = type ? pick(type.name_ar, type.name_en) : t('detail.otherType');
@@ -150,6 +153,7 @@ export function RequestDetailPage({ id }: { id: string }) {
         <OvertimeRequestApprovalDetails request={request} employeeName={request.subject ? person(request.subject) : t('fact.noName')} />
       ) : null}
       {isTrip ? <TripApprovalDetails request={request} employeeName={request.subject ? person(request.subject) : t('fact.noName')} /> : null}
+      {isTicket ? <TicketApprovalDetails request={request} employeeName={request.subject ? person(request.subject) : t('fact.noName')} /> : null}
       {isPayrollApproval(request) ? <PayrollApprovalDetails request={request} /> : null}
       <AnswersSection
         fields={state.data.form_fields}
@@ -163,12 +167,13 @@ export function RequestDetailPage({ id }: { id: string }) {
           typeName={typeName}
           withheld={state.data.facts_withheld === true}
           // A form's answers are shown above and its facts are copies of them; the payroll run, the short absence, the
-          // overtime request and the business trip have their own cards.
+          // overtime request, the business trip and the flight tickets have their own cards.
           showFacts={
             !isPayrollApproval(request) &&
             !isShortAbsenceApproval(request) &&
             !isOvertimeRequestApproval(request) &&
             !isTrip &&
+            !isTicket &&
             (isBuiltInType(request.request_type_code) || state.data.form_fields.length === 0)
           }
         />

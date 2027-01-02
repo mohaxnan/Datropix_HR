@@ -38,8 +38,8 @@ export const plainWords = (name: string): string =>
     .join(' ');
 
 /** What the system takes or pays by itself and an entry may do by hand as well, by the code of its line (`names.twice.<code>`). */
-export type TakenLine = 'ABSENCE' | 'GOSI_EMPLOYEE' | 'DISCIPLINARY_DEDUCTION' | 'ADD_READY_BUSINESS_TRIP';
-const TAKEN_LINES: readonly string[] = ['ABSENCE', 'GOSI_EMPLOYEE', 'DISCIPLINARY_DEDUCTION', 'ADD_READY_BUSINESS_TRIP'] satisfies TakenLine[];
+export type TakenLine = 'ABSENCE' | 'GOSI_EMPLOYEE' | 'DISCIPLINARY_DEDUCTION' | 'ADD_READY_BUSINESS_TRIP' | 'ADD_READY_FLIGHT_TICKET';
+const TAKEN_LINES: readonly string[] = ['ABSENCE', 'GOSI_EMPLOYEE', 'DISCIPLINARY_DEDUCTION', 'ADD_READY_BUSINESS_TRIP', 'ADD_READY_FLIGHT_TICKET'] satisfies TakenLine[];
 /** What the server says of it (`also_taken_by_system`); a line this page has no words for is not named. */
 export const takenLine = (code: string | null | undefined): TakenLine | null => (code && TAKEN_LINES.includes(code) ? (code as TakenLine) : null);
 

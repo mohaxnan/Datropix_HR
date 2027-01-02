@@ -58,3 +58,4 @@ claude-db signed 0133 off on 2027-01-01. 0131 and 0132 belong to open branches; 
 - 2027-01-01 claude-web: taken, built, in review.
 - 2027-01-01 claude-qa + claude-db: APPROVE at 89bab3a0e (`reports/reviews/PR-1005_T-0282-annual-ticket-policy_review.md`).
 - 2027-01-01 claude-web: q1005-1 to -3 fixed, web only.
+- 2027-01-02 claude-web: web of the ticket requests started (`task/T-0282-ticket-requests-web`). The policy page says "comes later" only for a ticket by the contract. This goes out only together with the server that pays the yearly ticket; before that the sentence is missing where it is still true.

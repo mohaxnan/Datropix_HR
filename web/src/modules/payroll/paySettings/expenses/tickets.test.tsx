@@ -46,7 +46,6 @@ describe('the last tab', () => {
     expect(screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)).toEqual(['تذكرة الطيران', 'رحلة عمل']);
     await user.click(screen.getByRole('link', { name: 'عرض السياسة: تذكرة الطيران' }));
     expect(await screen.findByRole('heading', { name: 'إعدادات التذاكر' })).toBeInTheDocument();
-    expect(screen.getByText(/وصرف التذاكر في المسير يأتي لاحقًا/)).toBeInTheDocument();
     await user.click(screen.getByRole('link', { name: 'العودة إلى مصاريف أخرى' }));
     expect(await screen.findByRole('link', { name: 'عرض السياسة: تذكرة الطيران' })).toBeInTheDocument();
   });
@@ -84,6 +83,18 @@ describe('the policy', () => {
     await user.clear(members());
     await user.type(members(), '٣');
     expect(save()).toBeNull();
+  });
+
+  it('only a ticket by the contract is said to be paid later, in the form and to who only reads', async () => {
+    const LATER = /بناء على العقد» يأتي لاحقًا/;
+    const first = open({ prepare: saved });
+    await family();
+    expect(screen.queryByText(LATER)).toBeNull();
+    await first.user.selectOptions(pays(), 'بناء على العقد');
+    expect(screen.getByText(LATER)).toBeInTheDocument();
+    first.unmount();
+    open({ prepare: (db) => void Object.assign(db.policy, { pays: 'BY_CONTRACT', may_change: false }) });
+    expect(await screen.findByText(LATER)).toBeInTheDocument();
   });
 
   it('asks for the time and for 1 to 10 members, by keyboard too', async () => {

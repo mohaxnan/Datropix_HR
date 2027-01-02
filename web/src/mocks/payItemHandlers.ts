@@ -55,6 +55,7 @@ const ABOUT_TYPE: Record<string, readonly [ar: string, en: string]> = {
   ADD_READY_EID: ['مكافأة بمناسبة العيد', 'A bonus for Eid'],
   ADD_READY_TRIP_EXPENSES: ['تعويض ما صرفه الموظف في رحلة عمل', 'Money back for what the employee spent on a business trip'],
   ADD_READY_BUSINESS_TRIP: ['ما يستحقه الموظف عن رحلة عمل كلفه بها صاحب العمل', 'What the employee is due for a business trip he was sent on'],
+  ADD_READY_FLIGHT_TICKET: ['تذاكر السفر التي تُصرف للموظف عن السنة', 'The flight tickets the employee is paid for the year'],
   ADD_READY_EXPENSE_CLAIM: ['مبلغ دفعه الموظف عن العمل ويُعاد إليه', 'Money the employee paid for work and gets back'],
   ALLOWANCE_DIFFERENCE: ['فرق في بدل لم يُصرف كاملًا', 'The missing part of an allowance that was not paid in full'],
   PRIOR_UNDERPAYMENT: ['مبلغ مستحق للموظف من شهر سابق ولم يُصرف فيه', 'An amount the employee was due in an earlier month and did not get'],

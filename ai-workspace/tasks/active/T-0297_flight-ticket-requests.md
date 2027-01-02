@@ -34,6 +34,16 @@ Each one stands in one place of `backend/crates/payroll/src/tickets.rs`.
   `backend/crates/people/src/{dependants,directory}.rs`, `backend/crates/{alerts,approvals,reports,access}/src` (one row each),
   `backend/bins/**` (wiring), tests, restore drill seed.
 - claude-web: `apps/web/**` of tickets, `packages/i18n/locales/*/{payroll,approvals,notifications}.json`.
+  For the pages also `packages/i18n/locales/*/tickets.json` (new, loads with these pages only) and the four words of `roles.json`.
+
+## Evidence of the pages (claude-web, 2027-01-02)
+- `web/src/modules/tickets/`: own requests, the employees' requests, the form, the card in the approval request. Ways to them: new request,
+  "my requests", the ticket policy. No entry in the menu, as with trips.
+- Pay item, notice, facts, refusals of the approval and the switch of the item have their words, Arabic and English.
+- The page never works out an amount: it shows the cost of one ticket and the number, and the server's amount after sending.
+- Mock data only. Pictures looked at: Arabic and English 1440, Arabic 390, no scrolling sideways.
+- NOT run: the full web suite, CI, a real server. Without the server branch one test of `rolesModel.test.ts` fails, because it reads the
+  rights in the server's catalogue; with that file of the server branch it passes.
 
 ## Acceptance criteria
 - [ ] Yearly policy and a cost: asked, approved, in the next open run, paid once; a closed month leaves it to the next run.

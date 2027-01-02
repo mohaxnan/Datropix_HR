@@ -2,11 +2,12 @@ import { BriefcaseIcon, PlaneIcon } from 'lucide-react';
 import { Link, useLocationSearch } from '@/app/router';
 import { ApiFailureState, LoadingSpinner } from '@/components/states';
 import { buttonVariants } from '@/components/ui/button';
-import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
 import { usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
+import { TICKETS_PATHS } from '@/modules/tickets/paths';
+import { mayOpenTickets } from '@/modules/tickets/ways';
 import { TRIPS_PATHS } from '@/modules/trips/paths';
 import { mayOpenTrips } from '@/modules/trips/ways';
 import { payrollApi } from '../../payrollApi';
@@ -70,20 +71,25 @@ function BackLink() {
 
 function TicketPolicyView() {
   const { t } = usePayrollTranslation();
+  const { can } = usePermissions();
   const client = useApiClient();
   const { state, reload, setData } = useApiLoad(() => payrollApi.ticketPolicy(client), [client]);
   return (
     <div className="flex flex-col gap-6">
-      <BackLink />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <BackLink />
+        {mayOpenTickets(can) ? (
+          <Link href={TICKETS_PATHS.manage} className={cn(buttonVariants({ variant: 'outline' }), 'max-md:h-11')}>
+            {t('paySettings.expenses.ticket.requests')}
+          </Link>
+        ) : null}
+      </div>
       {state.status === 'loading' ? (
         <LoadingSpinner />
       ) : state.status === 'failed' ? (
         <ApiFailureState failure={state.failure} onRetry={reload} />
       ) : (
-        <>
-          <InlineMessage>{t('paySettings.expenses.ticket.later')}</InlineMessage>
-          <TicketPolicyPage policy={state.data} onPolicy={setData} />
-        </>
+        <TicketPolicyPage policy={state.data} onPolicy={setData} />
       )}
     </div>
   );

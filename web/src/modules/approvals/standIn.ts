@@ -17,6 +17,7 @@ const ABOUT_A_PERSON = ['OWN_REQUEST', 'DECIDES_TWICE', 'LATER_STEP', 'PREPARED_
 const ABOUT_THE_GIVER = ['DECIDES_TWICE', 'LATER_STEP', 'PREPARED_THE_RUN', 'PREPARED_THE_SETTLEMENT'] as const;
 const ABOUT_THE_CHOICE = ['YOURSELF', 'SAME_PERSON', 'NOT_FOUND', 'CANNOT_DECIDE'] as const;
 const TRIP_WAITS = ['TRIP_AMOUNT_RULE_OPEN', 'NO_TRIP_POLICY', 'CITY_NOT_IN_POLICY'] as const;
+const TICKET_WAITS = ['NO_TICKET_POLICY', 'TICKET_BY_CONTRACT_OPEN', 'TOO_MANY_FAMILY_MEMBERS', 'NO_TICKET_COST'] as const;
 const ABOUT_THE_STEP = ['SEVERAL_APPROVERS', 'WAITS_FOR_YOU'] as const;
 
 export interface Refusal {
@@ -44,6 +45,8 @@ export function refusalOf(failure: ApiFailure, who: 'you' | 'them'): Refusal | n
     if (field.startsWith('owed_months.')) return { key: `approvals:cannotApprove.why.${code === 'EARLIER_MONTH_NOT_PAID' ? code : 'EARLIER_MONTH_UNDECIDED'}`, at: 'form' };
     // T-0270: what the trip waits for; its own card says of which allowances, and who can do what.
     if (field === 'trip' && TRIP_WAITS.some((known) => known === code)) return { key: `approvals:decide.trip.${code}`, at: 'form' };
+    // T-0297: what the tickets wait for.
+    if (field === 'ticket' && TICKET_WAITS.some((known) => known === code)) return { key: `approvals:decide.ticket.${code}`, at: 'form' };
     if (field === 'reason') return { key: 'approvals:away.refused.LENGTH', at: 'reason' };
     if (field === 'to_membership_id' && ABOUT_THE_CHOICE.some((known) => known === code)) return { key: `approvals:away.refused.${code}`, at: 'person' };
     if (field === 'member' && ABOUT_A_PERSON.some((known) => known === code)) {
