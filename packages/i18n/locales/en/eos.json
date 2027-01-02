@@ -269,7 +269,8 @@
     "sendConfirm": "Yes, send for approval",
     "cancelPerson": "Cancelling does not change the employee's status.",
     "cancelExit": "This does not cancel the exit case and does not change the employee's status.",
-    "lastSalary": "The salary of the last month is not part of this settlement: it is calculated in the payroll run. The same last day to pay applies to it (Article 88), so make sure it is paid in time."
+    "lastSalary": "The salary of the last month is not part of this settlement: it is calculated in the payroll run. The same last day to pay applies to it (Article 88), so make sure it is paid in time.",
+    "unread": "The settlement couldn't be read again after the last change, so warnings may be missing on this page."
   },
   "terms": {
     "title": "Recalculate",
@@ -1300,6 +1301,8 @@
     "moved": "The server's answer did not arrive, and the review has changed. This is how it stands now, so check it.",
     "days": "Last days: {{number}}",
     "askAgain": "Ask for the review again.",
-    "noDaysYet": "The last working day is not over yet. Days appear here as they pass."
+    "noDaysYet": "The last working day is not over yet. Days appear here as they pass.",
+    "reading": "The state of the review is being read again after the change…",
+    "unread": "The state of the review couldn't be read after the change, so this page can't show whether a day changed."
   }
 }

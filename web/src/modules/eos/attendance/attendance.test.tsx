@@ -176,6 +176,28 @@ describe('the attendance of the last days before a settlement (T-0290 W9)', () =
     expect(w.settlement.status).toBe('DRAFT');
   });
 
+  it('another change of the draft keeps the card and says again that a day changed; not read, it claims nothing (q1120-7)', async () => {
+    const w = world();
+    w.asked();
+    Object.assign(w.given.requests[0]!, { state: 'CONFIRMED', decided_at: '2026-04-02T08:00:00Z', day_count: 2, last_day: '2026-03-31', days_key: 'other days' });
+    let broken = false;
+    w.extra.push(http.get('*/v1/eos/settlements/:id', () => (broken ? HttpResponse.error() : undefined)));
+    const { user } = w.show(1, HR, `/eos/settlements/${w.settlement.id}`);
+    const card = () => screen.findByRole('region', { name: 'Attendance review' });
+    const changed = (await card()).textContent;
+    const recalculate = async () => {
+      await press(user, 'Recalculate');
+      await inDialog(user, 'Recalculate');
+      await screen.findByText("Recalculated with today's data.");
+    };
+    await recalculate();
+    await waitFor(async () => expect((await card()).textContent).toBe(changed));
+    broken = true;
+    await recalculate();
+    expect(await screen.findByText(/couldn't be read again after the last change/)).toBeInTheDocument();
+    expect(await card()).toHaveTextContent("this page can't show whether a day changed");
+  });
+
   it('a settlement without days to review says nothing of it; the list shows and filters the state', async () => {
     const w = world({ days: [] });
     const { unmount } = w.show(1, HR, `/eos/settlements/${w.settlement.id}`);
