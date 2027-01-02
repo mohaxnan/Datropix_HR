@@ -24423,7 +24423,7 @@ export interface components {
         };
         /** @description What HR says about the amount of a trip; it replaces what was said before. */
         PayrollTripAmountInput: {
-            /** @description What the trip pays, 0 to 10,000,000 SAR. Null or omitted: what the policy gives. */
+            /** @description What the trip pays, 0 to 10,000,000 SAR. Null or omitted: what the policy gives. Send the amount of `amount_change` again when only `paid_outside_run` changes: another one after the approval is ALREADY_APPROVED. */
             amount?: components["schemas"]["Money"] | null;
             /** @description 3–300 characters; who may see the amount reads it. Required with an amount or `paid_outside_run`, otherwise ignored. */
             note?: string | null;

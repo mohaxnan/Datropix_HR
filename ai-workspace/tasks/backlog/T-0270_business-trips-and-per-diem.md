@@ -60,7 +60,8 @@ cancelling, days without punches. The amount of each allowance stays open (claud
 **Step 2, the amount (claude-backend, 2027-01-02, branch `task/T-0270-trip-amount-server`, PR #1156, migration 0180 signed).** The server proposes the daily amount of the policy by the days; HR may type another one with a
 note, or mark the trip as paid outside payroll. A trip without a policy is approved and HR types its amount. Whoever changed the amount does not give the last approval. The approver approves the amount he saw (q1151-2), for trips and tickets.
 Our own choices: the travel days of the policy are a limit of the paid days (0 = none); nothing is rounded; nobody sets the amount of his own trip; after an approval without an amount only somebody who neither asked nor decided types it.
-DEPLOY (q0180-2): api AND worker run this release before anybody types an amount or marks a trip as paid outside; the worker before it would pay the policy's amount. The page goes out together with the server: approving needs `seen_amount`.
+DEPLOY (q0180-2): api AND worker run this release before anybody types an amount or marks a trip as paid outside; the worker before it would pay the policy's amount. The page goes out together with the server: approving needs `seen_amount` (q1156-1).
+Open rows of the money review: q1156-4 (a settlement warns about an approved trip without an amount) goes with the settlement lines (q1150-3); q1156-5 (an approval the system ends has no `agreed`) is described in payroll/README.md.
 Clippy clean at 4734b27a1. NOT run: every Rust test. Next: CI, money review, the pages, then a settlement line for each trip and ticket (q1150-3, with the settlement slice).
 
 ## Scope

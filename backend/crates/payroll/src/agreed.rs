@@ -47,7 +47,12 @@ pub(crate) fn as_seen(now: Option<i64>, seen: Option<i64>) -> Result<(), AppErro
         return Ok(());
     }
     Err(conflict(
-        "The amount is not the one you saw. Look at the request again and approve it then.",
+        if seen.is_none() {
+            "This request has an amount, and you approve only an amount you saw. Open the request and approve it there. If you may not see \
+             the amount, leave the approval to somebody who does."
+        } else {
+            "The amount is not the one you saw. Look at the request again and approve it then."
+        },
         "seen_amount",
         AMOUNT_CHANGED,
     ))

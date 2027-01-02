@@ -314,7 +314,8 @@ pub struct TripWithdrawInput {
 #[cfg_attr(feature = "openapi", schema(as = PayrollTripAmountInput))]
 #[serde(deny_unknown_fields)]
 pub struct TripAmountInput {
-    /// What the trip pays, 0 to 10,000,000 SAR. Null or omitted: what the policy gives.
+    /// What the trip pays, 0 to 10,000,000 SAR. Null or omitted: what the policy gives. Send the amount of `amount_change` again when only
+    /// `paid_outside_run` changes: another one after the approval is ALREADY_APPROVED.
     #[serde(default)]
     pub amount: Option<Money>,
     /// He got it outside payroll: no run pays it.
