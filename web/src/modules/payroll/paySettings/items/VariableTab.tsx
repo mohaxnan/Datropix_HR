@@ -4,7 +4,7 @@ import { ItemsCard } from './ItemsCard';
 import { useItemPage } from './useItemPage';
 
 /** What attendance brings into a wage, then the additions or the deductions somebody enters by hand: the ready ones and those of the company. */
-export function VariableTab({ kind, head, scope, oneList = false, before, after }: { kind: 'ADDITION' | 'DEDUCTION'; head: ReactNode; /** For whom the page is shown, where that can be chosen. */ scope?: ReactNode; /** A pay group is chosen above, and the list below is not of it alone. */ oneList?: boolean; before: ReactNode; after?: ReactNode }) {
+export function VariableTab({ kind, head, scope, group, onGroupGone, before, after }: { kind: 'ADDITION' | 'DEDUCTION'; head: ReactNode; /** For whom the page is shown, where that can be chosen. */ scope?: ReactNode; /** The pay group that is chosen above: the switches below are those of it. */ group?: { id: string; name: string }; onGroupGone?: () => void; before: ReactNode; after?: ReactNode }) {
   const { t } = usePayrollTranslation();
   const { tasks, page } = useItemPage(kind);
   if (page) return page;
@@ -16,8 +16,8 @@ export function VariableTab({ kind, head, scope, oneList = false, before, after 
         {before}
         <div className="flex flex-col gap-3">
           {tasks.message}
-          <ItemsCard tasks={tasks} kind={kind} section="VARIABLE" add>
-            {oneList ? <p className="text-sm text-muted-foreground">{t('paySettings.items.amount.listOfCompany')}</p> : null}
+          <ItemsCard tasks={tasks} kind={kind} section="VARIABLE" add group={group} onGroupGone={onGroupGone}>
+            {group ? <p className="text-sm text-muted-foreground">{t('paySettings.items.groupSwitch.list')}</p> : null}
           </ItemsCard>
           {tasks.dialog}
         </div>

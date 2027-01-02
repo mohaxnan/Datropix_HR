@@ -8,7 +8,7 @@ import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { useTodayCivilDate } from '@/lib/date';
 import { monthOf } from '@/modules/leave/leaveModel';
 import { useMonthLabel } from '@/modules/time/timeUi';
-import { EntryDialog } from './EntryDialog';
+import { EntryDialog, type EntryPays } from './EntryDialog';
 import { ADD_TITLE, type EntryMonthPlan, type EntryRefusal, planEntryMonth } from './entryMonth';
 import { PAYROLL_MAX_PAGE, payrollApi } from './payrollApi';
 import type { EntryKind, PayrollRun, RunEntry } from './payrollTypes';
@@ -100,7 +100,7 @@ export function EmployeeEntryDialog({
       onRefused={refused}
       onClose={onClose}
       onSaved={onSaved}
-      monthField={(refusal) => (
+      monthField={(refusal, pays) => (
         <div ref={blockRef} tabIndex={-1} role="group" aria-label={t('add.month')} className="flex flex-col gap-2 rounded-input outline-none">
           {runs.state.status === 'loading' ? <LoadingState lines={1} /> : null}
           {runs.state.status === 'failed' ? <ApiFailureState failure={runs.state.failure} onRetry={runs.reload} headingLevel={3} /> : null}
@@ -108,6 +108,7 @@ export function EmployeeEntryDialog({
             <OpenMonths
               plan={plan}
               run={run}
+              pays={pays}
               ask={plan.runs.length > 1 || run === null}
               error={refusal === 'notInRun' && run ? t('err.notInRun', { month: monthLabel(run.month) }) : missing ? t('add.needMonth') : undefined}
               onChoose={choose}
@@ -142,12 +143,14 @@ export function EmployeeEntryDialog({
 function OpenMonths({
   plan,
   run,
+  pays,
   ask,
   error,
   onChoose,
 }: {
   plan: Extract<EntryMonthPlan, { kind: 'open' }>;
   run: PayrollRun | null;
+  pays: EntryPays;
   /** More than one open month, or the month must be chosen again: a field. Otherwise plain text. */
   ask: boolean;
   error: string | undefined;
@@ -156,13 +159,13 @@ function OpenMonths({
   const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
   const label = (item: PayrollRun) => `${monthLabel(item.month)} · ${t(`status.${item.status}`)}`;
-  const enters = run ? t(run.status === 'DRAFT' ? 'add.entersDraft' : 'add.entersCalculated') : undefined;
+  const enters = !run || pays === 'UNKNOWN' ? undefined : t(pays === 'OUTSIDE' ? 'add.outside' : run.status === 'DRAFT' ? 'add.entersDraft' : 'add.entersCalculated');
   if (!ask && run) {
     return (
       <div className="text-sm">
         <p className="font-medium">{t('add.month')}</p>
         <p>{label(run)}</p>
-        <p className="text-xs text-muted-foreground">{enters}</p>
+        {enters ? <p className="text-xs text-muted-foreground">{enters}</p> : null}
         {error ? (
           <p role="alert" className="text-xs font-medium text-danger-fg">
             {error}

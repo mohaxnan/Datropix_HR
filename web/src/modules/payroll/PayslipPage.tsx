@@ -13,8 +13,9 @@ import { usePdfLanguage } from '@/modules/me/meUi';
 import { PEOPLE_PATHS } from '@/modules/people/paths';
 import { useEmployeeDirectory, useMonthLabel } from '@/modules/time/timeUi';
 import { OvertimeRow } from './OvertimeExplanation';
-import { LineFormulaRow, WarningDetail } from './formula/LineFormula';
+import { BaseProblems, LineFormulaRow, WarningDetail } from './formula/LineFormula';
 import { useRunOwner } from './payGroups/PayGroupUi';
+import { OutsideRunSection } from './OutsideRun';
 import { PAYROLL_PATHS } from './paths';
 import { PaymentBlock } from './payments/PaymentBlock';
 import { EarlierSalaries } from './payments/paymentsUi';
@@ -250,6 +251,9 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
           </p>
         ) : null}
 
+        {/* Not part of the net either; on paper as in the server's PDF (T-0280 S3f). */}
+        <OutsideRunSection facts={slip.facts} heading="h2" />
+
         {/* Under the net and not part of it: unpaid salaries of earlier months that are handed over with this one. */}
         <EarlierSalaries net={slip.net_amount} earlier={slip.payment?.earlier} />
 
@@ -309,6 +313,8 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
             </ul>
           </section>
         ) : null}
+
+        <BaseProblems payslip={slip} locked={current.status === 'LOCKED'} />
 
         <footer className="border-t border-border pt-3 text-xs text-muted-foreground">{t('payslip.footer')}</footer>
       </article>

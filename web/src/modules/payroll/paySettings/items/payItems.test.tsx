@@ -57,6 +57,7 @@ const ITEMS = [
 const attendanceItems = (settings: readonly SettingView[]) => {
   const keys: Record<string, string> = { LATE: 'payroll.late_deduction', EARLY_LEAVE: 'payroll.early_leave_deduction', SHORT_HOURS: 'payroll.short_hours_deduction', MISSING_PUNCH: 'payroll.missing_punch_deduction' };
   const full = { type: 'VARIABLE', key: 'FULL_PACKAGE' };
+  const source = settings.find(({ key }) => key === 'payroll.attendance_source')?.value ?? 'CONFIRMED_SHEET';
   return {
     items: ['UNPAID_LEAVE', 'SICK_LEAVE_REDUCED', 'ABSENCE', 'LATE', 'EARLY_LEAVE', 'SHORT_HOURS', 'MISSING_PUNCH'].map((code) => ({
       code,
@@ -69,6 +70,8 @@ const attendanceItems = (settings: readonly SettingView[]) => {
       enabled: keys[code] ? settings.find(({ key }) => key === keys[code])?.value === (code === 'MISSING_PUNCH' ? 'DAY_RATE' : 'MINUTE_RATE') : true,
       enabled_inherited: true,
       may_switch: code === 'ABSENCE',
+      may_switch_on: code === 'ABSENCE',
+      has_effect: ['UNPAID_LEAVE', 'SICK_LEAVE_REDUCED'].includes(code) || source === 'CONFIRMED_SHEET' || (source === 'LIVE' && (code === 'LATE' || code === 'ABSENCE')),
       setting_key: keys[code] ?? null,
       formula: { parts: [{ type: 'OPEN' }, full, { type: 'CLOSE' }], sentence: { ar: 'نص المعادلة', en: `Formula ${code}` } },
     })),
@@ -154,7 +157,7 @@ describe('the loan policy', () => {
     await user.click(save());
     expect(await screen.findByText(/حُفظت سياسة السلف/)).toBeInTheDocument();
     await user.selectOptions(screen.getByRole('combobox', { name: 'أقصى عدد رواتب شهرية للسلفة' }), 'راتب شهرين');
-    const several = screen.getByRole('checkbox', { name: 'السماح بأكثر من سلفة مفتوحة في الوقت نفسه' });
+    const several = screen.getByRole('checkbox', { name: 'السماح بأكثر من سلفة مفتوحة للموظف في الوقت نفسه (لا يؤثر على حد السلفة)' });
     expect(several).toBeChecked();
     await user.click(several);
     await user.click(save(0));
@@ -407,9 +410,9 @@ describe('what attendance takes', () => {
   it('does not guess for who may not read the settings', async () => {
     const { api } = open(`${PAGE}?tab=deductions`, ['payroll.run.read'], server([], [], false));
     await table();
-    // That it is off is said by the list; whether what is on reaches a run depends on a setting he does not see.
+    // The list says both whether it is on and whether it reaches a run (`has_effect`): no setting is needed for that.
     expect(row('LATE').getByText('غير نشط')).toBeInTheDocument();
-    expect(row('ABSENCE').getByText('لا تظهر لك')).toBeInTheDocument();
+    expect(row('ABSENCE').getByText('نشطة')).toBeInTheDocument();
     expect(screen.queryByRole('switch')).toBeNull();
     expect(await screen.findByText('اسم D1')).toBeInTheDocument();
     expect(api.requests.some(({ path }) => path === '/v1/tenancy/settings')).toBe(false);
