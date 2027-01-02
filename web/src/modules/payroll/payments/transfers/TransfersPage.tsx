@@ -1,4 +1,4 @@
-import { ArrowLeftRightIcon, DownloadIcon, EyeIcon, ListFilterIcon, XIcon } from 'lucide-react';
+import { ArrowLeftRightIcon, DownloadIcon, EyeIcon, ListFilterIcon, SearchIcon, XIcon } from 'lucide-react';
 import { type MouseEvent, useEffect, useId, useRef, useState } from 'react';
 import { Link, navigate, useLocationSearch, usePathname } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
@@ -19,7 +19,7 @@ import { PAYROLL_PATHS, isMonth, readTransferPath } from '../../paths';
 import { payrollApi } from '../../payrollApi';
 import { Sar, moneyClasses, tdClasses, thClasses, useLegalEntities } from '../../payrollUi';
 import { WAY_ICON } from './blockLayout';
-import { TRANSFER_STATES, type Transfer, type TransferFilters, type TransferState, WAYS, canDo, readTransferFilters, transferSearch, transfersQuery } from './transfersModel';
+import { MAX_SEARCH, TRANSFER_STATES, type Transfer, type TransferFilters, type TransferState, WAYS, canDo, readTransferFilters, transferSearch, transfersQuery } from './transfersModel';
 import { TransferPage } from './TransferPage';
 import { TransferBadge } from './transfersUi';
 import { useTransfersTranslation } from './useTransfersTranslation';
@@ -85,6 +85,29 @@ function TransferLog() {
   );
 }
 
+/** What is typed goes to the address after a short rest; what the address says (a link, "back", "clear") stands in the box. */
+function LogSearch({ query, onSearch }: { query: string; onSearch: (query: string) => void }) {
+  const { t } = useTransfersTranslation();
+  const [typed, setTyped] = useState(query);
+  const [known, setKnown] = useState(query);
+  if (query !== known) {
+    setKnown(query);
+    if (query !== typed.trim()) setTyped(query);
+  }
+  useEffect(() => {
+    const next = typed.trim();
+    if (next === query) return;
+    const rest = setTimeout(() => onSearch(next), 300);
+    return () => clearTimeout(rest);
+  });
+  return (
+    <span className="relative min-w-0 flex-1 md:max-w-96">
+      <SearchIcon className="pointer-events-none absolute inset-y-0 start-3 my-auto size-4 text-muted-foreground" aria-hidden="true" />
+      <Input type="search" name="q" maxLength={MAX_SEARCH} aria-label={t('transfers.log.search')} placeholder={t('transfers.log.search')} className="ps-9 max-md:h-11" value={typed} onChange={({ target }) => setTyped(target.value)} />
+    </span>
+  );
+}
+
 function LogFilters({ filters }: { filters: TransferFilters }) {
   const { t } = useTransfersTranslation();
   const entities = useLegalEntities();
@@ -109,7 +132,8 @@ function LogFilters({ filters }: { filters: TransferFilters }) {
   ];
   return (
     <div className="mb-4 flex flex-col gap-3">
-      <div className="flex justify-end">
+      <div className="flex items-center justify-between gap-3">
+        <LogSearch query={filters.q} onSearch={(q) => set({ q })} />
         <Button type="button" variant="outline" size="icon" className="max-md:size-11" aria-label={t('transfers.log.filter')} aria-expanded={open} aria-controls={panel} onClick={() => setOpen((was) => !was)}>
           <ListFilterIcon aria-hidden="true" />
         </Button>
@@ -166,9 +190,9 @@ function LogFilters({ filters }: { filters: TransferFilters }) {
           </Field>
         </div>
       </div>
-      {active.length > 0 ? (
+      {active.length > 0 || filters.q ? (
         <div className="flex flex-wrap items-center gap-2 text-sm">
-          <span className="text-muted-foreground">{t('transfers.log.filteredBy')}</span>
+          {active.length > 0 ? <span className="text-muted-foreground">{t('transfers.log.filteredBy')}</span> : null}
           {active.map(({ key, text, off }) => (
             <Button key={key} type="button" size="sm" variant="secondary" className="max-md:h-11" aria-label={t('transfers.log.drop', { name: text })} onClick={() => set(off)}>
               {text}

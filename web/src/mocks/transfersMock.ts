@@ -17,6 +17,8 @@ type Input = Schemas['PayrollTransferInput'];
 type Paid = Schemas['PayrollTransferPaid'];
 
 export interface MockTransfer extends Omit<Transfer, 'people' | 'amount' | 'allowed_actions'> {
+  /** The kind of the file made last: the server keeps it, and no answer says it. */
+  file_wage_type: Schemas['WageType'] | null;
   slips: Array<{ slip: Payslip; gone: Leave | null; gone_at: string | null }>;
 }
 
@@ -40,8 +42,10 @@ export const liveTransferOf = (db: PayrollDb, slip: Payslip): MockTransfer | und
   transfersOf(db).find((one) => one.state !== 'CANCELLED' && one.slips.some((entry) => entry.slip.id === slip.id && !entry.gone));
 
 /** A bank file of a transfer was made: whom it left out leaves the transfer too. */
-export function fileMade(transfer: MockTransfer, leftOut: readonly Payslip[]): void {
+export function fileMade(transfer: MockTransfer, leftOut: readonly Payslip[], file: { day: string; wageType: Schemas['WageType'] }): void {
   transfer.file_exported_at = now();
+  transfer.file_value_date = file.day;
+  transfer.file_wage_type = file.wageType;
   if (leftOut.length === 0) return;
   for (const entry of transfer.slips) if (!entry.gone && leftOut.includes(entry.slip)) Object.assign(entry, { gone: 'NOT_IN_FILE', gone_at: now() });
   transfer.version += 1;
@@ -84,7 +88,9 @@ function shown(db: PayrollDb, transfer: MockTransfer): Transfer {
   const actions: Transfer['allowed_actions'] =
     transfer.state === 'PREPARED' ? [...(ownInFile(db, transfer) ? [] : (['PAY'] as const)), 'CANCEL', 'CHANGE_DAY', ...(['CASH', 'ABROAD'].includes(transfer.way) ? [] : (['EXPORT'] as const))] : transfer.state === 'PAID' ? ['CANCEL'] : [];
   const { slips, ...rest } = transfer;
-  return { ...rest, people, amount, allowed_actions: slips.length > 0 ? actions : [] };
+  const answer: Transfer & Partial<Pick<MockTransfer, 'file_wage_type'>> = { ...rest, people, amount, allowed_actions: slips.length > 0 ? actions : [] };
+  delete answer.file_wage_type;
+  return answer;
 }
 
 const inBlocks = (db: PayrollDb, run: PayrollRun): Payslip[] => [
@@ -179,6 +185,8 @@ function make(db: PayrollDb, run: PayrollRun, way: Way, slips: readonly Payslip[
     cancelled_by: null,
     cancel_reason: null,
     file_exported_at: null,
+    file_value_date: null,
+    file_wage_type: null,
     version: 1,
     ...more,
     slips: slips.map((slip) => ({ slip, gone: null, gone_at: null })),
@@ -328,11 +336,17 @@ export function transferHandlers(db: PayrollDb, facts: Facts): RequestHandler[] 
       const query = new URL(request.url).searchParams;
       const is = (name: string, value: string) => query.get(name) === null || query.get(name) === value;
       const day = (one: MockTransfer) => one.paid_on ?? one.planned_on ?? one.created_at.slice(0, 10);
+      const q = (query.get('q') ?? '').trim().toLowerCase();
+      if (q.length > 100) return refused(400, [{ field: 'q', code: 'TOO_LONG' }]);
+      const says = (one: MockTransfer) => {
+        const { number, pay_group_name_ar: ar, pay_group_name_en: en, reference } = shown(db, one);
+        return String(number) === q.replace(/^#/, '') || [ar, en, reference].some((text) => text?.toLowerCase().includes(q));
+      };
       const found = transfersOf(db)
         .filter(
           (one) =>
             is('run_id', one.run_id) && is('pay_group_id', one.pay_group_id) && is('legal_entity_id', one.legal_entity_id) && is('month', one.month) && is('way', one.way) && is('state', one.state) &&
-            day(one) >= (query.get('from') ?? '') && day(one) <= (query.get('to') ?? '9999'),
+            day(one) >= (query.get('from') ?? '') && day(one) <= (query.get('to') ?? '9999') && says(one),
         )
         .reverse();
       const limit = Number(query.get('limit') ?? 50);

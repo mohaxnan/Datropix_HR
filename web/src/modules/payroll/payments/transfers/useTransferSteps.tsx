@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { useApiClient } from '@/lib/api';
 import { callApi, useApiLoad } from '@/lib/apiResult';
+import { useDateFormatters } from '@/lib/date';
 import { BankFileDialog } from '../../bankFile/BankFileDialog';
 import { PAYROLL_PATHS } from '../../paths';
 import { payrollApi } from '../../payrollApi';
@@ -19,11 +20,38 @@ import { usePersonName } from './transfersUi';
 export type TransferStepKind = 'pay' | 'file' | 'day' | 'cancel';
 
 /** The bank file of one transfer. Its run says the pay day, and is read for it. */
-function TransferFile({ transfer, onClose, onMade }: { transfer: Transfer; onClose: () => void; onMade: () => void }) {
+function TransferFile({ transfer: opened, onClose, onMade }: { transfer: Transfer; onClose: () => void; onMade: () => void }) {
   const { t } = useTransfersTranslation();
   const client = useApiClient();
+  const dates = useDateFormatters();
+  const [transfer, setTransfer] = useState(opened);
+  /** Somebody may have made a file since the form was opened: the question names the day of that one. */
+  async function readAgain() {
+    const fresh = await callApi(() => payrollApi.transfer(client, opened.id));
+    if (fresh.ok) setTransfer(fresh.data.transfer);
+  }
   const { state, reload } = useApiLoad(() => payrollApi.getRun(client, transfer.run_id), [client, transfer.run_id]);
-  if (state.status === 'ready') return <BankFileDialog run={state.data} transfer={transfer} title={t('transfers.fileTitle', { number: transfer.number })} leftOut={t('transfers.fileLeftOut')} nobody={t('transfers.fileNobody')} onClose={onClose} onMade={onMade} />;
+  if (state.status === 'ready')
+    return (
+      <BankFileDialog
+        run={state.data}
+        transfer={transfer}
+        title={t('transfers.fileTitle', { number: transfer.number })}
+        words={{
+          leftOut: t('transfers.fileLeftOut'),
+          nobody: t('transfers.fileNobody'),
+          repeated: t('transfers.fileRepeated'),
+          same: transfer.file_exported_at && transfer.file_value_date ? t('transfers.fileAgain.same', { at: dates.instant(transfer.file_exported_at), day: dates.civil(transfer.file_value_date) }) : null,
+          sameKind: t('transfers.fileAgain.sameKind'),
+          ask: transfer.file_value_date ? t('transfers.fileAgain.askDay', { day: dates.civil(transfer.file_value_date) }) : t('transfers.fileAgain.ask'),
+          acknowledge: t('transfers.cancel.acknowledge'),
+          tick: t('transfers.cancel.tick'),
+        }}
+        onClose={onClose}
+        onMade={onMade}
+        onAsked={() => void readAgain()}
+      />
+    );
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
       <DialogContent closeLabel={t('bankFile.close')}>

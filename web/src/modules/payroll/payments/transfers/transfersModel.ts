@@ -1,3 +1,4 @@
+import { toLatinDigits } from '@/lib/digits';
 import type { Schemas, operations } from '@datropix/api-client';
 import { isCivilDate } from '@datropix/date-utils';
 import type { ApiFailure } from '@/lib/apiResult';
@@ -141,9 +142,18 @@ export function refusedBy(details: ApiFailure['details'], sent: readonly BlockPe
   );
 }
 
+/** What marking a prepared transfer paid records: everybody in it but the caller, who may be in it with more than one month. */
+export function paidWithout(transfer: Pick<Transfer, 'people' | 'amount'>, people: readonly BlockPerson[]) {
+  const own = people.filter((person) => person.is_own);
+  const ownAmount = amountOf(own);
+  return { own: own.length, ownAmount, people: transfer.people - own.length, amount: transfer.amount - ownAmount, onlyOwn: own.length > 0 && own.length === transfer.people };
+}
+
 // --- the log ----------------------------------------------------------------------------------------
 
 export interface TransferFilters {
+  /** The number of a transfer, or a part of its group's name or of its bank reference. */
+  q: string;
   run: string;
   entity: string;
   group: string;
@@ -154,6 +164,8 @@ export interface TransferFilters {
   from: string;
   to: string;
 }
+/** The longest search the server takes. */
+export const MAX_SEARCH = 100;
 const ID = /^[0-9a-f-]{36}$/i;
 
 export function readTransferFilters(search: string): TransferFilters {
@@ -162,6 +174,7 @@ export function readTransferFilters(search: string): TransferFilters {
   const day = (name: string) => (isCivilDate(params.get(name) ?? '') ? params.get(name)! : '');
   const month = params.get('month') ?? '';
   return {
+    q: (params.get('q') ?? '').trim().slice(0, MAX_SEARCH),
     run: id('run'),
     entity: id('entity'),
     group: id('group'),
@@ -174,7 +187,9 @@ export function readTransferFilters(search: string): TransferFilters {
 }
 
 /** The filters as the server takes them. */
-export const transfersQuery = ({ run, entity, group, month, way, state, from, to }: TransferFilters): TransfersQuery => ({
+export const transfersQuery = ({ q, run, entity, group, month, way, state, from, to }: TransferFilters): TransfersQuery => ({
+  // The server knows its numbers in Latin digits.
+  q: toLatinDigits(q) || undefined,
   run_id: run || undefined,
   legal_entity_id: entity || undefined,
   pay_group_id: group || undefined,

@@ -1,4 +1,5 @@
 import { type ReactNode, useState } from 'react';
+import { LoadingState } from '@/components/states';
 import { Field, InlineMessage, Input } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ClientResult, useApiLoad } from '@/lib/apiResult';
@@ -22,6 +23,7 @@ import {
   amountOf,
   fieldErrors,
   paidBody,
+  paidWithout,
 } from './transfersModel';
 import { AgainstInForm } from './Against';
 import { RefusalsOfTransfer, TransferBadge, TransferRefusals, type TransferSave, usePersonName, useTransferSave } from './transfersUi';
@@ -50,6 +52,7 @@ function PaidForm({
   people,
   amount,
   blocked = false,
+  waiting = false,
   refusals,
   send,
   children,
@@ -61,6 +64,8 @@ function PaidForm({
   people: number;
   amount: number;
   blocked?: boolean;
+  /** Whom it pays is still being read: no sum is said and nothing can be saved. */
+  waiting?: boolean;
   refusals: ReactNode;
   send: (paid: TransferPaid) => { call: () => Promise<ClientResult<TransferResult>>; sent?: readonly BlockPerson[] };
   children?: ReactNode;
@@ -78,7 +83,7 @@ function PaidForm({
   }
 
   async function submit() {
-    if (blocked) return false;
+    if (blocked || waiting) return false;
     const checked = paidBody(values, { today, monthStart: `${month}-01` });
     setErrors(checked.errors);
     if (!checked.paid) return true;
@@ -94,7 +99,7 @@ function PaidForm({
   return (
     <FormDialog
       title={title}
-      description={<HowMany people={people} amount={amount} />}
+      description={waiting ? undefined : <HowMany people={people} amount={amount} />}
       saving={save.saving}
       failure={save.failure}
       hasErrors={Object.values(errors).some(Boolean)}
@@ -102,9 +107,11 @@ function PaidForm({
       onSubmit={submit}
       submitLabel={t('transfers.pay.save')}
       hideSubmit={blocked}
+      submitDisabled={waiting}
       stickyActions
     >
       {refusals}
+      {waiting ? <LoadingState lines={1} /> : null}
       {children}
       <InlineMessage tone="info">{t('payments.recordOnly')}</InlineMessage>
       <Field label={t('transfers.pay.day')} required error={err('paid_on')}>
@@ -182,20 +189,20 @@ export function PayTransferDialog({ transfer, ...props }: SaveProps & { transfer
   // Its run says who is in it, and which of them is the caller: his own salary is not recorded with it.
   const { state } = useApiLoad(() => payrollApi.paymentBlocks(client, transfer.run_id), [client, transfer.run_id, transfer.version]);
   const people = state.status === 'ready' ? state.data.blocks.flatMap((block) => block.people).filter((person) => person.transfer_id === transfer.id) : [];
-  const own = people.find((person) => person.is_own);
-  const onlyOwn = !!own && transfer.people === 1;
+  const pays = paidWithout(transfer, people);
   return (
     <PaidForm
       save={save}
       title={t('transfers.pay.titleOne', { number: transfer.number })}
       month={transfer.month}
-      people={transfer.people - (own ? 1 : 0)}
-      amount={transfer.amount - (own?.amount ?? 0)}
-      blocked={onlyOwn}
+      people={pays.people}
+      amount={pays.amount}
+      blocked={pays.onlyOwn}
+      waiting={state.status === 'loading'}
       refusals={<RefusalsOfTransfer save={save} transferId={transfer.id} />}
       send={(paid) => ({ call: () => payrollApi.payTransfer(client, transfer.id, { expected_version: transfer.version, paid }) })}
     >
-      {own ? <InlineMessage tone="warning">{t('transfers.pay.own', { amount: formatSar(own.amount) })}</InlineMessage> : null}
+      {pays.own > 0 ? <InlineMessage tone="warning">{t('transfers.pay.own', { amount: formatSar(pays.ownAmount) })}</InlineMessage> : null}
       {state.status === 'failed' ? <InlineMessage tone="warning">{t('transfers.pay.peopleUnknown')}</InlineMessage> : null}
       {state.status === 'ready' ? <AgainstInForm people={people.filter((person) => !person.is_own)} /> : null}
     </PaidForm>

@@ -190,12 +190,13 @@
       "emptyTitle": "No transfers yet",
       "empty": "Every transfer you prepare or mark as paid appears here.",
       "noneTitle": "No results",
-      "none": "No transfers match these filters.",
+      "none": "No transfers match this search or these filters.",
       "filter": "Filter",
       "filteredBy": "Filtered by:",
       "drop": "Remove the filter: {{name}}",
       "view": "Show transfer no. {{number}}",
-      "fileOf": "Bank file of transfer no. {{number}}"
+      "fileOf": "Bank file of transfer no. {{number}}",
+      "search": "Search by transfer number, group or transaction number"
     },
     "one": {
       "title": "Transfer no. {{number}}",
@@ -236,6 +237,13 @@
       "loading": "Checking the payslip corrections…"
     },
     "fileLeftOut": "Whoever is not in the file has left the transfer, and his salary still has to be paid.",
-    "fileNobody": "No file was made, because nobody of this transfer can be in it. The transfer stays as it is."
+    "fileNobody": "No file was made, because nobody of this transfer can be in it. The transfer stays as it is.",
+    "fileRepeated": "The bank file of this transfer was made before and is not made again without these employees. Complete their details and try again, or cancel the transfer.",
+    "fileAgain": {
+      "same": "The bank file of this transfer was made on {{at}}, and the bank pays it on {{day}}. If you change nothing, the same file is made again.",
+      "sameKind": "As in the file before",
+      "ask": "A bank file of this transfer was made before and may be at the bank. What you make now is a new file, and the bank may pay both. Stop the earlier file at the bank first. Do you want to make a new file?",
+      "askDay": "A bank file of this transfer was made before, to be paid on {{day}}, and may be at the bank. What you make now is a new file, and the bank may pay both. Stop the earlier file at the bank first. Do you want to make a new file?"
+    }
   }
 }

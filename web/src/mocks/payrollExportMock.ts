@@ -162,9 +162,7 @@ export function createPayrollExportHandlers(db: PayrollDb, helpers: ExportHelper
       const text = await request.text();
       const input = (text ? JSON.parse(text) : null) as Schemas['WpsFileInput'] | null;
       const today = todayCivilDate();
-      const valueDate = input?.value_date ?? today;
-      if (valueDate < today) return error(400, 'VALIDATION_FAILED', [{ field: 'value_date', code: 'IN_THE_PAST' }]);
-      const wageType = input?.wage_type ?? 'WAGES';
+      if (input?.value_date && input.value_date < today) return error(400, 'VALIDATION_FAILED', [{ field: 'value_date', code: 'IN_THE_PAST' }]);
       const run = helpers.findRun(String(params.runId));
       if (!run) return error(404, 'NOT_FOUND');
       if (run.status !== 'LOCKED') return error(409, 'CONFLICT', [{ field: 'status', code: 'RUN_NOT_LOCKED' }]);
@@ -173,12 +171,19 @@ export function createPayrollExportHandlers(db: PayrollDb, helpers: ExportHelper
       const transfer = input?.transfer_id ? transfersOf(db).find((one) => one.id === input.transfer_id && one.run_id === run.id) : null;
       if (transfer === undefined) return error(400, 'VALIDATION_FAILED', [{ field: 'transfer_id', code: 'NOT_IN_RUN' }]);
       if (transfer && transfer.state !== 'PREPARED') return error(409, 'CONFLICT', [{ field: 'transfer_id', code: 'NOT_PREPARED' }]);
+      // The file made before is made again as it was; another day or kind is another file for the bank.
+      const before = transfer?.file_exported_at ? transfer : null;
+      const valueDate = input?.value_date ?? before?.file_value_date ?? today;
+      const wageType = input?.wage_type ?? before?.file_wage_type ?? 'WAGES';
+      if (before && !input?.acknowledge_bank_file && (valueDate !== before.file_value_date || wageType !== before.file_wage_type)) return error(409, 'CONFLICT', [{ field: 'acknowledge_bank_file', code: 'BANK_FILE_EXPORTED' }]);
       const slips = transfer ? slipsIn(transfer) : (db.payslips.get(run.id) ?? []).filter((slip) => !ids || ids.includes(slip.employee_id));
       const reasons = new Map(slips.map((slip) => [slip.employee_id, skipReasonOf(db, run, slip, wageType, helpers, !!transfer)]));
       if (transfer) {
         const out = slips.filter((slip) => reasons.get(slip.employee_id) !== null);
         if (out.length === slips.length) return error(409, 'CONFLICT', out.map((slip) => ({ field: `people[${slip.employee_id}]`, code: reasons.get(slip.employee_id)! })));
-        fileMade(transfer, out);
+        // A second file pays the same people as the first, or is refused.
+        if (transfer.file_exported_at && out.length > 0) return error(409, 'CONFLICT', [{ field: 'transfer_id', code: 'BANK_FILE_EXPORTED' }, ...out.map((slip) => ({ field: `people[${slip.employee_id}]`, code: reasons.get(slip.employee_id)! }))]);
+        fileMade(transfer, out, { day: valueDate, wageType });
       }
       const included = slips.filter((slip) => reasons.get(slip.employee_id) === null);
       const header = exportMock(db).headers.get(run.legal_entity_id) ?? DEFAULT_HEADER;

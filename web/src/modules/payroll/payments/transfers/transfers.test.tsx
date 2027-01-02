@@ -261,6 +261,20 @@ describe('what has to be known before paying', () => {
     expect(dialog().getByText(/^موظف واحد/)).toHaveTextContent(formatSar(api.slips[1]!.net_amount));
   });
 
+  it('says no sum and saves nothing before it is known who is in it (q1162-6)', async () => {
+    let go = () => {};
+    const held = new Promise<void>((resolve) => (go = resolve));
+    const api = setup(() => [http.get('*/v1/payroll/runs/:runId/payment-blocks', () => held.then(() => undefined))]);
+    const transfer = preparedByColleague(api.db, api.run, api.slips.slice(0, 2), COLLEAGUE);
+    const { user } = api.open(PAYROLL_PATHS.transfer(transfer.id));
+    await user.click(await screen.findByRole('button', { name: 'تسجيل الصرف' }));
+    expect(dialog().getByRole('button', { name: 'تسجيل الصرف' })).toBeDisabled();
+    expect(dialog().queryByText(/^موظفان/)).toBeNull();
+    go();
+    expect(await dialog().findByText(/^موظف واحد/)).toBeInTheDocument();
+    expect(dialog().getByRole('button', { name: 'تسجيل الصرف' })).toBeEnabled();
+  });
+
   it('changed by somebody else meanwhile: the second save goes with the transfer as it is now (q1162-2)', async () => {
     const api = setup();
     const transfer = preparedByColleague(api.db, api.run, api.slips.slice(1, 3), COLLEAGUE);
@@ -303,6 +317,68 @@ describe('the bank file of a transfer', () => {
     expect(await dialog().findByText(/^لم يُعدّ الملف/)).toBeInTheDocument();
     expect(dialog().getByText(/لا يوجد رقم آيبان/)).toBeInTheDocument();
     expect(transfer.file_exported_at).toBeNull();
+  });
+
+  it('made before, it is not made again without somebody: who, why, and what to do', async () => {
+    const api = setup();
+    const transfer = preparedByColleague(api.db, api.run, api.slips.slice(1, 3), COLLEAGUE);
+    Object.assign(transfer, { file_exported_at: '2026-12-29T08:00:00Z', file_value_date: '2026-12-30', file_wage_type: 'WAGES' });
+    withoutIban(api, 2);
+    const { user } = api.open(PAYROLL_PATHS.transfer(transfer.id));
+    await user.click(await screen.findByRole('button', { name: 'ملف البنك' }));
+    await user.click(await dialog().findByRole('button', { name: 'جهّز ملف البنك' }));
+    expect(await dialog().findByText(/^أُعدّ ملف البنك لهذه الدفعة من قبل/)).toBeInTheDocument();
+    expect(dialog().getByText(`${api.nameOf(2)}: لا يوجد رقم آيبان`)).toBeInTheDocument();
+    expect(transfer.slips.map(({ gone }) => gone)).toEqual([null, null]);
+  });
+
+  it('made before, it is the same file again; another day is confirmed first', async () => {
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    const files: Array<Schemas['WpsFileInput']> = [];
+    const api = setup(() => [
+      http.post('*/v1/payroll/runs/:runId/wps-file', async ({ request }) => {
+        files.push((await request.clone().json()) as Schemas['WpsFileInput']);
+        return undefined;
+      }),
+    ]);
+    const transfer = preparedByColleague(api.db, api.run, api.slips.slice(1, 3), COLLEAGUE);
+    // Its day is over: as the same file it goes all the same.
+    Object.assign(transfer, { file_exported_at: '2026-12-29T08:00:00Z', file_value_date: '2026-12-30', file_wage_type: 'SETTLEMENTS' });
+    const { user } = api.open(PAYROLL_PATHS.transfer(transfer.id));
+    const make = async () => user.click(await dialog().findByRole('button', { name: 'جهّز ملف البنك' }));
+    await user.click(await screen.findByRole('button', { name: 'ملف البنك' }));
+    expect(await dialog().findByText(/إن لم تغيّر شيئًا فسيُعدّ الملف نفسه/)).toBeInTheDocument();
+    await make();
+    await waitFor(() => expect(dialog().queryByRole('button', { name: 'جهّز ملف البنك' })).toBeNull());
+    expect(files).toEqual([{ language: 'AR', transfer_id: transfer.id }]);
+    await user.keyboard('{Escape}');
+
+    await user.click(await screen.findByRole('button', { name: 'ملف البنك' }));
+    await user.selectOptions(await dialog().findByLabelText(/^ما يصرفه الملف/), 'WAGES');
+    await make();
+    expect(await dialog().findByText(/بتاريخ صرف .*2026.*وقد يصرف البنك الملفين/)).toBeInTheDocument();
+    // Nothing is confirmed by itself: the box is empty, and the first request did not carry it.
+    expect(dialog().getByRole('checkbox', { name: /^أعلم أن ملف البنك/ })).not.toBeChecked();
+    expect(files[1]).not.toHaveProperty('acknowledge_bank_file');
+    await make();
+    expect(dialog().getByText('ضع علامة على هذا الإقرار أولًا.')).toBeInTheDocument();
+    expect(files).toHaveLength(2);
+    await user.click(dialog().getByRole('checkbox', { name: /^أعلم أن ملف البنك/ }));
+    await make();
+    await waitFor(() => expect(files).toHaveLength(3));
+    expect(files[2]).toEqual({ language: 'AR', transfer_id: transfer.id, wage_type: 'WAGES', acknowledge_bank_file: true });
+    await waitFor(() => expect(transfer.file_wage_type).toBe('WAGES'));
+  });
+
+  it('made by somebody else after the form was opened: the question names the day of that file (q1171-2)', async () => {
+    const api = setup();
+    const transfer = preparedByColleague(api.db, api.run, api.slips.slice(1, 3), COLLEAGUE);
+    const { user } = api.open(PAYROLL_PATHS.transfer(transfer.id));
+    await user.click(await screen.findByRole('button', { name: 'ملف البنك' }));
+    const make = await dialog().findByRole('button', { name: 'جهّز ملف البنك' });
+    Object.assign(transfer, { file_exported_at: '2026-12-29T08:00:00Z', file_value_date: '2026-12-30', file_wage_type: 'WAGES' });
+    await user.click(make);
+    expect(await dialog().findByText(/بتاريخ صرف .*2026/)).toBeInTheDocument();
   });
 
   it('with his own salary in the file somebody else marks it paid; cancelling asks about the file first', async () => {
@@ -375,10 +451,28 @@ describe('the log of transfers', () => {
     expect(await screen.findByText('لا دفعات بعد')).toBeInTheDocument();
     first.unmount();
     const second = api.open(PAYROLL_PATHS.transfers('?way=CASH'));
-    expect(await screen.findByText('لا دفعات بهذه التصفية.')).toBeInTheDocument();
+    expect(await screen.findByText('لا دفعات بهذا البحث أو هذه التصفية.')).toBeInTheDocument();
     second.unmount();
     api.open(PAYROLL_PATHS.transfer('7f000000-0000-4000-8000-00000000ffff'));
     expect(await screen.findByText(/^لم نجد ما تبحث عنه/)).toBeInTheDocument();
+  });
+
+  it('searches by number, and "clear" empties the box', async () => {
+    const api = setup();
+    preparedByColleague(api.db, api.run, api.slips.slice(1, 2), COLLEAGUE);
+    preparedByColleague(api.db, api.run, api.slips.slice(2, 3), COLLEAGUE);
+    const { user } = api.open(PAYROLL_PATHS.transfers());
+    await screen.findByRole('table', { name: 'سجل الدفعات' });
+    const box = screen.getByRole('searchbox', { name: /^ابحث برقم الدفعة/ });
+    await user.type(box, '#٢');
+    await waitFor(() => expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(2));
+    expect(screen.getByText('#2')).toBeInTheDocument();
+    expect(new URLSearchParams(window.location.search).get('q')).toBe('#٢');
+    await user.type(box, '9');
+    expect(await screen.findByText('لا دفعات بهذا البحث أو هذه التصفية.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'مسح التصفية' }));
+    await waitFor(() => expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(3));
+    expect(box).toHaveValue('');
   });
 
   it('the next rows are read when the end of the list comes into sight', async () => {

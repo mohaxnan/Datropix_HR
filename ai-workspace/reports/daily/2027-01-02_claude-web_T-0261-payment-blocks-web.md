@@ -11,5 +11,6 @@ Branch `task/T-0261-payment-blocks-web`, draft, on the second web batch and the 
 - Waits: the menu entry of the log (T-0281), account and identity columns on a transfer (server).
 - Review rows q1162-1 to q1162-4 are in.
 - Later the same day, the log only: filters behind a button, removable chips, rows that open, actions on hover, 25 rows and more on scroll; the link to it on the payment page is a button. The blocks themselves stay as they are until their page was seen.
-- Waits for the server's next commit: the search of the log. Everything else of the page waits until it was seen.
-- Compared with #1153 at 9328ff772: the T-0261 parts of the contract are the same.
+- Then, with #1171 (server, on top of #1153): the search of the log; a bank file made before is made again as it was, another day or kind is a question that names the day of the file before and is sent only after the box is ticked (q1171-2); who cannot be in the second file is named with the two ways out.
+- Rows q1162-5 and q1162-6 are in: every own salary is left out of the sum, and nothing is saved before it is known who is in the transfer.
+- The page now needs #1171 too: the contract here has its T-0261 parts as of 6fcb8f223. Everything else of the page waits until it was seen.

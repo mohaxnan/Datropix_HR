@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type BlockPerson, type RunPaymentBlock, type Transfer, fieldErrors, paidBody, paidPercent, payableOf, problemsOf, readChoose, readTransferFilters, refusedBy, stepsOf, transferSearch, transfersQuery, wholeProblem } from './transfersModel';
+import { type BlockPerson, type RunPaymentBlock, type Transfer, fieldErrors, paidBody, paidPercent, paidWithout, payableOf, problemsOf, readChoose, readTransferFilters, refusedBy, stepsOf, transferSearch, transfersQuery, wholeProblem } from './transfersModel';
 
 const person = (id: string, part: Partial<BlockPerson> = {}): BlockPerson => ({ payslip_id: `p-${id}`, version: 0, status: 'DUE', transfer_id: null, is_own: false, problems: [], amount: 100, employee: { employee_id: id }, ...part }) as BlockPerson;
 const sum = (people: number) => ({ people, amount: people * 100 });
@@ -52,13 +52,22 @@ describe('"it was paid"', () => {
   });
 });
 
+describe('a transfer that is marked paid', () => {
+  it('leaves out every salary of the caller himself, also of an earlier month (q1162-5)', () => {
+    const own = person('me', { is_own: true });
+    expect(paidWithout({ people: 3, amount: 300 }, [own, { ...own, payslip_id: 'p-old' }, person('a')])).toEqual({ own: 2, ownAmount: 200, people: 1, amount: 100, onlyOwn: false });
+    expect(paidWithout({ people: 2, amount: 200 }, [own, { ...own, payslip_id: 'p-old' }]).onlyOwn).toBe(true);
+    expect(paidWithout({ people: 1, amount: 100 }, [])).toEqual({ own: 0, ownAmount: 0, people: 1, amount: 100, onlyOwn: false });
+  });
+});
+
 describe('the log', () => {
   it('reads its filters from the address and sends only what is set', () => {
     const run = '90000000-0000-4000-8000-000000000001';
-    const filters = readTransferFilters(`?run=${run}&way=CASH&state=NEW&from=2026-12-01&to=2026-02-30&month=2026-13`);
-    expect(filters).toEqual({ run, entity: '', group: '', month: '', way: 'CASH', state: '', from: '2026-12-01', to: '' });
-    expect(transfersQuery(filters)).toEqual({ run_id: run, way: 'CASH', from: '2026-12-01' });
-    expect(transferSearch(filters)).toBe(`?run=${run}&way=CASH&from=2026-12-01`);
+    const filters = readTransferFilters(`?q=%20%23%D9%A1%D9%A2%20&run=${run}&way=CASH&state=NEW&from=2026-12-01&to=2026-02-30&month=2026-13`);
+    expect(filters).toEqual({ q: '#١٢', run, entity: '', group: '', month: '', way: 'CASH', state: '', from: '2026-12-01', to: '' });
+    expect(transfersQuery(filters)).toEqual({ q: '#12', run_id: run, way: 'CASH', from: '2026-12-01' });
+    expect(transferSearch({ ...filters, q: '' })).toBe(`?run=${run}&way=CASH&from=2026-12-01`);
     expect(transferSearch({})).toBe('');
   });
 
