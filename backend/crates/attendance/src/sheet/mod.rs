@@ -113,7 +113,7 @@ pub use settling::{
 pub use shapes::*;
 pub(crate) use switches::policy_at;
 pub use switches::{SheetSwitches, SwitchesOf};
-pub use taken::{AnsweredDay, LeaveTaken, answered_days};
+pub use taken::{AnsweredDay, LeaveTaken, answered_days, days_judged, days_with_difference};
 pub use unpaid::{PaidPerson, PaidWithout, paid_without_of, run_locked};
 pub use waiting::{
     SheetForPay, SheetReminder, SheetsWaitFor, confirmed_from, days_of, for_pay, may_confirm,
@@ -1122,7 +1122,7 @@ async fn names_of(
 }
 
 /// The account owner may decide his own record (spec ux/15 §2).
-pub(crate) async fn is_owner(tx: &mut TenantTx, caller: &Caller<'_>) -> Result<bool, AppError> {
+pub async fn is_owner(tx: &mut TenantTx, caller: &Caller<'_>) -> Result<bool, AppError> {
     let Some(owner) = access::roles::find_role(tx, DefaultRole::Owner.code()).await? else {
         return Ok(false);
     };

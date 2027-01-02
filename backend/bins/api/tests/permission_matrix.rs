@@ -409,6 +409,20 @@ const LATE_JOINERS_ELSEWHERE: [(&str, &str); 2] = [
     ),
 ];
 
+/// T-0294: an answer needs a locked payslip with a later unpaid leave and the `check` of what was read. Every default role (owner and
+/// hr_admin allowed through `payroll.run.manage`; hr_officer, manager, employee 403), himself and another company (404) are in
+/// crates/payroll tests/sheet_pay_db.rs.
+const LATE_UNPAID_LEAVE_ELSEWHERE: [(&str, &str); 2] = [
+    (
+        "PUT",
+        "/v1/payroll/late-unpaid-leave/{run_id}/{employee_id}/left",
+    ),
+    (
+        "DELETE",
+        "/v1/payroll/late-unpaid-leave/{run_id}/{employee_id}/left",
+    ),
+];
+
 /// T-0280 S7 (q1086-7): an answer needs a leaver with a month whose run was locked without him. Every default role (owner and hr_admin
 /// allowed through `eos.settlement.manage`; hr_officer, manager, employee 403), himself and another company (404) are in crates/eos
 /// tests/owed_months.
@@ -3130,6 +3144,13 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             "GET",
             "/v1/payroll/open-differences",
             "/v1/payroll/open-differences".into(),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/late-unpaid-leave",
+            "/v1/payroll/late-unpaid-leave".into(),
             None,
             HR,
         ),
@@ -7754,6 +7775,7 @@ fn the_matrix_lists_every_documented_operation() {
         .chain(ENTRY_FILE_OWNED.iter())
         .chain(MONTH_ORDER_ELSEWHERE.iter())
         .chain(LATE_JOINERS_ELSEWHERE.iter())
+        .chain(LATE_UNPAID_LEAVE_ELSEWHERE.iter())
         .chain(OWED_MONTHS_ELSEWHERE.iter())
         .chain(SETTLEMENT_DIFFERENCES_ELSEWHERE.iter())
         .chain(SALARY_CHANGE_ELSEWHERE.iter())
