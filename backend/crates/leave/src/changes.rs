@@ -13,7 +13,8 @@
 //! - **Pay**: nothing of pay is written. An open month reads the leave as it is. A LOCKED month is never changed: what it took
 //!   too much or too little of an unpaid leave is listed for HR (T-0294), and the days of a confirmed sheet become
 //!   differences. Sick leave has no such list, so a change of its days in a locked run is refused ([`PAYROLL_LOCKED`]), as
-//!   the direct take-back refuses it.
+//!   the direct take-back refuses it. Any other paid leave is on the list of T-0294 too (q1176-2): a day that was taken as an
+//!   absence and is leave now, or was paid as leave and is none now. The preview says it before (`pay_may_differ`).
 //!
 //! Locks: the submit lock of the employee, then the leave, then its change.
 
@@ -237,6 +238,9 @@ pub struct LeaveChangePreview {
     pub balance: Option<LeaveBalanceChange>,
     /// The pay runs with a changed day, oldest first. A LOCKED one is never changed.
     pub pay_runs: Vec<LeavePayRun>,
+    /// A changed day is in a LOCKED run: that payslip stays as it is, and its pay may be wrong then. What no attendance sheet settles is on
+    /// the list `/v1/payroll/late-unpaid-leave`.
+    pub pay_may_differ: bool,
 }
 
 /// The filter of [`list`].
@@ -815,6 +819,7 @@ pub async fn preview(
             available_before_x100: before,
             available_after_x100: after,
         }),
+        pay_may_differ: cancel::any_locked(&plan.pay_runs),
         pay_runs: plan.pay_runs,
     })
 }

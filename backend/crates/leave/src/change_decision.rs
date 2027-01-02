@@ -396,8 +396,9 @@ pub async fn apply_in(
     Ok(Some(status))
 }
 
-/// Would the change move a day of sick leave in a locked run? The runs are held until the transaction ends, as for a direct
-/// take-back, so none is locked after this answer and before the commit. Other leave may change: payroll lists it (T-0294).
+/// Would the change move a day of sick leave in a locked run? The runs with a changed day are held until the transaction ends,
+/// for every type of leave, as for a direct take-back: none is locked between this answer and the commit, and none was locked
+/// since the transaction began. Other leave changes in a locked run too; what becomes of its pay is said in [`crate::changes`].
 async fn in_locked_run(
     leave: &Leave,
     tx: &mut TenantTx,
@@ -405,9 +406,6 @@ async fn in_locked_run(
     change: &Stored,
 ) -> Result<bool, AppError> {
     let (employee, leave_type) = facts_of(tx, request).await?;
-    if !changes::closed_by_a_locked_run(&leave_type) {
-        return Ok(false);
-    }
     let outcome = changes::outcome(
         tx,
         &employee,
@@ -421,7 +419,7 @@ async fn in_locked_run(
         return Ok(false);
     };
     let runs = cancel::runs_of(leave, tx, &employee, days, true).await?;
-    Ok(cancel::any_locked(&runs))
+    Ok(changes::closed_by_a_locked_run(&leave_type) && cancel::any_locked(&runs))
 }
 
 /// LEAVE_CHANGE_NOT_APPLIED to HR of the employee, who asked for the change, and the employee: all of them may have read

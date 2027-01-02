@@ -454,6 +454,23 @@ async fn days_away(w: &World) -> Vec<NaiveDate> {
     days
 }
 
+/// His check-in at 08:00.
+async fn punch(w: &World, day: CivilDate) {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO time_punches (tenant_id, employee_id, punched_at, direction, source, recorded_by_membership_id) \
+         VALUES ($1, $2, ($3::date + TIME '08:00') AT TIME ZONE 'Asia/Riyadh', 'IN', 'MANUAL', $4)",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(w.staff_employee)
+    .bind(day.as_naive())
+    .bind(w.hr.membership_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
 async fn set(w: &World, key: &str, value: Option<Value>) {
     let change = tenancy::settings::SettingChange {
         key: key.into(),
@@ -497,6 +514,7 @@ async fn an_early_return_gives_the_days_back_once() {
         .await
         .unwrap();
     assert_eq!(seen.end_date_after, Some(dec(13)));
+    assert!(!seen.pay_may_differ, "the month is open");
     assert_eq!((seen.days_before_x100, seen.days_after_x100), (1000, 600));
     let balance = seen.balance.unwrap();
     assert_eq!(
@@ -694,6 +712,7 @@ async fn a_locked_month_is_named_or_the_change_is_refused() {
     let input = because(back_on(dec(3)));
     let seen = preview(&w, &w.hr, unpaid, &input).await.unwrap();
     assert_eq!(seen.pay_runs[0].status, LeavePayRunStatus::Locked);
+    assert!(seen.pay_may_differ);
     assert!(seen.balance.is_none());
     send(&w, &w.hr, unpaid, &input).await.unwrap();
     assert_eq!(
@@ -744,19 +763,7 @@ async fn the_first_punch_sends_the_confirmation_once() {
             .unwrap()
     };
     assert_eq!(punched().await, 0, "no punch yet");
-    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
-    sqlx::query(
-        "INSERT INTO time_punches (tenant_id, employee_id, punched_at, direction, source, recorded_by_membership_id) \
-         VALUES ($1, $2, ($3::date + TIME '08:00') AT TIME ZONE 'Asia/Riyadh', 'IN', 'MANUAL', $4)",
-    )
-    .bind(w.tenant.tenant_id.as_uuid())
-    .bind(w.staff_employee)
-    .bind(day(6).as_naive())
-    .bind(w.hr.membership_id)
-    .execute(&mut *tx)
-    .await
-    .unwrap();
-    tx.commit().await.unwrap();
+    punch(&w, day(6)).await;
     assert_eq!(punched().await, 1);
     assert_eq!(punched().await, 0);
     let sheet = changes::sheet(&w.leave, &caller(&w.staff), leave)
@@ -811,6 +818,41 @@ async fn the_database_refuses_what_the_module_never_writes() {
     reject(&w, &w.manager, first.approval_request_id).await;
     let revived = "UPDATE leave_changes SET status = 'APPROVED' WHERE tenant_id = $1 AND id = $2";
     assert_eq!(state(revived, first.id).await, "23514");
+    w.db.drop_database().await;
+}
+
+/// Two leaves in a row: he comes back from the second, so one punch sends one confirmation, as the list names one leave (q1176-3).
+#[tokio::test]
+async fn one_punch_after_two_leaves_in_a_row_confirms_the_second() {
+    let mut w = world().await;
+    set(&w, "leave.return_confirmation_required", Some(json!(true))).await;
+    let first = Utc::now().date_naive() + Duration::days(5);
+    let day = |n: i64| CivilDate::from_naive(first + Duration::days(n));
+    let before = past_leave(&w, "annual", day(0), day(3)).await;
+    let last = past_leave(&w, "annual", day(4), day(7)).await;
+    let later = Arc::new(FakeClock::new(Utc::now() + Duration::days(25)));
+    w.leave = Leave::new(w.db.app_user().clone(), later)
+        .with_pay_runs(Arc::new(Runs(LeavePayRunStatus::Draft)));
+    punch(&w, day(10)).await;
+    let listed = leave::returns::not_back(&w.leave, &caller(&w.hr), &page())
+        .await
+        .unwrap();
+    let listed: Vec<Uuid> = listed
+        .items
+        .iter()
+        .map(|one| one.leave_request_id)
+        .collect();
+    assert_eq!(listed, [last]);
+    for sent in [1, 0] {
+        let found = leave::returns::confirm_first_punches(&w.leave, &ACCESS, &w.tenant).await;
+        assert_eq!(found.unwrap(), sent);
+    }
+    for (leave, asked) in [(before, 0), (last, 1)] {
+        let sheet = changes::sheet(&w.leave, &caller(&w.staff), leave)
+            .await
+            .unwrap();
+        assert_eq!(sheet.items.len(), asked);
+    }
     w.db.drop_database().await;
 }
 

@@ -5,6 +5,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod late_leave;
+mod leave_change;
 mod part_month;
 
 use std::sync::Arc;
