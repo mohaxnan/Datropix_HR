@@ -38,8 +38,8 @@ pub async fn formulas_set(tx: &mut TenantTx) -> Result<bool, AppError> {
 /// that is earlier. It is what a run of the month adds up as the full wage, also for somebody who worked a part of the month.
 ///
 /// The formulas, and the group that pays him, are those in force now and in the month of `on`: a formula keeps no dates, only a
-/// run that was sent keeps the one it used. `legal_entity_id` of an employee is the one he belonged to on `on`: who moved since is
-/// given with the one he left. Somebody without a contract is left out. No permission check; the caller decides
+/// run that was sent keeps the one it used. The group is the one he was in on `on`, in his legal entity of that day,
+/// wherever he is now. Somebody without a contract is left out. No permission check; the caller decides
 /// who may see it.
 pub async fn full_month_pay(
     tx: &mut TenantTx,
@@ -78,6 +78,20 @@ pub async fn full_month_pay(
         .collect())
 }
 
+/// The pay group of each employee on `on`, in his legal entity of that day.
+async fn groups_then(
+    tx: &mut TenantTx,
+    employees: &[PayrollEmployee],
+    on: NaiveDate,
+) -> Result<HashMap<Uuid, Uuid>, AppError> {
+    let now: Vec<(Uuid, Uuid)> = employees
+        .iter()
+        .map(|employee| (employee.id, employee.legal_entity_id))
+        .collect();
+    let then = people::entities::entities_on(tx, &now, on).await?;
+    of_people_on(tx, on, &then.into_iter().collect::<Vec<_>>()).await
+}
+
 /// The month of `on` of each employee as if he was in service for all of it, with the formulas `stated` worked out.
 async fn full_months(
     tx: &mut TenantTx,
@@ -96,11 +110,7 @@ async fn full_months(
     let work_days = attendance::book::work_days_per_week(tx, &facts, on).await?;
     let policy_hours = crate::hour_policies::in_force(tx, &ids).await?;
 
-    let places: Vec<(Uuid, Uuid)> = employees
-        .iter()
-        .map(|employee| (employee.id, employee.legal_entity_id))
-        .collect();
-    let group_of = of_people_on(tx, on, &places).await?;
+    let group_of = groups_then(tx, employees, on).await?;
     // Each pay group once.
     let mut of_group: HashMap<Option<Uuid>, _> = HashMap::new();
     let mut out = HashMap::new();
@@ -163,7 +173,8 @@ async fn full_months(
 }
 
 /// What a day of a disciplinary penalty is priced from, for the discipline module (T-0280 S3h): the base of the company or of the
-/// employee's pay group, in force now, with his amounts on the day of the violation.
+/// employee's pay group on the day of the violation, in force now, with his amounts on that day. The discipline module keeps the amount
+/// when it records the penalty, so a later move or formula changes no recorded one.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct PenaltyWages;
 
@@ -197,8 +208,7 @@ impl discipline::PenaltyWage for PenaltyWages {
             let unknown = if stops.is_empty() {
                 false
             } else {
-                let place = [(employee.id, employee.legal_entity_id)];
-                let group = of_people_on(tx, on, &place).await?.remove(&employee.id);
+                let group = groups_then(tx, people, on).await?.remove(&employee.id);
                 let whole = item_rules::in_force(&stated, group).remove(PENALTY);
                 let full = Variable::FullPackage.key();
                 let names_it = |part: &Part| matches!(part, Part::Variable { key } if key == full);

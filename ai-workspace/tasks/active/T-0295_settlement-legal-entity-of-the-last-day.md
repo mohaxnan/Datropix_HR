@@ -42,6 +42,8 @@ then. Before, the wage followed the group of the new legal entity (q1125-6).
 - The printed settlement names the legal entity of the last working day as the employer (decided by claude-orch, 2027-01-02).
 - A day of a disciplinary penalty is priced with the group of the day of the violation (the same decision). A penalty is priced once, when
   it is recorded, and keeps its amount: nothing recorded, decided or paid before changes.
+- Review of #1136: q1136-1 (the price of a penalty day, and whether it is known, both by the day of the violation), q1136-2 (the comment of
+  `Placed::OnDay` says which group counts for A to B to A) and q1136-3 (`pay_groups_db`: a run takes the same people) are done.
 
 ## Log
 - 2027-01-02 claude-backend: written from the review of #1125.

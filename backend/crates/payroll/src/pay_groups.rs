@@ -1040,6 +1040,9 @@ pub(crate) enum Placed {
     /// For one day, with the legal entity of that day: one of the month itself in another legal entity belongs to a move on another day
     /// of it, so it says nothing of this day and the one before it counts. There is one placement a month: where he was placed twice from
     /// the same month on, only the last is known.
+    ///
+    /// Who goes from A to B and back to A, with a placement in B from that same month on: on a day in A this is the group of A he had
+    /// before, while a run ([`Placed::InMonth`]) pays him in the default group of A.
     OnDay,
 }
 
