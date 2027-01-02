@@ -940,6 +940,47 @@ async fn the_run_tells_of_its_last_file_and_keeps_why_rows_were_refused() {
     assert_eq!(refusals.items.len(), 1);
     assert_eq!(refusals.items[0].employee_code.as_deref(), Some("8888"));
 
+    // 30 days later the rows are emptied. The job of the first file leaves those of the second.
+    let mut registry = jobs::Registry::new();
+    registry
+        .register_job(
+            payroll::entry_file_record::EXPIRE_JOB,
+            payroll::entry_file_record::ExpireHandler,
+            jobs::JobOptions::default(),
+        )
+        .unwrap();
+    let config = jobs::WorkerConfig::new("entry-file-rows");
+    let worker = jobs::Worker::new(w.db.app_worker().clone(), registry, config).unwrap();
+    assert_eq!(worker.run_once().await.unwrap(), 0, "not before its day");
+    let admin = w.db.admin_pool().await;
+    let days: f64 = sqlx::query_scalar(
+        "SELECT (extract(epoch FROM max(run_at) - now()) / 86400)::float8 FROM job_claims \
+         WHERE kind = 'payroll.run.refused_rows_expire'",
+    )
+    .fetch_one(&admin)
+    .await
+    .unwrap();
+    assert!((29.9..=30.0).contains(&days), "{days}");
+    let next_is_due = async || {
+        let moved = sqlx::query(
+            "UPDATE job_claims SET run_at = now() - interval '1 second' WHERE job_id = (SELECT job_id FROM job_claims \
+             WHERE kind = 'payroll.run.refused_rows_expire' AND status = 'queued' ORDER BY run_at LIMIT 1)",
+        )
+        .execute(&admin)
+        .await
+        .unwrap();
+        assert_eq!(moved.rows_affected(), 1);
+        assert_eq!(worker.run_once().await.unwrap(), 1);
+    };
+    next_is_due().await;
+    assert_eq!(kept(&w, w.run).await, refusals);
+    next_is_due().await;
+    let emptied = kept(&w, w.run).await;
+    assert!(emptied.items.is_empty());
+    assert_eq!(emptied.at, Some(told.at));
+    assert_eq!(run().await.last_entry_file, Some(told), "the counts stay");
+    admin.close().await;
+
     // Who may not upload does not read them, and another company finds no run.
     let (migrator, app) = (w.db.migrator(), w.db.app_user());
     let officer = member_with_role(migrator, app, w.tenant, DefaultRole::HrOfficer).await;

@@ -2,7 +2,8 @@
 --
 -- payroll_run_entry_files (new): at most one row per run: when, by whom, how many rows were saved, were there already or were
 -- refused, and the refused rows (row number, employee number, reason codes) for whoever corrects them. Never an amount, a name or
--- a note of the file. The next saved file replaces the row; the lock of the run empties `refused_rows` and keeps the counts.
+-- a note of the file. The next saved file replaces the row; the lock of the run, a reopening and a job 30 days after the file was
+-- saved empty `refused_rows` and keep the counts. The worker empties them too: a queued lock and that job run as app_worker.
 --
 -- It belongs to its run: deleting the run deletes it (ON DELETE CASCADE, so the release before this one can still delete a run
 -- that has one); skipping the run deletes it too (crate::month_order).
@@ -16,7 +17,7 @@ CREATE TABLE payroll_run_entry_files (
     tenant_id              uuid        NOT NULL REFERENCES tenants (id),
     run_id                 uuid        NOT NULL,
     saved_by_membership_id uuid        NOT NULL,
-    saved_at               timestamptz NOT NULL DEFAULT now(),
+    saved_at               timestamptz NOT NULL DEFAULT clock_timestamp(),
     saved                  integer     NOT NULL CHECK (saved >= 0),
     already_saved          integer     NOT NULL CHECK (already_saved >= 0),
     refused                integer     NOT NULL CHECK (refused >= 0),
@@ -43,3 +44,4 @@ GRANT INSERT (tenant_id, run_id, saved_by_membership_id, saved, already_saved, r
 GRANT UPDATE (saved_by_membership_id, saved_at, saved, already_saved, refused, refused_rows)
     ON payroll_run_entry_files TO app_user;
 GRANT DELETE ON payroll_run_entry_files TO app_user;
+GRANT UPDATE (refused_rows) ON payroll_run_entry_files TO app_worker;

@@ -973,22 +973,23 @@ pub(crate) struct NamedGroup {
     pub name_en: Option<String>,
 }
 
-/// Who of `employees` was placed in the run's group from the run's month on and was paid by another group until then: by employee,
-/// that group. Somebody who was never placed before comes from the default group of the legal entity.
+/// Who of `employees` was paid by another group before: by employee, the group of his latest payslip in an earlier locked run that is
+/// no trial. Read from what was paid, not from the placements: somebody who changed his legal entity is in the default group of the
+/// new one without being placed. Nobody is here whose latest earlier payslip is of the run's group, or who has none.
 pub(crate) async fn moved_into(
     tx: &mut TenantTx,
     run: &PayrollRun,
     employees: &[Uuid],
 ) -> Result<HashMap<Uuid, NamedGroup>, AppError> {
     let rows: Vec<(Uuid, Uuid, String, Option<String>)> = sqlx::query_as(
-        "SELECT m.employee_id, g.id, g.name_ar, g.name_en FROM payroll_pay_group_members m \
-           LEFT JOIN LATERAL (SELECT b.pay_group_id FROM payroll_pay_group_members b \
-             WHERE b.tenant_id = m.tenant_id AND b.employee_id = m.employee_id AND b.from_month < m.from_month \
-             ORDER BY b.from_month DESC LIMIT 1) b ON true \
-           JOIN payroll_pay_groups g ON g.tenant_id = m.tenant_id \
-             AND (g.id = b.pay_group_id \
-               OR (b.pay_group_id IS NULL AND g.is_default AND g.legal_entity_id = m.legal_entity_id)) \
-         WHERE m.tenant_id = $1 AND m.employee_id = ANY($2) AND m.from_month = $3 AND m.pay_group_id = $4 AND g.id <> $4",
+        "SELECT last.employee_id, g.id, g.name_ar, g.name_en FROM ( \
+           SELECT DISTINCT ON (p.employee_id) p.employee_id, r.pay_group_id FROM payroll_payslips p \
+             JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
+           WHERE p.tenant_id = $1 AND p.employee_id = ANY($2) AND r.status = 'LOCKED' AND NOT r.is_trial \
+             AND r.period_start < $3 \
+           ORDER BY p.employee_id, r.period_start DESC, r.locked_at DESC) last \
+         JOIN payroll_pay_groups g ON g.tenant_id = $1 AND g.id = last.pay_group_id \
+         WHERE g.id <> $4",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employees)
