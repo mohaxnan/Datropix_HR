@@ -283,7 +283,7 @@ pub struct Person<'a> {
     pub term_days: Option<i64>,
     pub days_per_year: i64,
     /// What his group states for a formula on his last working day.
-    pub stated: &'a dyn Fn(SettlementFormulaKind) -> Option<&'a StatedFormula>,
+    pub stated: &'a (dyn Fn(SettlementFormulaKind) -> Option<&'a StatedFormula> + Sync),
 }
 
 impl Person<'_> {

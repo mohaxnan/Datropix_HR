@@ -31,8 +31,8 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use crate::formula_rules::{
-    self, Case, SettlementFormulaKind, SettlementFormulaSample, TooLow, amount, by_rules, compare,
-    rules_as_formula,
+    self, Case, SettlementFormulaKind, SettlementFormulaSample, StatedFormula, TooLow, amount,
+    by_rules, compare, rules_as_formula,
 };
 use crate::rule_versions::{InForce, rules_on};
 use crate::rules::EosRules;
@@ -610,7 +610,7 @@ pub async fn preview(
     ensure_setup(&mut tx).await?;
     let on = input
         .effective_from
-        .map_or_else(|| module.today(), CivilDate::as_naive);
+        .map_or_else(|| module.today(), |day| day.as_naive());
     let InForce { rules, .. } = rules_on(&mut tx, on).await?;
     tx.commit().await?;
     // A list that is too long is not read out.
