@@ -173,7 +173,7 @@
     "returned": "The run itself is corrected, then sent for approval as a new request. This request is not sent again; its history is kept.",
     "earlierPeople": "Also paid: employees with an unpaid earlier salary",
     "earlierTotal": "Their total, not part of the net",
-    "outsidePeople": "Employees with additions to pay by hand outside the run",
+    "outsidePeople": "Employees with amounts to pay by hand outside the run",
     "outsideTotal": "Total outside the run, not part of the net"
   },
   "totals": {
@@ -295,7 +295,12 @@
         "IN_RUN": "The amount is added to the employee's salary.",
         "OUTSIDE_RUN": "The amount is recorded in the run and is not part of the net pay. The company pays it itself."
       },
-      "outside": "Outside the run"
+      "outside": "Outside the run",
+      "onlyOutsideOvertime": "Overtime is to be paid by hand outside the run. Its amount is worked out here and is not part of the net pay, and nothing records that it was paid.",
+      "aboutOvertime": {
+        "IN_RUN": "The pay of the hours is added to the employee's salary.",
+        "OUTSIDE_RUN": "The amount of the hours is worked out and shown in the run, and is not part of the net pay. The company pays it itself."
+      }
     }
   },
   "form": {
@@ -468,7 +473,9 @@
       "title": "Exempt days: nothing deducted for attendance",
       "days_one": "Found on one of the exempt days:",
       "days_other": "Found on {{count}} of the exempt days:"
-    }
+    },
+    "byHand": "Of these, to be paid by hand outside the run",
+    "onlyByHand": "The attendance difference of {{month}} is overtime to be paid by hand outside the run, so it is not in the amount of this salary."
   },
   "warning": {
     "NO_IBAN": "No IBAN: the employee won't be in the WPS file.",
@@ -1002,7 +1009,10 @@
     "dup": "This month already has an item with the same type and amount. Save only if this is another one.",
     "outside": "{{amount}} SAR will be recorded in the {{month}} run as “{{type}}”, to be paid by hand outside the run. It is not part of the net pay or the bank file.",
     "additionUnknown": "{{amount}} SAR will be recorded in the {{month}} run as “{{type}}”, paid in the default way of this item. That way could not be read just now.",
-    "additionKept": "{{amount}} SAR will be recorded in the {{month}} run as “{{type}}” and keeps its payment way: {{way}}. The ways of this item could not be read just now."
+    "additionKept": "{{amount}} SAR will be recorded in the {{month}} run as “{{type}}” and keeps its payment way: {{way}}. The ways of this item could not be read just now.",
+    "overtimeOutside": "Overtime ({{hours}}) will be recorded in the {{month}} run, to be paid by hand outside the run. The system prices it when the run is calculated. It is not part of the net pay or the bank file.",
+    "overtimeKept": "Overtime ({{hours}}) will be recorded in the {{month}} run and keeps its payment way: {{way}}. The ways of overtime could not be read just now.",
+    "overtimeUnknown": "Overtime ({{hours}}) will be recorded in the {{month}} run, paid in the default way of overtime. That way could not be read just now."
   },
   "err": {
     "closed": "The run's status changed before saving, and the item wasn't saved. Choose the month again; what you typed is still here.",
@@ -1039,7 +1049,7 @@
     "why": "Additions, deductions or overtime for many employees? Add them all from one Excel file.",
     "open": "Add items from an Excel file",
     "about": "Choose the file to see what will happen to every row. Nothing is saved until you press the save button.",
-    "step1Text": "It has a row for every employee in the run. Fill in the type, item name and amount for those who have an item this month (for overtime, only the time in hours and minutes: two and a half hours = 2:30), and leave the other rows as they are. For a second item, copy the employee's row. If your run takes attendance from the confirmed sheet, leave out overtime accepted there: it is paid by itself.",
+    "step1Text": "It has a row for every employee in the run. Fill in the type, item name and amount for those who have an item this month (for overtime, only the time in hours and minutes: two and a half hours = 2:30), and leave the other rows as they are. For a second item, copy the employee's row. If your run takes attendance from the confirmed sheet, leave out overtime accepted there: it is counted by itself.",
     "template": "Download the template",
     "templateDone": "Template downloaded. Fill it in, save it in Excel, then choose it here.",
     "choose": "Choose the file",
@@ -1353,7 +1363,8 @@
       "LATER_CORRECTION": "A later correction starts from this one. Cancel the later one first.",
       "NOT_LEFT": "The employee has not left: the next payroll run settles the difference.",
       "NOTHING_OWED": "Nothing is left to settle.",
-      "CLOSED": "This correction was closed already."
+      "CLOSED": "This correction was closed already.",
+      "PAYMENT_WAY_NOT_ALLOWED": "All overtime of this month is paid by hand outside the run, so it cannot be typed here. A correction is only for what was paid with the salary."
     },
     "sectionTitle": "Correct this payslip",
     "sectionHelp": "Found a mistake after the lock? What is right is kept beside the payslip, and the difference goes into a later run.",
@@ -1407,6 +1418,12 @@
         "next": "Goes into a later run ({{n}})"
       },
       "none": "There is no correction of this kind."
+    },
+    "byHand": {
+      "text": "Overtime to be paid by hand outside the run: {{hours}}, {{amount}} SAR. This correction does not change it.",
+      "none": "This payslip has no overtime to be paid by hand.",
+      "typeRest": "If you type the hours of overtime here, type only those paid with the salary.",
+      "changed": "By the data of today the hours paid by hand, or their amount, are not those of the payslip. This correction does not settle that difference."
     }
   },
   "hist": {
@@ -1979,27 +1996,27 @@
     "leftOut_other": "{{count}} employees are left out of the sheet and paid with no effect from attendance",
     "overtime_one": "Overtime from the sheet for 1 employee",
     "overtime_other": "Overtime from the sheet for {{count}} employees",
-    "overtimeNote": "It is paid by itself, so do not enter it in the run. Read only here; it is changed on the attendance sheet.",
+    "overtimeNote": "It is counted by itself, so do not enter it in the run. Read only here; it is changed on the attendance sheet.",
     "accepted": "From the sheet: {{h}}",
     "entered": "Entered by hand: {{h}}",
-    "both": "both are paid",
+    "both": "both are counted",
     "differences_one": "1 attendance difference from an earlier month",
     "differences_other": "{{count}} attendance differences from earlier months",
     "difference": "Attendance difference, {{month}}",
     "help": "How does attendance affect pay?",
-    "inPanel": "Overtime from the attendance sheet: {{h}}. It is paid by itself and is changed on the sheet, not here.",
-    "hint": "Overtime accepted on the attendance sheet is paid by itself. Enter only what is not on the sheet.",
-    "warnOne": "This employee has overtime accepted on the attendance sheet ({{h}}), and it is paid by itself. What you enter here is paid on top of it.",
-    "warnMany": "These employees have overtime accepted on the attendance sheet, and it is paid by itself: {{names}}. What you enter here is paid on top of it."
+    "inPanel": "Overtime from the attendance sheet: {{h}}. It is counted by itself and is changed on the sheet, not here.",
+    "hint": "Overtime accepted on the attendance sheet is counted by itself. Enter only what is not on the sheet.",
+    "warnOne": "This employee has overtime accepted on the attendance sheet ({{h}}), and it is counted by itself. What you enter here is counted on top of it.",
+    "warnMany": "These employees have overtime accepted on the attendance sheet, and it is counted by itself: {{names}}. What you enter here is counted on top of it."
   },
   "twice": {
     "title": "The run was not sent: something may be paid twice",
-    "body_one": "The pay of 1 employee has an entry by hand beside what the attendance sheet pays by itself:",
-    "body_other": "The pay of {{count}} employees has an entry by hand beside what the attendance sheet pays by itself:",
+    "body_one": "The pay of 1 employee has an entry by hand beside what the attendance sheet counts by itself:",
+    "body_other": "The pay of {{count}} employees has an entry by hand beside what the attendance sheet counts by itself:",
     "fix": "If the entry is for the same hours or days, delete it, recalculate and send the run again.",
     "overtimeSheet": "Overtime from the attendance sheet: {{h}}",
     "overtimeEntered": "Overtime entered by hand: {{h}}",
-    "overtimeSum": "Paid now for all the overtime:",
+    "overtimeSum": "In the salary now for overtime:",
     "daysEntered": "Days added by hand ({{days}}):",
     "review": "Review the entries by hand",
     "both": "Both are right",
@@ -2245,7 +2262,8 @@
       "allStates": "All",
       "emptyTitle": "No attendance differences waiting",
       "empty": "Every day that changed after its sheet was confirmed was paid or taken by a locked salary, or settled outside payroll.",
-      "noneFoundTitle": "No differences for this choice"
+      "noneFoundTitle": "No differences for this choice",
+      "nothingInRun": "No amount in the run"
     },
     "pay": {
       "title": "Not paid yet",
@@ -4903,7 +4921,14 @@
             "part": "A part of what you changed in “{{name}}” was saved. No answer came for the rest, so we do not know whether all of its payment way was saved. Open it and check.",
             "none": "No answer came from the server, so we do not know whether the payment way of “{{name}}” was saved. Open it and check."
           }
-        }
+        },
+        "questionOvertime": "Choose how the pay of overtime reaches the employee.",
+        "noteOvertime": "Hours of the attendance sheet take the default way when the run is calculated. Hours entered before keep their way; change it by editing that entry while the run is open.",
+        "aboutOvertime": {
+          "IN_RUN": "The pay of the hours is added to the salary of the employee in the run.",
+          "OUTSIDE_RUN": "The hours are priced and their amount is shown in the run, but it is not in the net salary or the bank file. The company pays it itself, and nothing here says that it was paid."
+        },
+        "nowPaid": "payment way: {{way}}"
       },
       "groupSwitch": {
         "list": "The list is the same for every pay group. Turning an item on or off here is for this group alone.",
@@ -5416,7 +5441,7 @@
       "wage": "The basic salary and the housing allowance, between the lowest and the highest wage of social insurance. For part of a month, by the days employed in it."
     },
     "outsideRun": {
-      "what": "Additions recorded in the run that the company pays by hand. They are not in the net, in any total or in the bank file.",
+      "what": "Additions and overtime of the run that the company pays by hand. They are not in the net, in any total or in the bank file.",
       "handed": "Nothing records here whether they were paid."
     },
     "allowance": {
@@ -5496,7 +5521,7 @@
       "values": "The values used",
       "raised": "The formula gave less than the housing allowance of the contract for the days of this month, so the amount of the contract was paid:",
       "lowered": "The formula gave more than the law allows for the same days or minutes, so the most it allows was deducted:",
-      "raisedOvertime": "The formula gave less than the least the law gives for these hours, so that least was paid:"
+      "raisedOvertime": "The formula gave less than the least the law gives for these hours, so that least counts:"
     },
     "function": {
       "IF": "IF",
@@ -5605,7 +5630,12 @@
     "title": "To pay by hand outside the run",
     "note": "Recorded for information and not part of the net. Nothing records here whether it was paid.",
     "total": "Total",
-    "also": "With the same name {{amount}} SAR is to be paid to this employee by hand outside the run and is not in this amount. It is in the list of what was entered."
+    "also": "With the same name {{amount}} SAR is to be paid to this employee by hand outside the run and is not in this amount. It is in the list of what was entered.",
+    "over": "By this amount more is recorded by hand than is due.",
+    "part": "And by hand, outside the run:",
+    "partOver": "And more is recorded by hand than is due, by:",
+    "alsoOvertime": "There is also overtime ({{hours}}) of {{amount}} SAR to be paid by hand outside the run. It is not in the amount above. This is how it was worked out:",
+    "allHours": "The formula and its values are for all hours of the month. The amount here is what comes on top of the hours the run pays."
   },
   "lastFile": {
     "title": "Last uploaded file",

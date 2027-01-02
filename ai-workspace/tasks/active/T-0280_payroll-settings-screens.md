@@ -983,6 +983,26 @@ Branch `task/T-0280-s3n-overtime-editor-web` on #1036, on the contract of #1039 
 - The mock works out a whole formula in the run, with functions; a base it still does not use. It does not stop the run where a formula cannot be worked out.
 - Pictures (ar 1440 and 390, en 1440): `2027-01-02_overtime-editor` in the evidence folder. The source form with its switch on was never seen, so there is no picture to put beside them but the usual form.
 
+## S3o web (claude-web, 2027-01-02): overtime paid in the run or by hand
+
+Branch `task/T-0280-s3o-overtime-payment-way-web`: main (ee3a66cb0) with #1046 merged in, on the contract of #1042 (a5b92fd97; its server code is not here).
+
+| # | What | State |
+|---|---|---|
+| s3o-1 | What the law asks of overtime paid by hand | open question, not the web's; no screen says anything of it |
+| s3o-2 | The form of overtime has the part "payment way", for the company and each pay group: in the run, by hand, or both with a default. A group can follow the company again. Left alone, the way is not sent, so what another person chose meanwhile stays | built |
+| s3o-3 | Entering or editing hours asks the way where both are allowed, with the default chosen; with one way outside it is said | built |
+| s3o-4 | Run table, the person, the drawer of an amount, payslip: hours paid by hand stand apart with hours, amount and how they were worked out, in no total. A whole formula is said to be of all hours of the month | built |
+| s3o-5 | Texts that said the hours of the sheet are "paid by themselves" say "counted by themselves": they may be paid by hand | built |
+| s3o-6 | Later changes of hours paid by hand: shown apart in the salary that takes them, in the run's attendance and in the open differences; below zero it is said that more is on record by hand than is due | built |
+| s3o-7 | Correction of a payslip: the hours paid by hand are shown, and only those paid with the salary can be typed; when there are none, overtime is not offered. It is said when the data of today give other hours by hand | built |
+| s3o-8 | The upload of entries: overtime takes the default way. The sum "to pay by hand" counts amounts alone, because hours have none before the calculation | as the contract has it |
+| s3o-9 | Who has his right in one pay group alone cannot read the ways of overtime, so he cannot choose | open, issue `2027-01-02_overtime-ways-unreadable-for-group-rights.md` |
+
+- Nothing says that an amount was paid: that comes with "paid by hand" (S3m-4).
+- Checks (2027-01-02): Whole web suite 5094 passed (282 files), i18n 32 passed, tsc, lint, build with budget and private-paths clean.
+- Pictures (ar 1440 and 390, en 1440): `2027-01-02_overtime-by-hand` in the evidence folder.
+
 ### S3k web: the switch of entered additions and deductions per pay group, and the check of the whole page (claude-web, 2027-01-02)
 
 | # | What | State |

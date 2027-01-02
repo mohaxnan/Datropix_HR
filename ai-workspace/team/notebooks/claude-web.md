@@ -30,6 +30,8 @@
 - 2027-01-02, T-0280 S3i/S3j: an addition can be paid outside the run, so no form may say by itself that an amount enters the net; `EntryDialog` hands `pays` to `description` and `monthField`.
   A setting that is stated as a whole (`PUT …/setting`) must carry every field it may state, also the switch of a group, or it is cleared.
   Overtime, penalties and attendance deductions share one tab and one form (`AttendanceTab`, `AttendanceItemPage`, by `attendanceKind`); whether a row takes anything is `has_effect`.
+- 2027-01-02, T-0280 S3n/S3o: `facts.overtime_minutes` and `facts.attendance.overtime_minutes` count the hours paid by hand too; which of them the run pays says `overtimeMinutes` (`payroll/overtimeHours.ts`), never the facts alone.
+  `hour_amount` under a whole formula is an average: nowhere the price of an hour. A sentence about how something is priced is shown only from a calculated payslip, not before the first calculation.
 - 2026-12-30, T-0280 S2, PR #985, review answered: settings menu on every settings page, pay components in four tabs (`payroll/paySettings/items/`), new insurance rate version. Lesson: a sentence on what a pay setting reaches is written from the server code that reads it (request, approval, payout, postponement, lock), never from the comment beside the key.
   Company settings have no version: save them with `saveSettings` there (reads again before, and after a lost answer). A deduction that is
   turned on may still take nothing: early leave and short hours need the source CONFIRMED_SHEET. Text in two languages in one cell: `<span class="block"><bdi>`,
@@ -2378,6 +2380,7 @@
 - A drawer with previous and next: whatever it reads or keeps of one person needs `key={employee id}` on that part. Not on the whole drawer, or the button just pressed loses the focus.
 - `lib/personalParams.ts`: a page names the address keys that belong to the person; the way back after sign-in drops them.
 - `run/rowKeys.ts`: a cell that opens but is no Tab stop must carry `data-amount` or `data-cell-button`, or the arrows miss it.
+
 
 - 2027-01-02, stop for the weekly balance: #1037 answered and pushed; part 4 of the run table is a work-in-progress branch (`task/T-0280-s5-run-table-web-4`), the order of what is left stands in the handoff at the end of card T-0280.
 - 2027-01-02: run table part 4 is built (`task/T-0280-s5-run-table-web-4`). A dialog hides the table from `getByRole`: read its cells with `hidden: true`. A new standard column needs a new `SINCE` in `tableView.ts` and its own step in `loadView`.

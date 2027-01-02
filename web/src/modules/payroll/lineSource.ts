@@ -1,3 +1,4 @@
+import { overtimeMinutes } from './overtimeHours';
 import { ENTRY_TYPES } from './payrollModel';
 import type { PayLine, Payslip, RunEntry } from './payrollTypes';
 
@@ -48,7 +49,10 @@ export function entriesOfLine(line: Pick<PayLine, 'code' | 'kind'>, entries: rea
 }
 
 export function lineSource(line: Line, entries: readonly RunEntry[], facts?: Payslip['facts']): LineSource {
-  if (line.code === 'OVERTIME' && (facts?.attendance?.overtime_minutes ?? 0) > 0) return facts!.overtime_minutes > 0 ? 'sheetAndEntered' : 'sheet';
+  if (line.code === 'OVERTIME' && facts) {
+    const { sheet, entered: typed } = overtimeMinutes(facts);
+    if (sheet > 0) return typed > 0 ? 'sheetAndEntered' : 'sheet';
+  }
   // One line per earlier month, with the month in its code and its name (P7 of the card).
   if (line.code.startsWith('ATTENDANCE_DIFFERENCE')) return 'difference';
   if (line.code === 'CORRECTION_ADDED' || line.code === 'CORRECTION_DEDUCTED') return 'correction';

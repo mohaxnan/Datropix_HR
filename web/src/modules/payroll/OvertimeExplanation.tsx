@@ -32,7 +32,7 @@ export function OvertimeRow({ line, columns }: { line: PayLine; columns: number 
  */
 export const byUsualHour = (payslip: Pick<Payslip, 'lines'> | null | undefined): boolean => payslip?.lines.some(({ code, overtime, formula }) => code === 'OVERTIME' && overtime && !formula) ?? false;
 
-export function OvertimeSteps({ basis, line }: { basis: Schemas['OvertimeBasis']; line: PayLine }) {
+export function OvertimeSteps({ basis, line }: { basis: Schemas['OvertimeBasis']; /** What the hours came to. */ line: Pick<PayLine, 'amount' | 'quantity' | 'formula'> }) {
   const { t } = usePayrollTranslation();
   if (basis.whole_formula) return null;
   const days = t('payslip.days', { count: basis.month_days });

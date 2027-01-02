@@ -489,7 +489,7 @@ export function validateEntry(values: EntryValues): { errors: EntryErrors; body?
       amount,
       overtime_minutes: minutes,
       note: note || null,
-      ...(values.kind === 'ADDITION' && values.way ? { payment_way: values.way } : {}),
+      ...(values.kind !== 'DEDUCTION' && values.way ? { payment_way: values.way } : {}),
       ...(code === PRIOR_OVERPAYMENT && values.consent_on ? { consent_on: values.consent_on } : {}),
     },
   };
