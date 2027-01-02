@@ -380,6 +380,23 @@ async fn the_people_in_the_run_and_the_rows_left_out_are_the_totals_and_the_summ
     let again = columns(&w, run).await;
     assert_ne!(again.calculated_at, read.calculated_at);
     assert_eq!(again.totals_in_run, read.totals_in_run);
+
+    // Who approves it reads the same two figures in the request, as they are when it is sent (T-0288).
+    let sent = payroll::runs::review(&w.module, &caller(&w.hr), &meta(), run)
+        .await
+        .unwrap();
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let facts: serde_json::Value =
+        sqlx::query_scalar("SELECT facts FROM approval_requests WHERE id = $1")
+            .bind(sent.approval_request_id.unwrap())
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    tx.rollback().await.unwrap();
+    assert_eq!(facts["employee_count"], 3);
+    assert_eq!(facts["left_out_people"], 2);
+    assert_eq!(facts["paid_net_total"], 693_002);
+    assert_eq!(facts["net_total"], sent.net_total.halalas());
     w.db.drop_database().await;
 }
 
