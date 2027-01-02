@@ -5,6 +5,8 @@ export const PEOPLE_PATHS = {
   /** People whose entry is not finished (T-0210). */
   drafts: '/people/employee-drafts',
   newDraft: '/people/employee-drafts/new',
+  /** Who was invited to sign in, and where that stands (T-0264 S4). */
+  invitations: '/people/invitations',
   draft: (id: string) => `/people/employee-drafts/${encodeURIComponent(id)}`,
   employee: (id: string) => `/people/employees/${encodeURIComponent(id)}`,
   /** The employee's file opened on the pay tab (links from the payslip). */
