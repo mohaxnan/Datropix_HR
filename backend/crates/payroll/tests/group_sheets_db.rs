@@ -14,8 +14,8 @@ use attendance::punches::PunchInput;
 use attendance::sheet::{
     self, DifferenceFilter, ItemFilter, PeopleFilter, SheetConfirmInput, SheetDecisionCode,
     SheetDecisionInput, SheetDecisionsInput, SheetDifference, SheetDifferenceAction,
-    SheetDifferenceInput, SheetDifferenceStatus, SheetItemState, SheetOf, SheetReopenInput,
-    SheetStatus,
+    SheetDifferenceInput, SheetDifferenceStatus, SheetExclusionInput, SheetItemState, SheetOf,
+    SheetReadyInput, SheetReopenInput, SheetStatus,
 };
 use chrono::NaiveDate;
 use group_world::windows::{by_hand, choose, counted, day, days, punches, slip, span, sql};
@@ -260,6 +260,22 @@ async fn a_move_between_groups_leaves_every_day_on_one_sheet() {
     assert_eq!(people_of(&w, of_group(&w, cut), "2027-02").await, [2]);
     assert_eq!(people_of(&w, w.entity, "2027-03").await, [1, 2]);
     assert_eq!(people_of(&w, of_group(&w, cut), "2027-03").await, [0]);
+    // The days of February on the sheet of the legal entity can be marked as looked through, like those of its month.
+    let input = SheetReadyInput {
+        from: CivilDate::from_naive(day(2, 26)),
+        to: CivilDate::from_naive(day(2, 27)),
+    };
+    let marked = sheet::mark_ready(
+        &time(&w),
+        &caller(&w.owner),
+        &meta(),
+        w.entity,
+        "2027-03",
+        &input,
+    )
+    .await
+    .unwrap();
+    assert_eq!(marked.changed, 2);
 
     let mut runs = Vec::new();
     for (of, pay) in [(of_group(&w, cut), cut), (w.entity.into(), main)] {
@@ -288,6 +304,53 @@ async fn a_move_between_groups_leaves_every_day_on_one_sheet() {
     w.db.drop_database().await;
 }
 
+async fn left_out(w: &World, of: impl Into<SheetOf>, month: &str, who: usize) {
+    let input = SheetExclusionInput {
+        reason: "A synthetic reason".into(),
+    };
+    let (time, owner) = (time(w), caller(&w.owner));
+    sheet::exclude(&time, &owner, &meta(), of, month, w.people[who], &input)
+        .await
+        .unwrap();
+}
+
+/// A confirmed sheet keeps no numbers of somebody left out. His days are on it all the same, and no second sheet pays or deducts them.
+#[tokio::test]
+async fn the_days_of_somebody_left_out_stand_on_no_second_sheet() {
+    let w = world().await;
+    let main = w.default_group().await;
+    let cut = group(&w, "مجموعة ب").await;
+    punches(&w, &[(0, day(2, 28)), (2, day(2, 24)), (2, day(2, 28))]).await;
+    choose(&w, main, None, Some(ConfirmedSheet)).await.unwrap();
+    choose(&w, cut, Some(25), Some(ConfirmedSheet))
+        .await
+        .unwrap();
+
+    // Left out on the sheet of the group, then he leaves the group: only the days after the cut-off are new.
+    placed(&w, 2, cut, "2027-02").await;
+    left_out(&w, of_group(&w, cut), "2027-02", 2).await;
+    confirm(&w, of_group(&w, cut), "2027-02").await;
+    placed(&w, 2, main, "2027-02").await;
+    // Left out on the sheet of the legal entity, then he comes into the group: March is his first month there.
+    left_out(&w, w.entity, "2027-02", 0).await;
+    confirm(&w, w.entity, "2027-02").await;
+    placed(&w, 0, cut, "2027-03").await;
+    confirm(&w, of_group(&w, cut), "2027-03").await;
+    assert_eq!(
+        confirmed_days(&w, 2).await,
+        [(day(2, 1), false, day(2, 26), day(2, 28))]
+    );
+    assert_eq!(
+        confirmed_days(&w, 0).await,
+        [(day(3, 1), true, day(3, 1), day(3, 25))]
+    );
+
+    // An opened sheet finds his days again: no other one has taken them.
+    reopen(&w, w.entity, "2027-02").await;
+    assert_eq!(people_of(&w, w.entity, "2027-02").await, [0, 1, 2]);
+    w.db.drop_database().await;
+}
+
 #[tokio::test]
 async fn who_joins_or_leaves_after_the_cut_off_stands_on_the_next_sheet() {
     let w = world().await;
@@ -298,7 +361,7 @@ async fn who_joins_or_leaves_after_the_cut_off_stands_on_the_next_sheet() {
         .unwrap();
     let joins = "UPDATE employees SET hire_date = '2027-02-27' WHERE tenant_id = $1 AND id = $2";
     sql(&w, joins, w.people[1]).await.unwrap();
-    let leaves = "UPDATE employees SET end_date = '2027-03-30' WHERE tenant_id = $1 AND id = $2";
+    let leaves = "UPDATE employees SET end_date = '2027-03-30', status = 'INACTIVE' WHERE tenant_id = $1 AND id = $2";
     sql(&w, leaves, w.people[2]).await.unwrap();
 
     assert_eq!(people_of(&w, of_group(&w, cut), "2027-02").await, [0, 2]);

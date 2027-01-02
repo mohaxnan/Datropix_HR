@@ -21,7 +21,7 @@ use people::directory::EmployeeFacts;
 use people::entities::EntityHistory;
 use uuid::Uuid;
 
-use super::{Stored, Version, days_in, last_day, stored_sheet};
+use super::{Person, Stored, Version, days_in, last_day, stored_sheet};
 use crate::{PayrollLocks, query_failed};
 
 type Span = (NaiveDate, NaiveDate);
@@ -101,7 +101,7 @@ pub(super) struct Places {
     elsewhere: HashSet<Uuid>,
     /// Days before the month that stand here too, from this one on.
     early: HashMap<Uuid, NaiveDate>,
-    /// Days confirmed on another sheet.
+    /// Days of another confirmed sheet: those it stored, and those of people it has no day of (`time_sheet_people`).
     taken: HashSet<(Uuid, NaiveDate)>,
 }
 
@@ -164,6 +164,7 @@ impl Places {
                 (Some(days), Some(only)) => {
                     only.insert(employee, days);
                 }
+                // Of somebody left out the first day can be in the month: then it says nothing here.
                 (Some((first, _)), None) => {
                     places.early.insert(employee, first);
                 }
@@ -272,14 +273,34 @@ impl Places {
         }
     }
 
-    /// Writes the places beside `version`, in the transaction that confirms the sheet.
+    /// Writes the places beside `version`, in the transaction that confirms the sheet. `silent` = the people without a confirmed
+    /// day on it: left out, or all of them on a sheet without effect.
     pub(super) async fn keep(
         &self,
         tx: &mut TenantTx,
-        month: NaiveDate,
+        (entity, month): (Uuid, NaiveDate),
         version: Uuid,
+        silent: &[&Person],
     ) -> Result<(), AppError> {
         let end = last_day(month);
+        // A day of another confirmed sheet is not his here: when that one is opened again, it must find it.
+        let own = |employee: Uuid, (first, last): Span| {
+            let days: Vec<NaiveDate> = first
+                .iter_days()
+                .take_while(|day| *day <= last)
+                .filter(|day| !self.taken.contains(&(employee, *day)))
+                .collect();
+            days.first().copied().zip(days.last().copied())
+        };
+        // On the sheet of a pay group everybody is written down.
+        let silent: HashMap<Uuid, Span> = silent
+            .iter()
+            .filter(|_| self.only.is_none())
+            .filter_map(|one| {
+                let days = self.days((entity, month), &one.facts, &one.history, end)?;
+                Some((one.facts.id, own(one.facts.id, days)?))
+            })
+            .collect();
         let mut employees = Vec::new();
         let mut first_days: Vec<Option<NaiveDate>> = Vec::new();
         let mut last_days: Vec<Option<NaiveDate>> = Vec::new();
@@ -291,15 +312,23 @@ impl Places {
         match &self.only {
             Some(only) => only
                 .iter()
-                .for_each(|(employee, days)| add(*employee, Some(*days))),
+                .for_each(|(employee, days)| add(*employee, own(*employee, *days))),
             None => {
                 self.elsewhere
                     .iter()
                     .for_each(|employee| add(*employee, None));
                 self.early
                     .iter()
-                    .filter(|(employee, _)| !self.elsewhere.contains(*employee))
-                    .for_each(|(employee, first)| add(*employee, Some((*first, end))));
+                    .filter(|(employee, _)| {
+                        !self.elsewhere.contains(*employee) && !silent.contains_key(*employee)
+                    })
+                    .for_each(|(employee, first)| {
+                        let before = month.pred_opt().unwrap_or(month);
+                        add(*employee, own(*employee, (*first, before)));
+                    });
+                silent
+                    .iter()
+                    .for_each(|(employee, days)| add(*employee, Some(*days)));
             }
         }
         if employees.is_empty() {
@@ -345,6 +374,10 @@ pub(super) async fn of_day(
     .fetch_optional(&mut **tx)
     .await
     .map_err(query_failed("find the sheet of a confirmed day"))?;
+    let confirmed = match confirmed {
+        Some(found) => Some(found),
+        None => without_days(tx, (month, next), employee, date).await?,
+    };
     if let Some((entity, group, month)) = confirmed {
         return Ok(SheetKey {
             of: SheetOf { entity, group },
@@ -372,6 +405,29 @@ pub(super) async fn of_day(
         }
     }
     Ok(SheetKey::of_entity(history.on(date), month))
+}
+
+/// The confirmed sheet of `month` or `next` on which the day stands although it stored none: it left him out, or has no effect.
+async fn without_days(
+    tx: &mut TenantTx,
+    (month, next): (NaiveDate, NaiveDate),
+    employee: Uuid,
+    date: NaiveDate,
+) -> Result<Option<(Uuid, Option<Uuid>, NaiveDate)>, AppError> {
+    sqlx::query_as(
+        "SELECT s.legal_entity_id, s.pay_group_id, s.month FROM time_sheets s \
+         JOIN time_sheet_people p ON p.tenant_id = s.tenant_id AND p.version_id = s.current_version_id \
+         WHERE s.tenant_id = $1 AND s.month IN ($2, $3) AND p.employee_id = $4 AND $5 BETWEEN p.first_day AND p.last_day \
+         ORDER BY s.month LIMIT 1",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(month)
+    .bind(next)
+    .bind(employee)
+    .bind(date)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("find the sheet of a day without numbers"))
 }
 
 /// The people of `group` its confirmed sheet does not know; nobody while it is open.
@@ -409,6 +465,11 @@ async fn taken(
         "SELECT d.employee_id, d.work_date FROM time_sheets s \
          JOIN time_sheet_days d ON d.tenant_id = s.tenant_id AND d.version_id = s.current_version_id \
          WHERE s.tenant_id = $1 AND s.month BETWEEN $2 AND $3 AND d.work_date BETWEEN $2 AND $4 \
+           AND NOT (s.legal_entity_id = $5 AND s.pay_group_id IS NOT DISTINCT FROM $6 AND s.month = $7) \
+         UNION SELECT p.employee_id, day::date FROM time_sheets s \
+         JOIN time_sheet_people p ON p.tenant_id = s.tenant_id AND p.version_id = s.current_version_id \
+         CROSS JOIN LATERAL generate_series(GREATEST(p.first_day, $2), LEAST(p.last_day, $4), interval '1 day') AS day \
+         WHERE s.tenant_id = $1 AND s.month BETWEEN $2 AND $3 AND p.first_day IS NOT NULL \
            AND NOT (s.legal_entity_id = $5 AND s.pay_group_id IS NOT DISTINCT FROM $6 AND s.month = $7)",
     )
     .bind(tx.tenant().tenant_id.as_uuid())

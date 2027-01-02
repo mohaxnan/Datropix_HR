@@ -12,16 +12,17 @@
 -- (4) the triggers of 0039, 0042, 0065 and 0084 look at these days and no longer only at the calendar month. Each of them keeps every check it had.
 -- (5) payroll_pay_groups: the cut-off day no longer needs the source LIVE or NONE (the check of 0154 goes).
 --
--- DEPLOY: the unique key of (1) is another one, and the release before names the old one in ON CONFLICT. So it cannot make the first
--- answer on a new sheet while it still runs next to this schema (an error, no wrong data). Replace every api and worker right after.
+-- DEPLOY: 1. the release with S1 (T-0288) on every api and worker first: a release before it names the unique key that goes here in
+-- ON CONFLICT and then fails on every decision, ready mark and confirmation, also of a sheet that exists. 2. this file. 3. the
+-- release with S2 on every api and worker. Only then may a pay group get a cut-off day: the release before does not know its sheet.
 -- ROLLBACK: with no row that has a pay_group_id: drop the two indexes of (1), add UNIQUE (tenant_id, legal_entity_id, month) again, put
 -- the functions of (4) back as the migrations they name have them, drop the table of (3) and the columns of (1) and (2).
 
 -- (1) ------------------------------------------------------------------------------------------------------------------
 ALTER TABLE time_sheets
     ADD COLUMN pay_group_id uuid,
-    ADD CONSTRAINT time_sheets_pay_group_fk FOREIGN KEY (tenant_id, pay_group_id)
-        REFERENCES payroll_pay_groups (tenant_id, id),
+    ADD CONSTRAINT time_sheets_pay_group_fk FOREIGN KEY (tenant_id, legal_entity_id, pay_group_id)
+        REFERENCES payroll_pay_groups (tenant_id, legal_entity_id, id),
     DROP CONSTRAINT time_sheets_tenant_id_legal_entity_id_month_key;
 COMMENT ON COLUMN time_sheets.pay_group_id IS
     'The pay group whose people stand on this sheet with the days it counts (T-0288 S2); NULL = the sheet of the legal entity.';
@@ -226,7 +227,8 @@ BEGIN
 END
 $fn$;
 
--- As in 0084; the sheet of a pay group also has days of the month before.
+-- As in 0084, and the month before: the sheet of a pay group has days of it, and the one of a legal entity those somebody brings who left
+-- such a group.
 CREATE OR REPLACE FUNCTION time_sheet_ready_days_check() RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = pg_catalog, public, pg_temp
@@ -234,20 +236,19 @@ AS $fn$
 DECLARE
     current_version uuid;
     sheet_month     date;
-    of_group        boolean;
 BEGIN
     IF TG_OP = 'UPDATE' AND OLD.ended_at IS NOT NULL THEN
         RAISE EXCEPTION 'an ended ready mark cannot change' USING ERRCODE = '23514';
     END IF;
-    SELECT current_version_id, month, pay_group_id IS NOT NULL INTO current_version, sheet_month, of_group FROM time_sheets
+    SELECT current_version_id, month INTO current_version, sheet_month FROM time_sheets
     WHERE tenant_id = NEW.tenant_id AND id = NEW.sheet_id FOR SHARE;
     IF current_version IS NOT NULL THEN
         RAISE EXCEPTION 'the attendance sheet is confirmed and cannot change' USING ERRCODE = '23514';
     END IF;
     -- An unknown sheet is left to the foreign key.
-    IF sheet_month IS NOT NULL AND date_trunc('month', NEW.work_date)::date <> sheet_month
-        AND NOT (of_group AND date_trunc('month', NEW.work_date)::date = (sheet_month - interval '1 month')::date) THEN
-        RAISE EXCEPTION 'a ready day must be a day of the sheet''s month' USING ERRCODE = '23514';
+    IF sheet_month IS NOT NULL
+        AND date_trunc('month', NEW.work_date)::date NOT IN (sheet_month, (sheet_month - interval '1 month')::date) THEN
+        RAISE EXCEPTION 'a ready day must be a day of the sheet''s month or the month before' USING ERRCODE = '23514';
     END IF;
     IF TG_OP = 'UPDATE' AND (NEW.tenant_id, NEW.sheet_id, NEW.work_date, NEW.marked_by_membership_id, NEW.marked_at)
         IS DISTINCT FROM (OLD.tenant_id, OLD.sheet_id, OLD.work_date, OLD.marked_by_membership_id, OLD.marked_at) THEN

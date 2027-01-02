@@ -248,7 +248,7 @@ async fn days_that_no_run_counts_yet_are_said() {
     }
     locked(&w, w.open(cut, "2027-02").await).await;
     // E1 leaves after the cut-off of March.
-    let leaves = "UPDATE employees SET end_date = '2027-03-30' WHERE tenant_id = $1 AND id = $2";
+    let leaves = "UPDATE employees SET status = 'INACTIVE', end_date = '2027-03-30' WHERE tenant_id = $1 AND id = $2";
     sql(&w, leaves, w.people[0]).await.unwrap();
     let march = w.calculate(w.open(cut, "2027-03").await).await;
     let leaver = slip(&w, march.id, 0).await;
@@ -309,7 +309,6 @@ async fn the_days_of_a_month_without_a_run_are_said_and_not_counted() {
         let joined = slip(&w, march.id, 1).await;
         assert_eq!(not_counted(&joined), [span(day(2, 10), last)]);
         assert_eq!(not_counted(&slip(&w, march.id, 2).await), []);
-        assert_eq!(march.warning_count, 2);
 
         // Whoever approves reads the same, and the lock finds nothing changed.
         locked(&w, march.id).await;

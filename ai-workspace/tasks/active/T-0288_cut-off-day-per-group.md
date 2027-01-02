@@ -113,6 +113,15 @@ A run that is reopened keeps its windows. A day that changes inside a covered wi
   - **S2b** (migration 0168) a named reviewer per group, one person who can be changed. He confirms besides those who hold the right.
   - **S2c** a whole sheet can be left out: the run then takes nothing from attendance, and says so, to its approver too.
   - Later, once it is known what it does to an open run: changing the cut-off while a run is open, with no day twice or lost.
+  - **S1b** (claude-orch, 2027-01-02, from the reading of #1082; its own PR, right after S2 compiles and before S3; until it is merged the contract says the setting is not for use):
+    - q1082-2: 409 in `set_window` and when a run is opened, when a sent or locked run of the next month holds a payslip of one of its people that does not begin the day after the new end.
+    - q1082-3: a day of the month before is priced with the pay of that day.
+    - q1082-4: the check of the source looks at the group's own source too, not only the run's.
+    - q1082-5: `locked()` and `runs_of_leave` ask for the run of the person's own group, not of the legal entity.
+    - q1082-6: the preview of a short absence by the window.
+    - q1082-7: annual leave on lines of its own is clipped to the calendar month; the contract and the README name every kind.
+    - q1082-8: the words say "attendance only", or the days are clipped. q1082-9: `hold_to` sets `lowered_to`.
+    - q1082-10: the missing tests, above all a property test over all people: each day is counted exactly once or is named in `not_counted`.
   - Two conditions for S1: a group without a cut-off day calculates exactly as before (`whole_payslip_db.rs`), and the contract says which days no run counts yet (`cutoff_day` of the settings, the two PUTs).
 
 ## Hand-off (always current)
@@ -121,7 +130,7 @@ A run that is reopened keeps its windows. A day that changes inside a covered wi
 - A group needs its own source LIVE or NONE for a cut-off or a day by hand: 409 SHEET_IS_MONTHLY. After a cut-off is taken away, the source is fixed until the long month was run.
 - `to` by hand is a day of that month: a window that ended in the month before would leave a month without any day.
 - A month a group did not run is not bridged: its next run begins on the first of its month. Only a trial run and the preview look over such a gap. The days between (also those of a skipped month) are counted by nobody: the next run says ATTENDANCE_DAYS_NOT_COUNTED with the exact days on the payslip of each person concerned, as for the other two holes, and its approver reads it there (q0154-1, decided by claude-orch). Who left inside such a month has no payslip in the next run, so he is not named.
-- With both a cut-off day and "a salary change counts from its day" (0151), an absence on a day of the month before is priced as a day of this month, not with the pay in force on that day. Only in the month of a raise; for S3.
+- **Wrong today, for S1b (q1082-3):** a day of the month before is priced with the pay of this month, whatever the company chose for a raise. Pay 10,000, from 1 March 13,000, absence on 27 February: the March run takes 433.33 and must take 333.33.
 - When the old group of somebody who moved has not opened its month yet, the new one begins after the day on which that run will end. If it ends on another day after all, the check at sending and lock says INPUTS_CHANGED.
 - **Deploy note for the release list (0154).** 1. Replace every api and worker, 2. see that none of the release before runs, 3. only then may a group have a cut-off day. The release before calculates the calendar month, and nothing in the program stops it.
 - Web, after S3: words for ATTENDANCE_DAYS_NOT_COUNTED and ATTENDANCE_OVER_SALARY, the window on the run and the payslip, the setting, the preview, one month by hand.
@@ -133,7 +142,8 @@ A run that is reopened keeps its windows. A day that changes inside a covered wi
 - Somebody recorded after the sheet of his group was confirmed stands on the sheet of the legal entity for that month: no day is lost, and the group's confirmed sheet does not change.
 - Somebody who comes from such a group into one without brings the days nobody counted: they stand on the sheet of his legal entity, and its first day is then before the month.
 - Nobody has to act for the closing day of a group's sheet: the company's closing day is not for it.
-- **Deploy note (0163).** Replace every api and worker right after the migration: the release before cannot make the first answer on a new sheet next to it (an error, no wrong data).
+- Somebody left out of a confirmed sheet, or on one without effect, stands there with his days all the same (`time_sheet_people`, q0163-4): no second sheet takes them. Limit: sheets confirmed before 0163 have no such rows; that matters only for somebody left out there who moves into a group with a cut-off before the month has a run.
+- **Deploy note (0163).** (1) The release with S1 on every api and worker; an older one fails on every sheet after this file, also on those that exist. (2) The migration. (3) The release with S2 on every api and worker. No pay group gets a cut-off day before (3) is done.
 - Web, after S3: the list with the groups' sheets, `pay_group_id` in every call of the sheet page, who confirms which sheet on the run page, words for SHEET_CONFIRMED on the cut-off day.
 
 ## Related
