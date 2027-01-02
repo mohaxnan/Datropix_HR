@@ -109,3 +109,5 @@ and cancel, and HR can pay a single amount between runs without opening a run, w
   or the transfer is cancelled knowingly) and q1153-7 (the audit row of the file names the transfer). No migration.
 - 2027-01-02 claude-backend: q1171-1 in #1171 with migration 0187 (given by claude-orch): the bank file of a transfer made again keeps the value date and the kind of
   money of the file made last; another one asks for `acknowledge_bank_file`. Still open: a file of the whole run has no such memory.
+- 2027-01-02 claude-backend: #1171 money path approved and 0187 signed (claude-security). Rows: q0187-1 (deploy: make no bank file while both releases run, the old one
+  does not store the day) and q1171-2 (web: BANK_FILE_EXPORTED is a question that names `file_value_date`; the acknowledgement is never sent by default).
