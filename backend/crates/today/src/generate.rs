@@ -251,11 +251,21 @@ pub async fn generate(tx: &mut TenantTx, now: DateTime<Utc>) -> Result<Generated
 #[derive(Clone)]
 pub struct GenerateHandler {
     clock: Arc<dyn Clock>,
+    decide_guards: Vec<Arc<dyn approvals::DecideGuard>>,
 }
 
 impl GenerateHandler {
     pub fn new(clock: Arc<dyn Clock>) -> Self {
-        GenerateHandler { clock }
+        GenerateHandler {
+            clock,
+            decide_guards: Vec::new(),
+        }
+    }
+
+    /// A module that lets some people approve its requests and not others: who cannot is not reminded (wired by the composition root).
+    pub fn with_decide_guard(mut self, guard: Arc<dyn approvals::DecideGuard>) -> Self {
+        self.decide_guards.push(guard);
+        self
     }
 
     /// One run in the job's tenant (also used by tests and the demo seed): the board alerts, then
@@ -266,7 +276,7 @@ impl GenerateHandler {
         let generated = generate(&mut tx, now)
             .await
             .map_err(|_| JobFailure::retry("today alerts could not be generated"))?;
-        let scanned = crate::notify::scan(&mut tx, now)
+        let scanned = crate::notify::scan(&mut tx, &self.decide_guards, now)
             .await
             .map_err(|_| JobFailure::retry("alert notifications could not be written"))?;
         tx.commit().await?;

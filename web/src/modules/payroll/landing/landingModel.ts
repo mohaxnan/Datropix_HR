@@ -1,11 +1,12 @@
 import type { Schemas } from '@datropix/api-client';
+import { daysBetween } from '@datropix/date-utils';
 import { monthOf, monthRange, shiftMonth } from '@/modules/leave/leaveModel';
 import { type PayGroup, type PayGroupUnrunMonth, hasLaterRun } from '../payGroups/payGroupsModel';
 import type { PayrollRun } from '../payrollTypes';
 import { stagesOf } from '../run/runPageModel';
 
 // The payroll landing page (T-0278 S5): the pay groups in one month. Pure: no React, no client. What a row says comes
-// from what the server sent; nothing is worked out that the server does not know (no pay day).
+// from what the server sent; nothing is worked out that the server does not know.
 
 /** Something is left to do for the run: until then no later month of its group can start. */
 export const isUnfinished = (run: Pick<PayrollRun, 'status'>): boolean => run.status !== 'LOCKED' && run.status !== 'SKIPPED';
@@ -87,6 +88,22 @@ export function statusOf(run: PayrollRun | null, later = false): RowStatus {
   const last = stagesOf(run).at(-1)!;
   // Locked without a payment to follow: nothing is claimed about it.
   return last.stage !== 'pay' ? 'locked' : last.state === 'done' ? 'confirmed' : 'toPay';
+}
+
+/** From this many days before the pay day on, a row says how many are left. */
+const NEAR_DAYS = 3;
+
+/**
+ * How near the pay day of a month is that is not paid yet: days left (0 = today), or days over as a negative number;
+ * null = nothing to say. A month without a run is late only when it has people to pay (q1084-3): an earlier month when
+ * the server names it as never run, this month unless its group is known to have nobody.
+ */
+export function daysToPay(row: GroupRow, payDate: string | null, month: string, today: string, employees: number | null = null): number | null {
+  const status = statusOf(row.run, row.later);
+  if (!payDate || (status !== 'none' && status !== 'preparing' && status !== 'review' && status !== 'toPay')) return null;
+  if (!row.run && (row.unknown || employees === 0 || (month < monthOf(today) && row.unrun?.month !== month))) return null;
+  const left = daysBetween(today, payDate);
+  return left > NEAR_DAYS ? null : left;
 }
 
 /** What the groups can be filtered by: the words of the chip, and an earlier month that is not finished. */

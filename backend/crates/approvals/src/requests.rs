@@ -337,6 +337,10 @@ pub struct ApprovalRequest {
     /// when it counts no more. The approval itself stays APPROVED. Left out otherwise (T-0230).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub taken_back_at: Option<Timestamp>,
+    /// It waits for you and you may not approve it: why, and how it goes on. Only in the list of what waits for you (there the rules
+    /// about people alone) and in the request you open (every rule). Left out otherwise (q1092-3).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub approve_refusal: Option<crate::stand_in::ApproveRefusal>,
 }
 
 /// One history row.
@@ -401,6 +405,10 @@ pub struct RequestDetail {
     /// today, or for a role you hold that covers the subject (T-0206). False for every other reader.
     #[serde(default)]
     pub can_decide: bool,
+    /// You may also approve it. False while `can_decide` is true: you may still reject it or send it back, and
+    /// `request.approve_refusal` says why you cannot approve it and how it goes on (q1092-3).
+    #[serde(default)]
+    pub can_approve: bool,
     /// When the approver was last reminded; null = never (T-0206).
     #[serde(default)]
     pub last_reminded_at: Option<Timestamp>,
@@ -1049,6 +1057,7 @@ pub(crate) async fn conclude(
                 decision,
                 last_step: usize::try_from(request.current_step.unwrap_or(0))
                     .is_ok_and(|step| step >= request.steps.len()),
+                decider: row.actor,
             },
         )
         .await?;
@@ -1572,6 +1581,11 @@ pub async fn get(
     };
     // A decider sees the amounts of his request, the exact share of a wage only with the payroll right (T-0233b).
     crate::shares::band(engine, &mut tx, caller, std::slice::from_mut(&mut view)).await?;
+    if can_decide {
+        view.approve_refusal =
+            crate::stand_in::approve_refusal(engine, &mut tx, &request, me, false).await?;
+    }
+    let can_approve = can_decide && view.approve_refusal.is_none();
     let last_reminded = crate::remind::last_sent(&mut tx, &[id]).await?.remove(&id);
     let may_try = request.status == RequestStatus::InApproval
         && request.requester != me
@@ -1584,6 +1598,7 @@ pub async fn get(
             .grants(&mut tx, &caller.principal, crate::REQUEST_ACT_FOR)
             .await?
             .covers(&caller.principal, &target)
+            && crate::stand_in::module_lets_take(engine, &mut tx, &request, me).await?
     };
     let can_remind = crate::remind::may_remind(
         request.status == RequestStatus::InApproval,
@@ -1618,6 +1633,7 @@ pub async fn get(
         form_fields,
         facts_withheld,
         can_decide,
+        can_approve,
         last_reminded_at: last_reminded.map(Timestamp::from),
         can_remind,
         can_act_for,
@@ -1807,6 +1823,12 @@ pub async fn inbox(
     .await
     .map_err(query_failed("list inbox"))?;
     let mut requests = request_page(&rows, page.limit)?;
+    let me = caller.principal.membership_id;
+    for (view, row) in requests.items.iter_mut().zip(&rows) {
+        let request = engine::to_row(row)?;
+        view.approve_refusal =
+            crate::stand_in::approve_refusal(engine, &mut tx, &request, me, true).await?;
+    }
     crate::names::fill(engine, &mut tx, &mut requests.items, &mut []).await?;
     crate::shares::band(engine, &mut tx, caller, &mut requests.items).await?;
     tx.commit().await?;
@@ -2428,6 +2450,7 @@ pub(crate) fn to_api(request: &RequestRow) -> ApprovalRequest {
         assignee: None,
         form_version: request.form_version,
         taken_back_at: None,
+        approve_refusal: None,
     }
 }
 

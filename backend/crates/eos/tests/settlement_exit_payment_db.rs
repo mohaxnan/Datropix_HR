@@ -5,7 +5,9 @@
 //! and its guards. Synthetic people only.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod exit_close;
 mod last_wage;
+mod settlement_by_hand;
 
 use std::sync::Arc;
 
@@ -21,6 +23,7 @@ use eos::exit_cases::{
 use eos::exit_lines::{self, CompensationTerm};
 use eos::exit_rules::{ExitInitiatedBy, ExitLegalReason, ExitNoticeSide};
 use eos::rules::{EosLine, EosLineKind, TerminationType};
+use eos::settlement_list::{self, SettlementFilter, SettlementOrder, SettlementSort};
 use eos::settlement_payments::{self, SettlementPaymentInput, SettlementPaymentReversalInput};
 use eos::settlements::{
     self, RecalculateInput, Settlement, SettlementExitLinesInput, SettlementInput, SettlementStatus,
@@ -253,8 +256,8 @@ async fn confirmed_settlement(w: &World, code: &str) -> (Uuid, Settlement) {
 async fn net_adds_up(w: &World, id: Uuid) -> bool {
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     sqlx::query_scalar(
-        "SELECT net_amount = award_amount + leave_encashment + notice_pay + compensation \
-                             - loan_deduction - custody_deduction - notice_owed \
+        "SELECT net_amount = award_amount + leave_encashment + notice_pay + compensation + additions_total \
+                             - loan_deduction - custody_deduction - notice_owed - deductions_total \
          FROM eos_settlements WHERE id = $1",
     )
     .bind(id)
@@ -950,12 +953,12 @@ async fn a_confirmed_settlement_is_paid_once() {
         .await
         .unwrap();
     assert_eq!(read.payment, Some(payment.clone()));
-    let page = settlements::list(
+    let page = settlement_list::list(
         &w.eos,
         &hr,
-        settlements::SettlementFilter {
+        &SettlementFilter {
             employee_id: Some(worker),
-            status: None,
+            ..SettlementFilter::default()
         },
         &kernel::PageRequest::new(None, None).unwrap(),
     )
@@ -964,7 +967,7 @@ async fn a_confirmed_settlement_is_paid_once() {
     assert_eq!(page.items.len(), 1);
     assert_eq!(page.items[0].payment, Some(payment.clone()));
 
-    // R12: a paid settlement and its case are not cancelled.
+    // R12: a paid settlement and its case are not cancelled. The case closed with the payment (T-0290 S-H).
     let error = settlements::cancel(&w.eos, &hr, &meta(), draft.id)
         .await
         .unwrap_err();
@@ -983,12 +986,7 @@ async fn a_confirmed_settlement_is_paid_once() {
     )
     .await
     .unwrap_err();
-    refused(
-        &error,
-        ErrorCode::Conflict,
-        "settlement",
-        "SETTLEMENT_CONFIRMED",
-    );
+    refused(&error, ErrorCode::Conflict, "status", "NOT_OPEN");
     assert_eq!(payments_of(&w, draft.id).await, 1);
 
     // One audit row, without the reference and the note.
@@ -1086,8 +1084,8 @@ async fn nobody_records_his_own_payment() {
 }
 
 /// q917-1: a wrong payment record is reversed with a reason and the right one recorded after it. Both
-/// rows stay, one payment is live, the settlement stays CONFIRMED with the same net, its case is as it
-/// was, and an old retry never passes for a payment.
+/// rows stay, one payment is live, the settlement stays CONFIRMED with the same net, its case is closed
+/// with the same dates, and an old retry never passes for a payment.
 #[tokio::test]
 async fn a_wrong_payment_is_reversed_and_the_right_one_recorded() {
     let w = world().await;
@@ -1245,12 +1243,12 @@ async fn a_wrong_payment_is_reversed_and_the_right_one_recorded() {
     assert_eq!(payments_of(&w, draft.id).await, 3);
 
     // Every reader agrees: the list and the document.
-    let page = settlements::list(
+    let page = settlement_list::list(
         &w.eos,
         &hr,
-        settlements::SettlementFilter {
+        &SettlementFilter {
             employee_id: Some(draft.employee_id),
-            status: None,
+            ..SettlementFilter::default()
         },
         &kernel::PageRequest::new(None, None).unwrap(),
     )
@@ -1259,9 +1257,27 @@ async fn a_wrong_payment_is_reversed_and_the_right_one_recorded() {
     assert_eq!(page.items, vec![last.clone()]);
     let document = settlements::document(&w.eos, &hr, draft.id).await.unwrap();
     assert_eq!(document.settlement, last);
-    // The exit case did not notice.
+    // The exit case closed with each payment and opened with each reversal (T-0290 S-H); nothing else of it moved.
+    use eos::exit_cases::ExitCaseEventKind::{Completed, Reopened};
     let case_after = eos::exit_cases::get(&w.eos, &hr, case_id).await.unwrap();
-    assert_eq!(case_after, case_before);
+    let moves: Vec<_> = case_after
+        .events
+        .iter()
+        .skip(case_before.events.len())
+        .map(|event| event.kind)
+        .collect();
+    assert_eq!(moves, [Completed, Reopened, Completed, Reopened, Completed]);
+    assert_eq!(
+        eos::exit_cases::ExitCase {
+            status: case_before.status,
+            version: case_before.version,
+            completed_at: None,
+            updated_at: case_before.updated_at,
+            events: case_before.events.clone(),
+            ..case_after
+        },
+        case_before
+    );
 
     // Neither row is ever changed or removed.
     for sql in [
@@ -2594,4 +2610,300 @@ async fn the_migration_moves_open_resignation_requests_and_their_approval_facts(
     .unwrap();
     assert_eq!(forced, vec![true, true]);
     db.drop_database().await;
+}
+
+async fn listed(w: &World, filter: &SettlementFilter) -> (Vec<Uuid>, i64) {
+    let all = kernel::PageRequest::new(None, None).unwrap();
+    let page = settlement_list::list(&w.eos, &caller(&w.hr), filter, &all)
+        .await
+        .unwrap();
+    (page.items.iter().map(|s| s.id).collect(), page.total)
+}
+
+/// T-0290 S-D: search, filters, order and paging of the list, and the rights of its file. Today is 2026-12-11.
+#[tokio::test]
+async fn the_list_is_searched_filtered_ordered_and_taken_out_with_its_own_right() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let mut made = Vec::new();
+    // The due days are 7 days later (Art. 88): the 8th has passed, the 12th and the 27th have not.
+    for (code, last, confirm) in [
+        ("L1", day(2026, 12, 1), true),
+        ("L2", day(2026, 12, 20), true),
+        ("L3", day(2026, 12, 5), false),
+    ] {
+        let worker = employee(&w, code, "INDEFINITE").await;
+        let (_, draft) = confirmed_case(
+            &w,
+            &case_input(
+                worker,
+                ExitLegalReason::EmployerWithNotice,
+                ExitInitiatedBy::Employer,
+                day(2026, 10, 1),
+                last,
+            ),
+        )
+        .await;
+        if confirm {
+            confirm_row(&w, draft.id).await;
+        }
+        made.push(draft);
+    }
+    let [late, paid, draft] = [&made[0], &made[1], &made[2]];
+    settlement_payments::record(
+        &w.eos,
+        &hr,
+        &meta(),
+        paid.id,
+        &transfer(Uuid::now_v7(), "TRF-LIST"),
+    )
+    .await
+    .unwrap();
+    // L1 works in a unit below another one; L3 has another nationality.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let t = *w.tenant.tenant_id.as_uuid();
+    let mut units: Vec<Uuid> = Vec::new();
+    for _ in 0..2 {
+        let id = sqlx::query_scalar(
+            "INSERT INTO org_units (tenant_id, name_ar, name_en, parent_id) VALUES ($1, 'وحدة', 'Synthetic unit', $2) \
+             RETURNING id",
+        )
+        .bind(t)
+        .bind(units.last().copied())
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        units.push(id);
+    }
+    sqlx::query("UPDATE employees SET org_unit_id = $2 WHERE id = $1")
+        .bind(late.employee_id)
+        .bind(units[1])
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE employees SET nationality = 'EGY', first_name_en = 'Zed_x' WHERE id = $1")
+        .bind(draft.employee_id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let none = SettlementFilter::default();
+    assert_eq!(
+        listed(&w, &none).await,
+        (vec![draft.id, paid.id, late.id], 3),
+        "newest first"
+    );
+    let text = |q: &str| SettlementFilter {
+        q: Some(q.to_owned()),
+        ..none.clone()
+    };
+    for (filter, expected) in [
+        (text("l2"), vec![paid.id]),
+        // Its own wildcards are letters: `_` finds only the name that has one.
+        (text("_"), vec![draft.id]),
+        (text("nobody"), vec![]),
+        (
+            SettlementFilter {
+                status: vec![SettlementStatus::Draft, SettlementStatus::Cancelled],
+                ..none.clone()
+            },
+            vec![draft.id],
+        ),
+        (
+            SettlementFilter {
+                paid: Some(true),
+                ..none.clone()
+            },
+            vec![paid.id],
+        ),
+        (
+            SettlementFilter {
+                paid: Some(false),
+                ..none.clone()
+            },
+            vec![draft.id, late.id],
+        ),
+        (
+            SettlementFilter {
+                overdue: Some(true),
+                ..none.clone()
+            },
+            vec![late.id],
+        ),
+        (
+            SettlementFilter {
+                overdue: Some(false),
+                ..none.clone()
+            },
+            vec![draft.id, paid.id],
+        ),
+        (
+            SettlementFilter {
+                org_unit_id: Some(units[0]),
+                ..none.clone()
+            },
+            vec![late.id],
+        ),
+        (
+            SettlementFilter {
+                legal_entity_id: Some(w.entity),
+                nationality: Some("EGY".to_owned()),
+                ..none.clone()
+            },
+            vec![draft.id],
+        ),
+        (
+            SettlementFilter {
+                last_day_from: Some(day(2026, 12, 5)),
+                last_day_to: Some(day(2026, 12, 19)),
+                ..none.clone()
+            },
+            vec![draft.id],
+        ),
+    ] {
+        let count = i64::try_from(expected.len()).unwrap();
+        assert_eq!(listed(&w, &filter).await, (expected, count), "{filter:?}");
+    }
+
+    // Every order, one settlement a page; the total stays.
+    // Equal nets stand by id, up and down.
+    let by_net = |sign: i64| -> Vec<Uuid> {
+        let mut all: Vec<&Settlement> = made.iter().collect();
+        all.sort_by_key(|s| (sign * s.net_amount.halalas(), s.id));
+        all.into_iter().map(|s| s.id).collect()
+    };
+    for (sort, up) in [
+        (SettlementSort::Created, vec![late.id, paid.id, draft.id]),
+        (
+            SettlementSort::LastWorkingDay,
+            vec![late.id, draft.id, paid.id],
+        ),
+        (SettlementSort::NetAmount, by_net(1)),
+        (SettlementSort::Employee, vec![late.id, paid.id, draft.id]),
+    ] {
+        let down: Vec<Uuid> = match sort {
+            SettlementSort::NetAmount => by_net(-1),
+            _ => up.iter().rev().copied().collect(),
+        };
+        for (order, expected) in [(SettlementOrder::Asc, up), (SettlementOrder::Desc, down)] {
+            let filter = SettlementFilter {
+                sort,
+                order,
+                ..none.clone()
+            };
+            let (mut seen, mut cursor) = (Vec::new(), None);
+            loop {
+                let one = kernel::PageRequest::new(Some(1), cursor).unwrap();
+                let page = settlement_list::list(&w.eos, &hr, &filter, &one)
+                    .await
+                    .unwrap();
+                assert_eq!(page.total, 3);
+                seen.extend(page.items.iter().map(|s| s.id));
+                cursor = page.page.next_cursor().map(str::to_owned);
+                if cursor.is_none() {
+                    break;
+                }
+            }
+            assert_eq!(seen, expected, "{sort:?} {order:?}");
+        }
+    }
+
+    let bad = SettlementFilter {
+        last_day_from: Some(day(2026, 12, 2)),
+        last_day_to: Some(day(2026, 12, 1)),
+        ..none.clone()
+    };
+    let error = settlement_list::export_rows(&w.eos, &hr, &bad)
+        .await
+        .unwrap_err();
+    refused(
+        &error,
+        ErrorCode::ValidationFailed,
+        "last_day_to",
+        "BEFORE_FROM",
+    );
+    let error = settlement_list::parse_statuses(Some("DRAFT,NEVER")).unwrap_err();
+    refused(
+        &error,
+        ErrorCode::ValidationFailed,
+        "status",
+        "INVALID_VALUE",
+    );
+
+    // The file has the rows of the list. An officer reads the list and may not take it out; another company has nothing.
+    let rows = settlement_list::export_rows(&w.eos, &hr, &none)
+        .await
+        .unwrap();
+    assert_eq!(
+        rows.iter().map(|s| s.id).collect::<Vec<_>>(),
+        [draft.id, paid.id, late.id]
+    );
+    let overdue: Vec<bool> = rows
+        .iter()
+        .map(|s| settlement_list::is_overdue(s, NaiveDate::from_ymd_opt(2026, 12, 11).unwrap()))
+        .collect();
+    assert_eq!(overdue, [false, false, true]);
+    let denied = settlement_list::export_rows(&w.eos, &caller(&w.officer), &none)
+        .await
+        .unwrap_err();
+    assert_eq!(denied.code, ErrorCode::Forbidden);
+    let theirs = settlement_list::export_rows(&w.eos, &caller(&w.stranger), &none)
+        .await
+        .unwrap();
+    assert!(theirs.is_empty());
+    w.db.drop_database().await;
+}
+
+/// T-0290: the settlement says who it is for, who recorded and took back its payment, and how it may be paid.
+#[tokio::test]
+async fn a_settlement_names_its_people_and_the_ways_it_may_be_paid() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let clerk = employee(&w, "HR1", "INDEFINITE").await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("UPDATE employees SET membership_id = $2 WHERE id = $1")
+        .bind(clerk)
+        .bind(w.hr.membership_id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let (_, draft) = confirmed_settlement(&w, "N1").await;
+    assert_eq!(draft.employee.as_ref().unwrap().employee_code, "N1");
+    assert_eq!(draft.payment_methods, [PayoutMethod::BankTransfer]);
+
+    let pay = transfer(Uuid::now_v7(), "TRF-NAMES");
+    let paid = settlement_payments::record(&w.eos, &hr, &meta(), draft.id, &pay)
+        .await
+        .unwrap();
+    let payment = paid.payment.unwrap();
+    assert_eq!(payment.recorded_by.as_ref().unwrap().id, clerk);
+    // The owner has no employee record: no name, only his membership.
+    let back = reversal(payment.id, Uuid::now_v7(), "synthetic wrong date");
+    let undone = settlement_payments::reverse(&w.eos, &caller(&w.owner), &meta(), draft.id, &back)
+        .await
+        .unwrap();
+    let kept = &undone.payment_reversals[0];
+    assert_eq!(kept.reversed_by, None);
+    assert_eq!(kept.reversed_by_membership_id, w.owner.membership_id);
+    assert_eq!(kept.payment.recorded_by.as_ref().unwrap().id, clerk);
+
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO tenant_settings (tenant_id, key, value_type, value) VALUES \
+         ($1, 'payroll.cash_exemption_reference', 'string', '\"SYN-1\"'::jsonb), \
+         ($1, 'payroll.cash_exemption_date', 'string', '\"2026-01-01\"'::jsonb)",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let now = settlements::get(&w.eos, &hr, draft.id).await.unwrap();
+    assert_eq!(
+        now.payment_methods,
+        [PayoutMethod::BankTransfer, PayoutMethod::Cash]
+    );
+    w.db.drop_database().await;
 }

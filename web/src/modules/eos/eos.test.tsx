@@ -255,7 +255,7 @@ describe('what the wage of a settlement is made of (T-0280 S4a)', () => {
     expect(await screen.findByRole('link', { name: 'Open the end-of-service rules' })).toHaveAttribute('href', '/admin/settings/eos');
   });
 
-  it('rules below the minimum: a draft from before is recalculated first; a version that starts on the last day cannot be corrected', async () => {
+  it('rules below the minimum: a draft from before is recalculated first; one that starts on the last day is corrected for that day', async () => {
     const { client, db, people } = mockApi();
     const draft = await draftFor(client, people.employees[0]!.id);
     db.rules = { from: '2026-06-30', below: [{ field: 'resignation_tiers', article: '85' }] };
@@ -266,8 +266,26 @@ describe('what the wage of a settlement is made of (T-0280 S4a)', () => {
     await eosApi.recalculate(client, draft.id);
     cleanup();
     renderScreen(<EosSettlementPage id={draft.id} />, { client, permissions: ALL, locale: 'en' });
-    expect(await screen.findByText(/There is currently no way to correct this/)).toBeInTheDocument();
-    expect(screen.queryByText(/until the rule is corrected/)).toBeNull();
+    expect(await screen.findByText(/so it is corrected for the same day.*Do not change the last working day for this/)).toBeInTheDocument();
+    expect(screen.queryByText(/a new version is added/)).toBeNull();
+  });
+
+  it('the rules were corrected after the calculation: a draft is recalculated, one already sent keeps its amounts (0166)', async () => {
+    const { client, db, people } = mockApi();
+    db.rules = { from: '2026-01-01', below: [{ field: 'first_rate_bp', article: '84' }] };
+    const draft = await draftFor(client, people.employees[0]!.id);
+    db.settlements[0]!.warnings.push('RULES_CORRECTED');
+    const show = () => renderScreen(<EosSettlementPage id={draft.id} />, { client, permissions: ALL, locale: 'en' });
+    show();
+    // Said once, not as a second warning.
+    expect(await screen.findByText(/This version was corrected after the settlement was calculated/)).toBeInTheDocument();
+    expect(screen.queryByText(/used here was corrected/)).toBeNull();
+    cleanup();
+    db.settlements[0]!.status = 'PENDING_APPROVAL';
+    show();
+    expect(await screen.findByText(/This does not stop the approval/)).toBeInTheDocument();
+    expect(screen.getByText(/Its amounts did not change/)).toBeInTheDocument();
+    expect(screen.queryByText(/cannot be sent for approval/)).toBeNull();
   });
 
   it('the wage of the leave balance is said when it is another one', async () => {
@@ -582,8 +600,8 @@ describe('EOS settlement — un-returned custody (T-0125)', () => {
 
 describe('exit lines of a settlement (T-0152 S2)', () => {
   /** He owes 20 days of notice. */
-  async function owing(locale?: 'en') {
-    const world = mockApi();
+  async function owing(locale?: 'en', extra: RequestHandler[] = []) {
+    const world = mockApi(extra);
     const draft = await draftFor(world.client, world.people.employees[0]!.id);
     giveMockExit(world.db, world.db.settlements[0]!, { initiated_by: 'EMPLOYEE', notice_owed_by: 'EMPLOYEE', required: 30, given: 10 });
     const debt = world.db.settlements[0]!.exit!.notice_owed_calculated;
@@ -708,11 +726,28 @@ describe('exit lines of a settlement (T-0152 S2)', () => {
     await waitFor(() => expect(saved().status).toBe('PENDING_APPROVAL'));
   });
 
-  it('says so when the amount moved while saving, and when the settlement is no longer a draft', async () => {
+  it('the amount is another one by now: nothing is stored, and after a recalculation it is confirmed (409 AMOUNTS_CHANGED)', async () => {
     const { db, id, open, saved } = await owing('en');
     const { user } = open();
     await user.click(await screen.findByRole('checkbox', { name: /I confirm deducting/ }));
     db.exits.get(id)!.given = 5;
+    await user.click(screen.getByRole('button', { name: 'Save confirmation' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Nothing was saved: the amounts changed since the last calculation');
+    expect(saved().notice_owed_confirmed).toBe(false);
+
+    await user.click(screen.getByRole('button', { name: 'Recalculate' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Recalculate' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    await user.click(screen.getByRole('checkbox', { name: /I confirm deducting/ }));
+    await user.click(screen.getByRole('button', { name: 'Save confirmation' }));
+    await waitFor(() => expect(saved().notice_owed_confirmed).toBe(true));
+  });
+
+  it('a compensation calculated by this very save is shown as another amount; sent meanwhile: says so', async () => {
+    const { client, db, id, saved } = await both();
+    await eosApi.resolveExitLines(client, id, { deduct_notice_owed: false, confirm_notice_and_compensation: true, contract_compensation: 3_000_000 });
+    const { user } = renderScreen(<EosSettlementPage id={id} />, { client, permissions: ALL, locale: 'en' });
+    await user.clear(await screen.findByRole('textbox', { name: 'Compensation fixed in the contract (SAR)' }));
     await user.click(screen.getByRole('button', { name: 'Save confirmation' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('the amounts changed while saving');
 
@@ -725,15 +760,15 @@ describe('exit lines of a settlement (T-0152 S2)', () => {
   });
 
   it('a refusal of the server stands at its field (NOTHING_OWED)', async () => {
-    const { db, id, open, saved } = await owing('en');
+    const { open } = await owing('en', [
+      http.put('*/v1/eos/settlements/:id/exit-lines', () => HttpResponse.json({ error: { code: 'VALIDATION_FAILED', message: 'x', request_id: null, details: [{ field: 'deduct_notice_owed', code: 'NOTHING_OWED' }] } }, { status: 400 })),
+    ]);
     const { user } = open();
     const box = await screen.findByRole('checkbox', { name: /I confirm deducting/ });
     await user.click(box);
-    db.exits.get(id)!.given = 30;
     await user.click(screen.getByRole('button', { name: 'Save confirmation' }));
     expect(await screen.findByText(/By today's data the employee owes nothing for notice/)).toBeInTheDocument();
     expect(box).toHaveAttribute('aria-invalid', 'true');
-    expect(saved().notice_owed_confirmed).toBe(false);
   });
 
   it('hides the terms on a settlement of an exit case: it is only recalculated (q917-5)', async () => {
@@ -772,7 +807,7 @@ describe('EOS settlements list', () => {
     expect(await within(table).findByRole('link', { name: people.employees[1]!.full_name_ar })).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'معتمدة' }));
-    expect(await screen.findByText('لا توجد تسويات بهذه الحالة')).toBeInTheDocument();
+    expect(await screen.findByText('لا توجد تسويات بهذه التصفية')).toBeInTheDocument();
   });
 
   it('shows the denied state on 403', async () => {

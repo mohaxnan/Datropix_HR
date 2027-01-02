@@ -13,8 +13,8 @@ export function reasonError(reason: string): string | null {
 }
 
 /** `you`: about the one who acts; `them`: about the person the step would go to. */
-const ABOUT_A_PERSON = ['OWN_REQUEST', 'DECIDES_TWICE', 'LATER_STEP', 'PREPARED_THE_RUN'] as const;
-const ABOUT_THE_GIVER = ['DECIDES_TWICE', 'LATER_STEP', 'PREPARED_THE_RUN'] as const;
+const ABOUT_A_PERSON = ['OWN_REQUEST', 'DECIDES_TWICE', 'LATER_STEP', 'PREPARED_THE_RUN', 'PREPARED_THE_SETTLEMENT'] as const;
+const ABOUT_THE_GIVER = ['DECIDES_TWICE', 'LATER_STEP', 'PREPARED_THE_RUN', 'PREPARED_THE_SETTLEMENT'] as const;
 const ABOUT_THE_CHOICE = ['YOURSELF', 'SAME_PERSON', 'NOT_FOUND', 'CANNOT_DECIDE'] as const;
 const ABOUT_THE_STEP = ['SEVERAL_APPROVERS', 'WAITS_FOR_YOU'] as const;
 
@@ -38,6 +38,7 @@ export function refusalOf(failure: ApiFailure, who: 'you' | 'them'): Refusal | n
     // T-0254 S4 (q736-1): the last approval of a leave whose days the balance no longer covers (the balance changed, or
     // a holiday edit counted the request again since it was sent).
     if (field === 'request_id' && code === 'INSUFFICIENT_BALANCE') return { key: 'approvals:decide.insufficientBalance', at: 'form' };
+    if (field === 'request_id' && (code === 'STATEMENT_WINDOW_OPEN' || code === 'DECISION_TOO_LATE')) return { key: `approvals:cannotApprove.why.${code}`, at: 'form' };
     if (field === 'reason') return { key: 'approvals:away.refused.LENGTH', at: 'reason' };
     if (field === 'to_membership_id' && ABOUT_THE_CHOICE.some((known) => known === code)) return { key: `approvals:away.refused.${code}`, at: 'person' };
     if (field === 'member' && ABOUT_A_PERSON.some((known) => known === code)) {

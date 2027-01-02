@@ -35,6 +35,16 @@ pub trait ServiceDates: Send + Sync {
 
     /// Called after the row was written.
     fn changed<'a>(&'a self, tx: &'a mut TenantTx, days: ServiceDaysChanged) -> DatesFuture<'a>;
+
+    /// Called after a nationality or a birth date was written that his social insurance depends on (T-0291, q1064-10). Nothing
+    /// follows unless payroll stands beside it (`payroll::time_locks::RecordFollows`).
+    fn insurance_changed<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        _employee_id: Uuid,
+    ) -> DatesFuture<'a> {
+        Box::pin(async { Ok(()) })
+    }
 }
 
 /// Nothing follows (tests, and a deployment without attendance).

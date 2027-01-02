@@ -589,14 +589,15 @@ pub async fn lock_owner_set(tx: &mut TenantTx) -> Result<(), AppError> {
 }
 
 /// SQL condition over the owner membership `m`: its person has an exit case under way (DRAFT or
-/// IN_PROGRESS, T-0152). Such an owner is leaving and does not keep the company owned (security
+/// IN_PROGRESS, T-0152), or left with a COMPLETED one and was not hired again (T-0290 S-H). Such an owner is leaving and does not keep the company owned (security
 /// review s596-1): two owners cannot confirm each other out, nor remove each other's owner role.
 macro_rules! leaving_owner {
     () => {
         "EXISTS (SELECT 1 FROM employees e \
          JOIN exit_cases ec ON ec.tenant_id = e.tenant_id AND ec.employee_id = e.id \
          WHERE e.tenant_id = m.tenant_id AND e.membership_id = m.id \
-           AND ec.status IN ('DRAFT', 'IN_PROGRESS'))"
+           AND (ec.status IN ('DRAFT', 'IN_PROGRESS') \
+             OR (ec.status = 'COMPLETED' AND ec.last_working_day >= e.hire_date)))"
     };
 }
 

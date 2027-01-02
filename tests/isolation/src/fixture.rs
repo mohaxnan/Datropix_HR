@@ -104,6 +104,8 @@ pub struct Tenant {
     /// T-0152 S2: a CONFIRMED settlement of this tenant, one of three without a payment (payment fixtures and
     /// FK probes; the table fixture pays the first by id).
     pub eos_settlement: Uuid,
+    /// T-0290 (0160): a version of the end-of-service rules of this tenant (correction FK probe).
+    pub eos_rules: Uuid,
     pub eos_settlement_payment: Uuid,
     pub eos_settlement_payment_reversal: Uuid,
     /// T-0242 S4: the employee's objection to `violation` (legal hold FK probes).
@@ -635,6 +637,7 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
         punch_location_group: Uuid::nil(),
         exit_case: Uuid::nil(),
         eos_settlement: Uuid::nil(),
+        eos_rules: Uuid::nil(),
         eos_settlement_payment: Uuid::nil(),
         eos_settlement_payment_reversal: Uuid::nil(),
         objection: Uuid::nil(),
@@ -775,7 +778,7 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .expect("task series");
     tenant.task = sqlx::query_scalar(
         "INSERT INTO tasks (tenant_id, number, title, source, creator_membership_id, assignee_membership_id, proof_mode) \
-         VALUES ($1, 'TSK-2026-999999', $2, 'MANUAL', $3, $3, 'SELF') RETURNING id",
+         VALUES ($1, 'TSK-9999-999999', $2, 'MANUAL', $3, $3, 'SELF') RETURNING id",
     )
     .bind(id)
     .bind(&tenant.marker)
@@ -991,6 +994,16 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
             .expect("confirm settlements");
     }
     tenant.eos_settlement = *settlements.iter().max().expect("a settlement");
+    // T-0290 (0160): a version of the rules on a day no other fixture row takes.
+    tenant.eos_rules = sqlx::query_scalar(
+        "INSERT INTO eos_rules (tenant_id, effective_from, rules) VALUES ($1, DATE '2029-01-01', jsonb_build_object('note', $2::text)) \
+         RETURNING id",
+    )
+    .bind(id)
+    .bind(&tenant.marker)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("eos rules");
     // T-0152 (0123): two of them are paid, the second payment is reversed; the others stay unpaid.
     let mut to_pay = settlements.iter().filter(|s| **s != tenant.eos_settlement);
     for reversed in [false, true] {

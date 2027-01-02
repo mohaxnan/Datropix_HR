@@ -192,19 +192,22 @@
         "OWN_REQUEST": "You sent this request or it is about you, so you cannot act on it. Ask another colleague.",
         "DECIDES_TWICE": "You approved another step of this request or gave it away, and one person never decides two. Ask a colleague with the same permission.",
         "LATER_STEP": "A later step of this request waits for you alone, and one person never decides two. Ask a colleague with the same permission.",
-        "PREPARED_THE_RUN": "You helped prepare this payroll run (opened, calculated or sent it, added items, or decided a custody amount that it deducts), and whoever prepared a run never approves it. Somebody who took no part must approve it."
+        "PREPARED_THE_RUN": "You helped prepare this payroll run (opened, calculated or sent it, added items, or decided a custody amount that it deducts), and whoever prepared a run never approves it. Somebody who took no part must approve it.",
+        "PREPARED_THE_SETTLEMENT": "You took part in preparing this settlement, and whoever prepared a settlement does not approve it. Another approver of this step decides. If there is none, a colleague who took no part gives the step to someone else, or the account owner decides in your place. You can still reject it or send it back."
       },
       "them": {
         "OWN_REQUEST": "This person sent the request or it is about them. Choose someone else.",
         "DECIDES_TWICE": "This person approved another step of this request or gave it away, and one person never decides two. Choose someone else.",
         "LATER_STEP": "A later step of this request waits for this person alone, and one person never decides two. Choose someone else.",
-        "PREPARED_THE_RUN": "This person helped prepare the payroll run (opened, calculated or sent it, added items, or decided a custody amount that it deducts), and whoever prepared a run never approves it. Choose someone who took no part."
+        "PREPARED_THE_RUN": "This person helped prepare the payroll run (opened, calculated or sent it, added items, or decided a custody amount that it deducts), and whoever prepared a run never approves it. Choose someone who took no part.",
+        "PREPARED_THE_SETTLEMENT": "This person took part in preparing this settlement, and whoever prepared a settlement does not approve it. Choose someone who took no part."
       },
       "NOT_ALLOWED": "Nobody can act on this step in the approver's place. The approver decides it, or whoever the approver delegates.",
       "caller": {
         "DECIDES_TWICE": "You approved another step of this request or gave it away. Giving a step away counts like deciding it, and one person never decides two. Ask a colleague with the same permission to give it.",
         "LATER_STEP": "A later step of this request waits for you alone, so you cannot choose who decides an earlier one. Ask a colleague with the same permission to give it.",
-        "PREPARED_THE_RUN": "You helped prepare this payroll run (opened, calculated or sent it, added items, or decided a custody amount that it deducts), so you cannot choose who approves it. Ask a colleague who took no part to give the step."
+        "PREPARED_THE_RUN": "You helped prepare this payroll run (opened, calculated or sent it, added items, or decided a custody amount that it deducts), so you cannot choose who approves it. Ask a colleague who took no part to give the step.",
+        "PREPARED_THE_SETTLEMENT": "You took part in preparing this settlement, so you cannot choose who approves it. Ask a colleague who took no part to give the step, or the account owner to decide."
       }
     }
   },
@@ -364,6 +367,28 @@
     "toLoanPaper": "Open the loan at the signed paper",
     "consentRefused": "This loan cannot be approved: the employee said no to its deduction, and a paper attached now does not change that. This request cannot be edited: reject it, then a new one with a smaller installment is sent. Your decision was not saved.",
     "insufficientBalance": "The employee's balance no longer covers this request's days: the balance changed, or the request's days were counted again since it was sent. Your decision was not saved. You can reject it or return it for changes, or adjust the balance first."
+  },
+  "cannotApprove": {
+    "title": "You cannot approve this request.",
+    "why": {
+      "PREPARED_THE_SETTLEMENT": "You took part in preparing this settlement, and whoever prepared a settlement does not approve it.",
+      "PREPARED_THE_RUN": "You took part in preparing this payroll run, and whoever prepared a run does not approve it.",
+      "DECIDES_TWICE": "You approved another step of this request or gave it away, and one person never decides two.",
+      "LATER_STEP": "A later step of this request waits for you alone, and one person never decides two.",
+      "CONSENT_REQUIRED": "The deduction of this loan is above the limit from which the employee's consent is asked for, and it has not been recorded yet. The employee answers from their own account, or a paper they signed is attached to the loan.",
+      "CONSENT_REFUSED": "The employee did not agree to the deduction of this loan, and a paper attached now does not change that. Reject it, then a new request with a smaller installment is sent.",
+      "INSUFFICIENT_BALANCE": "The employee's balance no longer covers the days of this request.",
+      "STATEMENT_WINDOW_OPEN": "The time for the employee's statement is still running, and no statement has arrived.",
+      "INACTIVE": "The employee is no longer active.",
+      "DECISION_TOO_LATE": "The time limit to impose this penalty has passed (Labour Law, Article 69), so nobody can approve it any more. What remains is to reject it."
+    },
+    "next": {
+      "ANOTHER_APPROVER": "Another approver of this step can approve it.",
+      "HAND_OVER": "No other approver of this step can approve it. Ask somebody who may act for approvers to give the step to someone else or to decide it. If there is nobody else, reject it and have somebody else send it again.",
+      "REASON_FIRST": "Nobody can approve it while this is so."
+    },
+    "rejectOrReturn": "You can still reject it or return it for changes.",
+    "reject": "You can still reject it."
   },
   "inbox": {
     "title": "Approvals",
@@ -1114,6 +1139,8 @@
       "earlier_salary_total": "Their total, not part of the net",
       "outside_run_people": "Employees with amounts to pay by hand outside the run",
       "outside_run_total": "Total outside the run, not part of the net",
+      "outside_run_excess_people": "Employees with more recorded by hand than is due",
+      "outside_run_excess": "Total recorded by hand above what is due, not taken back by this run",
       "net_total": "Net",
       "letter_type": "Letter type",
       "language": "Letter language",
@@ -1162,7 +1189,15 @@
       "custody_type": "Requested type",
       "wanted_on": "Needed from",
       "expected_return_on": "Expected return",
-      "loan_monthly": "Monthly installment, the largest one"
+      "loan_monthly": "Monthly installment, the largest one",
+      "award_below_calculated": "The award is below the calculated amount by",
+      "leave_below_calculated": "The leave balance pay is below the calculated amount by",
+      "award_calculated": "Award as calculated",
+      "award_edited": "Award set by hand, which is paid",
+      "leave_calculated": "Leave balance pay as calculated",
+      "leave_edited": "Leave balance pay set by hand, which is paid",
+      "settlement_additions": "Additions put in by hand",
+      "settlement_deductions": "Deductions put in by hand"
     },
     "record": {
       "note": "Note with the request",

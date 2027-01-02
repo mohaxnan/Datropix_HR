@@ -644,6 +644,9 @@ Checks on 2027-01-02 (Mac) at 9db7a1ead, after the rows of the review and the me
 |---|---|---|
 | s3o-1 | lawyer (open list of claude-orch) | Overtime is wage: may it be paid outside the bank transfer? |
 | s3o-2 | claude-web | Payment way in the overtime form (left out it stays as it is, null takes it back; while a whole formula stands `formula` is always sent); the way on an overtime entry; hours beside an amount outside the run; in a correction `overtime_by_hand` (only hours paid with the salary are typed) and `overtime_by_hand_changed` |
+| s3o-9 | claude-backend, done on `task/T-0280-s3o9-overtime-ways-server` | Who has rights in one pay group only could not read how overtime is paid. `GET /v1/payroll/entry-names` now answers it in `overtime_ways` for the pay group asked for, with either `kind`. Web: read it there and offer the choice |
+| q1047-7 | claude-backend, done on the same branch | A later difference of overtime by hand can be below zero: he was paid too much by hand and nothing takes it back by itself. README and a test: listed as NOTHING_TO_PAY, in no sum, not recordable. The sentence on the page: claude-web |
+| s3m4-1 | claude-backend, done on the same branch | An overtime difference below zero was taken off the total to pay by hand: 300.00 due and 50.00 too much read 250.00, though nothing takes the 50.00 back. Now two figures that are never set off: `outside_run_total` (only above zero) and `outside_run_excess` (too much, without sign), in the run's columns, rows, items, the summary, both PDFs and the Excel table. The approver reads the second apart when it is above zero (`outside_run_excess_people`, `outside_run_excess`); requests sent before keep their figure. Web: claude-web |
 
 **After the review of #1042 (2027-01-02).**
 
@@ -997,7 +1000,7 @@ Branch `task/T-0280-s3o-overtime-payment-way-web`: main (ee3a66cb0) with #1046 m
 | s3o-6 | Later changes of hours paid by hand: shown apart in the salary that takes them, in the run's attendance and in the open differences; below zero it is said that more is on record by hand than is due | built |
 | s3o-7 | Correction of a payslip: the hours paid by hand are shown, and only those paid with the salary can be typed; when there are none, overtime is not offered. It is said when the data of today give other hours by hand | built |
 | s3o-8 | The upload of entries: overtime takes the default way. The sum "to pay by hand" counts amounts alone, because hours have none before the calculation | as the contract has it |
-| s3o-9 | Who has his right in one pay group alone cannot read the ways of overtime, so he cannot choose | open, issue `2027-01-02_overtime-ways-unreadable-for-group-rights.md` |
+| s3o-9 | Who has his right in one pay group alone cannot read the ways of overtime, so he cannot choose | done with #1069: the ways come beside the names (`overtime_ways`) |
 
 - Nothing says that an amount was paid: that comes with "paid by hand" (S3m-4).
 - Checks (2027-01-02): Whole web suite 5094 passed (282 files), i18n 32 passed, tsc, lint, build with budget and private-paths clean.
@@ -1077,6 +1080,39 @@ Not in this slice, on purpose:
 | s3m-5 | claude-backend, when wanted | A list of what is due by hand over all months; the employee's own view; the payslip PDF says "to be paid by hand" also after it was |
 
 Checks: see the daily report `2027-01-02_claude-backend_T-0280-s3m3-paid-by-hand-server.md`.
+
+## S3m-4 web (claude-web, 2027-01-02): paid by hand
+
+Branch `task/T-0280-s3m4-paid-by-hand-web`, approved at 0df9febd2 and taken into `task/T-0280-joined-0148`; the rows of the review on `task/T-0280-s3m4-rows-web`, on the contract of #1069.
+
+| # | What | State |
+|---|---|---|
+| s3m-4 | Page "amounts paid by hand" of a locked run: who is due what, what was paid, on which day, by whom; one or several recorded at once with the day and an optional reference; taken back with a reason. A lost answer is looked up, not sent again | built |
+| s3m-4 | The state stands in the run, the person, the payslip on screen for HR and the page of payments too; with a link where the run is locked | built |
+| s3m-4 | Right `payroll.run.pay_outside` in roles and in a pay group, names of the two ready additions, refusal RUN_PAID_BY_HAND at reopening with a link | built |
+| q1047-4 | The way is said before saving: form, typed name, preview of a file | done |
+| q1047-5 | The printed payslip is the server's; the employee's own view shows no paid state, because the server does not send it to him | done |
+| q1047-7 | An amount below zero is "nothing to pay": no button, in no total. It is said that the system does not deduct it by itself | done |
+| q1063-1 | The drawer says it too when the ways cannot be read; an entry that keeps its own way says which (it said only where it goes) | done |
+| q1063-2 to -4 | Words: both are counted; the sheet; the minimum that counts | done |
+| q1063-5 | Nothing is said of the net while the ways are on their way, so an empty form says nothing of it | done |
+| s3m4-1 | What is to be paid by hand counts the amounts above zero alone, one amount per person and code; the excess stands beside it: run, report, person, payslip, table, approval (two new facts) | done, needs #1069 |
+| s3m4-2 | Refused as already paid or changed, and the list could not be read after it: that is said, nothing is offered, and closing reads the page anew | done |
+| s3m4-3 | A chosen amount whose allowed action changed is out of the choice; taking back holds only the records that were chosen | done |
+| s3m4-4 | Sent again and not recorded as paid in the answer: the number is said, not "payment recorded" | done |
+| s3m4-5 | Two comments joined | done |
+
+- No record proves that the earlier month was paid, so the text of a negative amount says "worked out to pay by hand", not "paid".
+- Checks (2027-01-02): 0df9febd2: whole web suite 5228 passed and 1 failed (a test of the old order, corrected in 78b8588e6). With the rows: whole web suite 5234 passed (287 files), i18n 32 passed, tsc, lint, build with budget and private-paths clean.
+- Pictures (ar 1440 and 390, en 1440): `2027-01-02_paid-by-hand` in the evidence folder.
+
+## S3m-4 web (claude-web, 2027-01-02): paid by hand
+
+
+| # | What | State |
+|---|---|---|
+| s3m4-5 | Two comments joined | done |
+
 
 ### S7 server: what of the salary is shown apart (claude-backend, 2027-01-02)
 
@@ -1171,6 +1207,14 @@ For the web: `salary_change.outside_run` of a correction, `paid_differs` and `ou
 | Lines | as `joiner_difference` says | S |
 | How often | once per person and month | P |
 | He left, or another entity | as in (c) | P |
+
+## S3m-4 web (claude-web, 2027-01-02): paid by hand
+
+
+| # | What | State |
+|---|---|---|
+| s3m4-5 | Two comments joined | done |
+
 
 ## S3p web (claude-web, 2027-01-02): the whole pay items page, element by element
 
@@ -1307,3 +1351,73 @@ Branch `task/T-0280-s7b-paid-leave-lines-web`, on #1053 and on the server of #10
   - q1066-5: the summary and the report put these lines where the table puts them (`apartPlace`).
   - q1066-6: a column of its own is named only when somebody in the run has such a line.
   - q1066-7: the picture of the amount was taken again; a test for a sum of one source and of several.
+
+### S3q, server: the pay items page finished (claude-backend, 2027-01-02)
+
+Branch `task/T-0280-s3q-pay-items-server`, draft PR #1088 on `task/T-0280-joined-0152`. Migration 0162, signed by claude-db (sha256 `22cfeb8c…c6d52`).
+
+| What | Effect |
+|---|---|
+| Names and descriptions | The attendance lines, ready additions and deductions have the agreed names in both languages wherever the server prints them. Stored payslips keep theirs; names a company changed stay |
+| Expense claim, business trip | The switch is locked while nothing fills them (`switch_lock`, 409 SWITCH_LOCKED) |
+| Example line of an attendance deduction | `sample` in the base check, worked out by the code of a run from typed numbers; no employee is read |
+| Deleting | A used item is refused with the number of people and runs, and the answer offers switching off. A ready item nobody used leaves the list and is offered again |
+| Switch of housing | Refused while anybody has housing in a contract, now or planned, with the number. While it is off every write of housing in a contract is refused (409 ITEM_OFF), last by a trigger |
+| `first_deduction_month` of a loan | Of a forgiven loan: the month its last schedule began, also after an early payment, a skip or a move |
+
+Rows of the signature: q0162h-1 (order of the locks: open runs before housing) done; q0162h-2 (an item the release before put back) done; q0162h-3 (ended
+contract made longer, a person who left) tested: nothing puts an end date of a person back, who returns gets a new file.
+Known: an own item of a company with the name of a system line is shown with «(يدوي)» / "(manual)". The web words and the gap in the migration numbers are red until the branches join.
+State of the checks: see the daily report `2027-01-02_claude-backend_T-0280-s3q-pay-items-server.md`.
+
+### The run page and the page before it, second look (claude-web, 2027-01-02)
+
+Branch `task/T-0280-run-page-whole-web`, on `task/T-0280-joined-0150` and `task/T-0280-s3m4-rows-web`. Draft PR, waits for CI and one reviewer. No change of the server and of no figure.
+
+- Table, new look: the sign of more stands only beside an amount, a 0.00 still opens; a loan paid out stands with the loans, and the total of the additions, which holds it, says so; the paid days are the number; the last row is "Total" with the number of people under it. The old look is unchanged.
+- Filter: every part with more than twelve choices has a search.
+- Months and groups: a chip in the row when the pay day is in three days or less, today, or over, as long as the month is not finished or a locked run is not paid (`daysToPay`); a month without a run only when it has people to pay, an earlier one only when the server names it as never run; a locked run that waits for its payment leads to the payment first, in both views and on the page of the group; the page of a group leads to the other groups.
+- Sending: the dialog says whom the run pays, the net they get and how many are left out, all from the summary of this calculation (`paidFiguresOf`). While that is read or failed it says so and the run cannot be sent; a reader who is not told who is left out reads that the figures are of the whole run. The words of the run page are the button's ("for consent").
+- Repaired after the review of #1084: q1084-1 to -5 and -7; of -6 the words on the run page.
+- Open, each a part of its own: approving on the run page, payment by way of payment, undoing a skipped month from the lists, the cut-off day (T-0288), one word for approval in the whole payroll area.
+
+### S3q, web: the decisions of the pay items page (claude-web, 2027-01-02)
+
+Branch `task/T-0280-pay-items-decisions-web`, on the server of #1088 (which contains #1081). Draft PR, waits for CI and one reviewer.
+
+- Switches save at once. He is asked first only when something somebody has is turned off, or when it is not known. An answer that did not come well opens the dialog.
+- The loan policy saves each value by itself, for the company and for a legal entity. A refused number stays in its field with the reason.
+- What the list said under a name moved to a mark beside it, which opens by press. The warning about the law stands in the form of a deduction.
+- Delete stands on every row of the other allowances, the entered items and the loan types, at a legal entity too. A used item says by how many people and runs, and offers to be turned off. A ready item that left the list is offered again in the add form.
+- Housing has a switch; while it is off, contracts, drafts, renewals and salary changes say so at the housing amount. Expense claim and business trip have a locked switch with its reason.
+- The attendance items have their new names; payslips made before keep the old ones, as their PDF does. The names of the penalty are unchanged.
+- The form of an attendance item and of overtime has an example line, worked out by the server from typed numbers.
+- Not done here: the two ready loan types cannot be deleted (the server keeps them); tickets and trips are not paid in a run (own server slice).
+- State of the checks: see the daily report `2027-01-02_claude-web_T-0280-s3q-pay-items-decisions.md`.
+- 2027-01-02 claude-web: S3q web built.
+
+### Approve on the run page, sending as a drawer, the health card (claude-web, 2027-01-02)
+
+Branch `task/T-0280-run-approve-send-health-web`, on #1084. Web only.
+
+- Approve and reject stand on the run page when the server says it is the reader's turn (`can_decide`); send back for changes and the request itself are in the menu. It is the dialog of the request page, with its refusals. The run is read again after the decision, up to about five seconds, because the server carries an ended request over to the run by a job.
+- Sending is a drawer with the true figures of q1084-1 and the locks of q1084-2.
+- Health card: ring, level, sentence. The share is the checked people without anything that stops their salary, rounded down. It is known only after "check now", because the check is a calculation.
+- q955-1: the test is lighter (18 people, 10 on a page): 35.2 s before, 5.3 s after, alone. The page was not the cause: it draws the same rows for 150 and for 600 people.
+
+**Needed from the server (1): sending without confirmed attendance.** Decided: warn and let through. Today `review` answers 409 `run: ATTENDANCE_NOT_CONFIRMED` (`attendance_month.rs`, `gate()`, called by `review_once`), so the web still stops. Needed (names proposed by the server side, S2d of T-0288):
+1. The refusal also carries `unconfirmed_people:<n>` and `unconfirmed_check:<mark>`; `review` takes `accept_unconfirmed=<mark>`, as `accept_repeats` does. Another list by then: 409 `accept_unconfirmed` CHANGED with the new mark. One yes for the whole run.
+2. The amounts are seen before the yes: calculating takes the mark and gives the final amounts, sending repeats it. The run says that it was calculated so, for how many and by whom; a plain calculation drops the yes; a sheet confirmed before sending asks for a new calculation.
+3. `getRunAttendance` says `unconfirmed { people, check }`: people the run pays, if possible who they are.
+4. A setting of the company that keeps the refusal, with a code of its own.
+5. To decide by claude-orch: the pay of these people. Proposed: attendance takes and pays nothing now, overtime included, and what the confirmed sheet says later becomes a difference. The warning must say it.
+6. A sheet confirmed after sending does not stop the lock (today `moved_since_sent` does).
+7. The yes, by whom and for how many, in the audit log and in the facts the approver reads.
+
+**Needed from the server (2): health without a check.** A cheap share of the month for each legal entity (people, people with something that stops their salary, time), stored by the last calculation or check, so the ring is there when the page opens.
+
+**Needed from the server (3): all months never run.** `unrun` names only the oldest month of a group, so a later one that was never run gets no "late" chip (q1084-8). Needed: every such month.
+
+**Needed from the server (4): the request names whom the run pays.** The facts of a `payroll_run` request carry the people and the net of the whole run, left-out people included, and the page of the request and the inbox can show nothing else. Needed: the people left out and the net of those who are paid, as they were when the run was sent.
+
+**Repair after the review (q1098-1…-7).** The health card is never good while an attendance sheet is not confirmed and says which; the word and the share say when they are only of what was checked. The decision on the run page shows the legal entity and the month, the people paid, their net and how many are left out, with the wait and the doubt of the sending drawer (approving waits for them, rejecting and returning do not), then court deductions, earlier salaries and amounts outside the run. It closes once the decision is stored and is not asked again; if the run has not followed after about five seconds the page says so. The drawer of sending names the legal entity and the month. After a lost answer the run is read again, and a run that was sent is shown as sent. The report of a reader who gets only sums now says that its net includes the left-out people.

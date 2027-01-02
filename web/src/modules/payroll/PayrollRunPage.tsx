@@ -34,6 +34,7 @@ import { LastEntryFile } from './run/LastEntryFile';
 import { payNotesOf } from './run/payNotes';
 import { readPayslips } from './run/payslips';
 import type { Picking } from './run/picking';
+import { paidFiguresOf } from './run/paidFigures';
 import { type PageItem, RunActions } from './run/RunActions';
 import { type RunData, useKept, useRunData } from './run/runData';
 import { RunChanged } from './run/RunChanged';
@@ -448,11 +449,17 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
         }
         sendNotes={<SendNotes run={run} notes={payNotesOf(data.payslipsNow)} attendance={attendance} stops={stops} entries={items} />}
         payslips={data.payslipsNow}
+        paid={paidFiguresOf(run, summary, exclusions)}
+        onPaidAgain={() => {
+          summary.reload();
+          exclusions.reload();
+        }}
         onPayslipsAgain={data.reloadPayslips}
         stops={stops}
         run={run}
-        returned={returned}
         entityName={entityName}
+        returned={returned}
+        request={request}
         late={late}
         onLateDetails={() => setPanel({ kind: 'late' })}
         onReturnDetails={() => setPanel({ kind: 'returned' })}

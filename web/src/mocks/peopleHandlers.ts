@@ -98,7 +98,7 @@ function summary(db: PeopleDb, e: Employee): EmployeeSummary {
 }
 
 /** The one filter of the list and of its file. */
-function matching(db: PeopleDb, params: URLSearchParams): Employee[] {
+export function matching(db: PeopleDb, params: URLSearchParams): Employee[] {
   const q = (params.get('q') ?? '').trim().toLowerCase();
   const unitId = params.get('org_unit_id');
   const units = unitId ? unitAndBelow(db.orgUnits, unitId) : null;

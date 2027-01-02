@@ -55,7 +55,7 @@ const NO_INPUT: [&str; 7] = [
 /// thought of counts and costs a second look, never a wrong payslip. Whoever makes the calculation
 /// read more takes its name out. The attendance sheet is missing on purpose: payroll will read it
 /// (T-0149 part 3).
-const NO_INPUT_ACTIONS: [&str; 58] = [
+const NO_INPUT_ACTIONS: [&str; 59] = [
     "discipline.violation.acknowledge",
     "discipline.violation.record",
     "discipline.violation.statement",
@@ -77,6 +77,7 @@ const NO_INPUT_ACTIONS: [&str; 58] = [
     "payroll.pay_group.update_settings",
     "payroll.pay_item.create",
     "payroll.pay_item.delete",
+    "payroll.pay_item.restore",
     "payroll.pay_item.update",
     "payroll.payslip.download",
     "payroll.payslip.download_many",
@@ -583,6 +584,7 @@ mod tests {
                 insurable_wage: None,
                 gosi_basis: None,
                 gosi_reduction: None,
+                gosi_branches: Vec::new(),
                 outside_run: Vec::new(),
                 words: 1,
             },

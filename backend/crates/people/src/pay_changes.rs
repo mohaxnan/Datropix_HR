@@ -595,6 +595,13 @@ async fn insert(
     line: Uuid,
     ended: &BTreeMap<String, Option<NaiveDate>>,
 ) -> Result<Uuid, AppError> {
+    crate::housing_item::refuse_when_off(
+        tx,
+        new.employee_id,
+        new.contract.end_date,
+        change.pay.housing_allowance,
+    )
+    .await?;
     let ended = (!ended.is_empty())
         .then(|| serde_json::to_value(ended))
         .transpose()

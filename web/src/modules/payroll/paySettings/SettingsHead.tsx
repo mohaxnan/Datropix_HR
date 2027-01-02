@@ -95,7 +95,7 @@ export function SettingsHead({
 }
 
 /** A white card of the settings, with its title and what stands beside it. */
-export function SettingsCard({ id, title, about, icon, action, className, children }: { id: string; title: string; about?: ReactNode; /** Beside the title, for the eye only. */ icon?: ReactNode; action?: ReactNode; className?: string; children?: ReactNode }) {
+export function SettingsCard({ id, title, mark, about, icon, action, className, children }: { id: string; title: string; /** Beside the title, outside of the heading, e.g. an `InfoMark`. */ mark?: ReactNode; about?: ReactNode; /** Before the title, for the eye only. */ icon?: ReactNode; action?: ReactNode; className?: string; children?: ReactNode }) {
   return (
     <section aria-labelledby={id} className={cn('flex flex-col gap-3 rounded-card border border-border bg-card p-4 md:p-6', className)}>
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -106,9 +106,12 @@ export function SettingsCard({ id, title, about, icon, action, className, childr
             </span>
           ) : null}
           <div className="min-w-0">
-            <h2 id={id} className="text-lg font-semibold">
-              {title}
-            </h2>
+            <div className="flex items-center gap-1">
+              <h2 id={id} className="text-lg font-semibold">
+                {title}
+              </h2>
+              {mark}
+            </div>
             {about ? <p className="text-sm text-muted-foreground">{about}</p> : null}
           </div>
         </div>

@@ -646,6 +646,7 @@ async fn approve_check(w: &World, request: &LeaveRequest, last_step: bool) -> Re
         entity_ref: Some(request.id),
         decision: approvals::requests::Decision::Approve,
         last_step,
+        decider: None,
     };
     let answer = leave::approval_check::BalanceGuard
         .check(&mut tx, attempt)
@@ -727,6 +728,7 @@ async fn the_last_approval_is_refused_when_a_recount_outgrows_the_balance() {
                     entity_ref: Some(pending.id),
                     decision: approvals::requests::Decision::Reject,
                     last_step: true,
+                    decider: None,
                 },
             )
             .await

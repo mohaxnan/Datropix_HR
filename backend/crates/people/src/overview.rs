@@ -22,7 +22,7 @@ use crate::insights::{self, ContractDateKind, EmployeeScope};
 pub const ENDING_WITHIN_DAYS: i32 = 90;
 
 /// Citizens of these countries live and work in Saudi Arabia without an iqama.
-const GCC: [&str; 5] = ["ARE", "BHR", "KWT", "OMN", "QAT"];
+pub(crate) const GCC: [&str; 5] = ["ARE", "BHR", "KWT", "OMN", "QAT"];
 
 /// A unit, position, work location or legal entity with its present name.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

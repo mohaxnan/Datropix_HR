@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { InfoMark } from '@/components/ui/info-mark';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import { ItemsCard } from './ItemsCard';
 import { useItemPage } from './useItemPage';
@@ -16,9 +17,21 @@ export function VariableTab({ kind, head, scope, group, onGroupGone, before }: {
         {before}
         <div className="flex flex-col gap-3">
           {tasks.message}
-          <ItemsCard tasks={tasks} kind={kind} section="VARIABLE" add group={group} onGroupGone={onGroupGone}>
-            {group ? <p className="text-sm text-muted-foreground">{t('paySettings.items.groupSwitch.list')}</p> : null}
-          </ItemsCard>
+          <ItemsCard
+            tasks={tasks}
+            kind={kind}
+            section="VARIABLE"
+            add
+            group={group}
+            onGroupGone={onGroupGone}
+            mark={
+              group ? (
+                <InfoMark label={t('paySettings.items.more.info', { name: t(`paySettings.items.card.${kind}`) })}>
+                  <p>{t('paySettings.items.groupSwitch.list')}</p>
+                </InfoMark>
+              ) : undefined
+            }
+          />
           {tasks.dialog}
         </div>
       </div>

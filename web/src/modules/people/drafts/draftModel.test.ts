@@ -81,6 +81,7 @@ describe('what is left', () => {
   });
 
   it('reads the fields of a refusal, those of the contract by their prefix', () => {
+    expect(draftServerErrors([{ field: 'housing_allowance', code: 'ITEM_OFF' }])).toMatchObject({ 'contract.housing_allowance': 'people:contractForm.error.housingOff' });
     expect(
       draftServerErrors([
         { field: 'iqama_number', code: 'DUPLICATE' },

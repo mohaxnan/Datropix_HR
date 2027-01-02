@@ -72,7 +72,7 @@ describe('joining two names', () => {
     // Only names of the same kind that are in use.
     expect(dialog().getAllByRole('option').map((option) => option.textContent)).toEqual(['اختر الاسم', `${TILL} (Till shortage)`]);
     await user.click(dialog().getByRole('button', { name: 'ادمج الاسمين نهائيًا' }));
-    expect(dialog().getByText('هذا الحقل مطلوب.')).toBeInTheDocument();
+    expect(dialog().getByText('الحقل مطلوب')).toBeInTheDocument();
     await user.selectOptions(dialog().getByLabelText(/الاسم الذي يبقى/), 'NAME_DEMO1');
     const preview = within(await dialog().findByRole('region', { name: 'ما سيحدث عند الدمج' }));
     expect(preview.getByText(`البنود التي تنتقل إلى الاسم «${TILL}» في المسيرات المفتوحة: 2.`)).toBeInTheDocument();
