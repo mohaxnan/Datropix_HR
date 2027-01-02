@@ -143,8 +143,8 @@ export function RequestLoanDialog({
 
   const plan = values.by === 'count' ? byCount : amount && monthly && monthly <= amount && month ? monthlyPlan(amount, monthly, values.first_month) : [];
 
-  const plain = validateLoan(values, { onBehalf, currentMonth }).body;
-  const body = plain && { ...plain, ...requestedPayout(choice, values) };
+  // How it is paid out changes nothing of what the preview says, so the preview is asked without it.
+  const body = validateLoan(values, { onBehalf, currentMonth }).body;
   const key = body ? JSON.stringify(body) : null;
   const [preview, setPreview] = useState<{ key: string; data: LoanPreview } | null>(null);
   const [agreedTo, setAgreedTo] = useState<string | null>(null);
@@ -195,13 +195,13 @@ export function RequestLoanDialog({
     let needed = preview?.key === key ? preview.data : null;
     if (!needed) {
       // Never sent before he could read that his consent is asked for, or how the loan would be paid out.
-      const before = await callApi(() => loansApi.preview(client, body));
+      const before = await callApi(() => loansApi.preview(client, written));
       if (!before.ok) {
         setSaving(false);
         return refused(before.failure);
       }
       needed = before.data;
-      setPreview({ key: JSON.stringify(body), data: needed });
+      setPreview({ key: JSON.stringify(written), data: needed });
       const offers = needed.payout ?? null;
       setPayout({ of: payoutOf, choice: offers });
       if (offers && !choice) {

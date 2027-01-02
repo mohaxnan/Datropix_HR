@@ -58,7 +58,7 @@ describe('request form', () => {
 
   it('builds the body from Arabic-Indic digits', () => {
     const { errors, body } = validateLoan(
-      { employee_id: 'e1', loan_type_id: 't1', kind: 'LOAN', amount: '٣٠٠٠٫٥٠', by: 'count', installments: '٦', monthly: '', first_month: '2027-01', note: ' سفر ', guarantors: '' },
+      { employee_id: 'e1', loan_type_id: 't1', kind: 'LOAN', amount: '٣٠٠٠٫٥٠', by: 'count', installments: '٦', monthly: '', first_month: '2027-01', note: ' سفر ', guarantors: '', payout_way: '', payout_due_on: '', files: '' },
       { ...ctx, onBehalf: true },
     );
     expect(errors).toEqual({});

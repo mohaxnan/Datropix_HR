@@ -137,7 +137,10 @@
       "gone": "One of the files is no longer there. Remove it and attach it again.",
       "uploading": "Wait until the files are uploaded.",
       "not_uploaded": "One of the files was not uploaded. Upload it again or remove it.",
-      "unusable": "One of the files did not pass the check. Remove it or attach another."
+      "unusable": "One of the files did not pass the check. Remove it or attach another.",
+      "of": "Files of the request: {{kind}}, {{name}}",
+      "about": "Files that came with the loan request. They do not count as a signed consent to the deduction.",
+      "noAccess": "You see only how many files there are. The employee and HR can open them."
     },
     "lost": {
       "notSaved": "The server did not answer, and we checked that the request was not sent. You can send it again.",
@@ -182,8 +185,8 @@
     "amount": "Amount in SAR",
     "effectLabel": "What should the part payment change?",
     "answers": "This payment closes the employee's approved request of {{date}}.",
-    "unread": "The employee's requests and payments could not be read, so an early payment cannot be recorded now. There may be an approved request that the payment must close.",
-    "readAgain": "Read them again",
+    "unread": "The employee's requests could not be read, so an early payment cannot be recorded now. There may be an approved request that the payment must close.",
+    "readAgain": "Read the requests again",
     "donePart": "A payment of {{amount}} SAR is recorded. {{remaining}} SAR is left, as the loan schedule shows.",
     "part": {
       "all": "All that is left outside calculated payroll runs",
@@ -195,7 +198,9 @@
     },
     "reading": "Reading the employee's requests and payments: a payment is recorded on the approved request if there is one.",
     "attaching": "Uploading the file…",
-    "recorded": "The payment is recorded. Its file is being uploaded."
+    "recorded": "The payment is recorded. Its file is being uploaded.",
+    "unreadAll": "The employee's requests and payments could not be read, so an early payment cannot be recorded now. There may be an approved request that the payment must close.",
+    "readAll": "Read them again"
   },
   "conflict": {
     "PAYROLL_BUSY": "Another change is being saved right now, so this change was not saved. Wait a moment, then try again.",

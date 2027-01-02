@@ -2349,3 +2349,8 @@
 - Two siblings with the same `key` leave the old one on the page, with only a console warning: give each its own prefix.
 - `SettingsHistory` takes a `source` for a log that is kept under another entity type.
 - The loans mock has one legal entity; `seedLoanEntities` adds the second.
+## 2027-01-02 — T-0279 S3 web: review of #1029
+- After NETWORK / INTERNAL / SERVICE_UNAVAILABLE (`isUnsure`) never offer "try again" for money: `loans/lostAnswer.ts` looks it up, `useLoanSave(..., look)` locks the button. Test it with `losingAnswers` (`test/lostAnswers.ts`): the mock does the work, the answer is lost.
+- Give the look the state of before the dialog opened, or an equal earlier payment passes for the new one.
+- The payout is left out of the key of the preview: it only comes with the preview, and would ask for a second one.
+- `getResponse` mocks know no rights: `LoansDb.decidesPayout = false` plays who may not say how a loan is paid out.

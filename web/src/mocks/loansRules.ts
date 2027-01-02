@@ -6,7 +6,7 @@ import { isEarlyPayment } from '@/modules/payroll/run/loans/loanPlan';
 import { fileCounts } from './filesHandlers';
 import { changeMonth, loanActor, refreshSkips } from './loanMonths';
 import { SHARE_LIMIT_BP, WAGE, answerConsent, askConsent, bandOf, consentCheck, consentProblem, consentQuestion, heaviest, shareOf, stops } from './loansConsent';
-import { waysOf } from './loanTypeHandlers';
+import { chosenType, ofEntity, waysOf } from './loanTypeHandlers';
 import { type LoansDb, loanUuid } from './loansHandlers';
 
 /**
@@ -62,7 +62,9 @@ export function previewLoan(db: LoansDb, employeeId: string, input: Schemas['Loa
   const share = shareOf(heaviest(plan, open).together);
   const largest = Math.ceil((Math.max(...plan.map((item) => item.amount)) * 10_000) / WAGE);
   let left = input.principal;
+  const payout = payoutChoice(db, { ...input, employee_id: employeeId });
   return {
+    ...(payout ? { payout } : {}),
     eligible: true,
     checks: [{ code: 'INSTALLMENT_SHARE', outcome: share > SHARE_LIMIT_BP ? 'WARN' : 'PASS', actual: share, limit: SHARE_LIMIT_BP, band: bandOf(share) }],
     schedule: plan.map((item) => ({ ...item, balance_after: (left -= item.amount) })),
@@ -191,11 +193,35 @@ function letGo(db: LoansDb, loan: Loan) {
   loan.payout_run_id = null;
 }
 
+/** Two years before or after today. */
+const isNear = (db: LoansDb, day: string) => Math.abs(Date.parse(day) - Date.parse(db.today)) <= 731 * 86_400_000;
+
+/** What the sender of a request may say about its payout (`run_payout::start_of`): nothing about his own. */
+function payoutChoice(db: LoansDb, input: Schemas['LoanInput']): Schemas['LoanPayoutChoice'] | null {
+  const type = chosenType(db, input);
+  const person = db.people.employees.find(({ id }) => id === input.employee_id);
+  if (!type || !person || person.id === db.meEmployeeId || db.decidesPayout === false) return null;
+  const { payout_ways, default_payout } = ofEntity(db, type, person.legal_entity_id);
+  return { payout_ways, default_payout };
+}
+
+/** Why the payout of a request is not taken; only the request itself, not its preview, misses a due date. */
+export function payoutProblem(db: LoansDb, input: Schemas['LoanInput'], sending = false): Refusal | null {
+  const { payout_way: way, payout_due_on: due } = input;
+  const choice = payoutChoice(db, input);
+  if (!choice && db.decidesPayout === false && (way || due)) return new Refusal(403, []);
+  if (!choice) return way ? invalid('payout_way', 'OWN_LOAN') : due ? invalid('payout_due_on', 'OWN_LOAN') : null;
+  if (way && !choice.payout_ways.includes(way)) return invalid('payout_way', 'NOT_ALLOWED');
+  if (due && (way ?? choice.default_payout) === 'IN_RUN') return invalid('payout_due_on', 'NOT_ALLOWED');
+  if (due && !isNear(db, due)) return invalid('payout_due_on', 'OUT_OF_RANGE');
+  return sending && way === 'OUTSIDE' && !due ? invalid('payout_due_on', 'REQUIRED') : null;
+}
+
 function setPayoutWay(db: LoansDb, loan: Loan, { payout_way: way, payout_due_on: due }: Schemas['LoanPayoutWayInput']) {
   notOwn(db, loan);
   if (loan.stage !== 'AWAITING_APPROVAL' && loan.stage !== 'AWAITING_PAYOUT') throw conflict('status', 'NOT_AWAITING_PAYOUT');
   if (due && way === 'IN_RUN') throw invalid('payout_due_on', 'NOT_ALLOWED');
-  if (due && due < loan.created_at.slice(0, 10)) throw invalid('payout_due_on', 'OUT_OF_RANGE');
+  if (due && !isNear(db, due)) throw invalid('payout_due_on', 'OUT_OF_RANGE');
   if (way !== loan.payout_way && !waysOf(db, loan).includes(way)) throw invalid('payout_way', 'NOT_ALLOWED');
   const was = loan.payout_due_on ?? null;
   const next = way === 'IN_RUN' ? null : due === undefined ? was : due;

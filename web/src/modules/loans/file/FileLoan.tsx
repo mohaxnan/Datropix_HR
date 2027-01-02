@@ -9,7 +9,7 @@ import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { RiyalText } from '@/modules/payroll/RiyalText';
 import { LoanDetails } from '@/modules/payroll/run/loans/LoanDetails';
 import { CancelLoanDialog, RescheduleDialog } from '../ChangeDialogs';
-import { LOAN_PAPER_OWNER_TYPE, mayOpenPapers } from '../LoanPapers';
+import { LOAN_PAPER_OWNER_TYPE, RequestFilesButton, hasRequestFiles, mayOpenPapers } from '../LoanPapers';
 import { AddToLoanDialog } from '../LoanWords';
 import { loansApi } from '../loansApi';
 import { loanActions, payoutWayChange } from '../loansModel';
@@ -114,6 +114,12 @@ export function FileLoan({ loan, whose, name, own, known, onLoan, onClose }: { l
                     />
                   ) : null}
                 </div>
+                {papers && hasRequestFiles(loan) ? (
+                  <div className="flex flex-wrap items-center gap-2 text-sm">
+                    <span className="text-muted-foreground">{t('request.files.field')}</span>
+                    <RequestFilesButton loan={loan} name={name} own={own} onClosed={() => void readAgain()} />
+                  </div>
+                ) : null}
               </section>
             ) : null,
           settlements: (waiting) => (

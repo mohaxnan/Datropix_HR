@@ -4,8 +4,9 @@
 
 **Checked:** full web suite 271 files, 4886 tests passed; tsc, lint, build, bundle budget. On mock data only. Pictures in Arabic and English, wide and phone (not in the repo).
 
-**Not done:** see "Open" in the log of the card. No real server. The reference was compared with its written description only.
+**Not done:** see "Open" in the log of the card. No real server. The list was compared with pictures of the reference, its form for a new loan with the captured code.
 
 ## HANDOFF
 - Draft PR #1029, on #1026, with the server branch #1030 (acd07a2b0) merged in. If #1030 changes, merge it again and regenerate nothing by hand.
 - Next: independent review, then a run on a real server with a settlement file and a guarantor.
+- Later the same day: review rows q1029-1 to -6 and q1030-8 fixed, payout way, due date and files in the form of a new loan (server 486da1ed4 merged). Open for a server builder: the idempotency key, see the card.

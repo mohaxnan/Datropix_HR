@@ -128,7 +128,7 @@ export function EmployeeLoans({ person }: { person: FilePerson }) {
   );
 }
 
-const COLUMNS = ['kind', 'amount', 'repaid', 'rest', 'monthly', 'first', 'last', 'way', 'status'] as const;
+const COLUMNS = ['kind', 'amount', 'monthly', 'rest', 'repaid', 'first', 'last', 'way', 'status'] as const;
 const MONEY: ReadonlySet<string> = new Set(['amount', 'repaid', 'rest', 'monthly']);
 
 function LoansTable({ loans, caption, titleOf, edits, onOpen }: { loans: readonly Loan[]; caption: string; titleOf: (loan: Loan) => string; edits: (loan: Loan) => boolean; onOpen: (id: string) => void }) {
@@ -241,6 +241,7 @@ function Payouts({ loans, caption, titleOf }: { loans: readonly Loan[]; caption:
                 </td>
                 <td className={tdClasses} data-label={t('payout.due')}>
                   {loan.payout_due_on ? dates.civil(loan.payout_due_on) : '—'}
+                  {loan.payout_due_on && !loan.disbursement && (loan.status === 'PENDING' || loan.status === 'ACTIVE') ? <span className="block text-xs text-muted-foreground">{t('payout.notPaid')}</span> : null}
                 </td>
                 <td className={tdClasses} data-label={t('inFile.payouts.paidOn')}>
                   {loan.disbursement ? dates.civil(loan.disbursement.paid_on) : '—'}

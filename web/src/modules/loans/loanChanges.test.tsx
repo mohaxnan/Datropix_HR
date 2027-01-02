@@ -1,10 +1,11 @@
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { holdInRun } from '@/mocks/loansHandlers';
 import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
 import { renderScreen } from '@/test/fakeApi';
+import { posts } from '@/test/lostAnswers';
 import { LoanPage } from './LoanPage';
 import { ALL, HR, mockApi } from './loans.testApi';
 
@@ -203,5 +204,56 @@ describe('who may change a loan that is being repaid', () => {
     await screen.findByRole('link', { name: /^Back to/ });
     for (const name of ['Early settlement', 'Postpone installments', 'Reschedule']) expect(screen.queryByRole('button', { name })).toBeNull();
     if (permissions === ALL) expect(await screen.findByText(/^This is your own loan, so you cannot change it/)).toBeInTheDocument();
+  });
+});
+
+describe('the answer of a change is lost (q1029-1)', () => {
+  async function postpone(api: Api) {
+    const { user } = open(api, REPAYING);
+    await user.click(await button('Postpone installments'));
+    const dialog = await dialogOf('Postpone installments');
+    await user.click(dialog.getByRole('checkbox', { name: /^Installment 4/ }));
+    await user.type(dialog.getByLabelText(/^Reason/), REASON);
+    return { dialog, press: () => user.click(dialog.getByRole('button', { name: 'Postpone the chosen installments' })) };
+  }
+
+  it('the schedule is another one now: nothing can be sent again from the dialog', async () => {
+    const api = mockApi([], { ...HR, lost: posts('/postpone') });
+    const { dialog, press } = await postpone(api);
+    await press();
+    expect(await dialog.findByText(/the schedule of the loan changed after you sent/)).toBeInTheDocument();
+    expect(dialog.getByRole('button', { name: 'Postpone the chosen installments' })).toBeDisabled();
+    expect(api.db.loans[REPAYING]!.schedule_version).toBe(2);
+  });
+
+  it('the same schedule: it says that nothing was recorded, and the next press saves', async () => {
+    let down = true;
+    const api = mockApi([http.post('*/v1/loans/:id/postpone', () => (down ? HttpResponse.error() : undefined))], HR);
+    const { dialog, press } = await postpone(api);
+    await press();
+    expect(await dialog.findByText(/we checked that nothing was recorded/)).toBeInTheDocument();
+    down = false;
+    await press();
+    expect(await screen.findByText(/^Postponed\./)).toBeInTheDocument();
+    expect(api.db.loans[REPAYING]!.schedule_version).toBe(2);
+  });
+
+  it("an early payment on the loan's own page is recorded once; its failed file is a warning that says where to add it (q1029-3)", async () => {
+    const api = mockApi([], { ...HR, lost: posts('/settle') });
+    const loan = api.db.loans[REPAYING]!;
+    const { user } = open(api, REPAYING);
+    await user.click(await button('Early settlement'));
+    const dialog = await dialogOf('Settle the loan early');
+    await waitFor(() => expect(dialog.getByLabelText(/^Payment date/)).toBeEnabled());
+    await user.click(dialog.getByRole('radio', { name: 'A part of it' }));
+    await user.type(dialog.getByLabelText(/^Amount in SAR/), '2000');
+    await user.type(dialog.getByLabelText(/^Payment date/), api.db.today);
+    await user.selectOptions(dialog.getByLabelText(/^Payment method/), 'CASH');
+    await user.upload(dialog.getByLabelText(/^File of the payment/), new File(['%PDF-1.7 synthetic'], 'receipt.pdf', { type: 'application/pdf' }));
+    await user.click(dialog.getByRole('button', { name: 'Record payment' }));
+    // This server keeps no files.
+    const said = await screen.findByText(/Add it in the employee's file: open the loan in the pay tab/);
+    expect(said.closest('[class*="warning"]')).not.toBeNull();
+    expect(api.db.settlements.get(loan.id)).toHaveLength(1);
   });
 });

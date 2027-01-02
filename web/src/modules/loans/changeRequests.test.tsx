@@ -277,7 +277,7 @@ describe('HR records the payment of an approved request', () => {
     broken = true;
     await pay(api, user, dialog);
     // Refused as out of date; the requests cannot be read again, so nothing can be sent.
-    const again = await dialog.findByRole('button', { name: 'Read the requests again' });
+    const again = await dialog.findByRole('button', { name: 'Read them again' });
     expect(loan.stage).toBe('REPAYING');
     broken = false;
     await user.click(again);

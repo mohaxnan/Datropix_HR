@@ -4,12 +4,12 @@ import { http, HttpResponse, type RequestHandler } from 'msw';
 import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
 import type { Loan, LoanInput, LoanInstallment } from '@/modules/loans/loanTypes';
 import { MAX_INSTALLMENTS, MAX_PRINCIPAL, MIN_PRINCIPAL, NOTE_MAX, requestedPlan } from '@/modules/loans/loansModel';
-import { type FilesDb, fileCounts } from './filesHandlers';
+import { type FilesDb, fileCounts, takeFiles } from './filesHandlers';
 import { type LoanEntitiesMock, createLoanEntities, loanEntityHandlers } from './loanEntityHandlers';
 import { type LoanTypesMock, chosenType, createLoanTypes, loanTypeHandlers, ofEntity, waysOf } from './loanTypeHandlers';
 import type { LoanRuns } from './loanMonths';
 import { consentCheck, consentProblem, putAnswer, stops } from './loansConsent';
-import { Refusal, actOnLoan, isFree, previewLoan, record, refresh, sumOf } from './loansRules';
+import { Refusal, actOnLoan, isFree, payoutProblem, previewLoan, record, refresh, sumOf } from './loansRules';
 import { type PeopleDb, createPeopleDb } from './peopleData';
 
 /**
@@ -50,6 +50,8 @@ export interface LoansDb {
   asked: Set<string>;
   /** The employee a request without `employee_id` is for (the signed-in user; `/v1/leave/me`). */
   meEmployeeId: string;
+  /** False = the signed-in user may neither pay out nor manage loans: he says nothing about a payout. */
+  decidesPayout?: boolean;
   /** The payroll runs, once {@link linkRunLoans} joined the two mocks (T-0279). */
   runs?: LoanRuns;
   /** The skip an installment had been added for before its own month was skipped, by the later skip. */
@@ -71,10 +73,10 @@ function build(db: LoansDb, employeeId: string, input: Omit<LoanInput, 'employee
     first_month: input.first_month,
     status: approved ? 'ACTIVE' : 'PENDING',
     stage: 'AWAITING_APPROVAL',
-    payout_way: chosenType(db, input)?.default_payout ?? 'OUTSIDE',
+    payout_way: input.payout_way ?? chosenType(db, input)?.default_payout ?? 'OUTSIDE',
     payout_ways: [],
     payout_run_id: null,
-    payout_due_on: null,
+    payout_due_on: input.payout_due_on ?? null,
     disbursement: paid
       ? { paid_on: '2026-12-01', method: 'BANK_TRANSFER', reference: `TRX-${1000 + db.seq}`, note: null, recorded_at: T0 }
       : null,
@@ -228,10 +230,16 @@ export const loanGuard =
     return loan ? consentProblem(db, loan) : null;
   };
 
-/** Who adds and removes signed papers: nobody removes one of his own loan, a closed loan takes no change. */
+/** The counts a loan carries: of its signed papers, and of the files that came with the request. */
+export function countsOf(db: LoansDb, loan: Loan): Pick<Loan, 'file_count' | 'unusable_file_count' | 'request_file_count' | 'unusable_request_file_count'> {
+  const sent = fileCounts(db.files, 'loan_request_file', loan.id);
+  return { ...fileCounts(db.files, 'loan_paper', loan.id), request_file_count: sent.file_count, unusable_request_file_count: sent.unusable_file_count };
+}
+
+/** Who adds and removes signed papers and files of the request: nobody removes one of his own loan, a closed loan takes no change. */
 export function linkLoanPapers(db: LoansDb, files: FilesDb): void {
   db.files = files;
-  files.modules.loan_paper = (id, action) => {
+  files.modules.loan_paper = files.modules.loan_request_file = (id, action) => {
     const loan = db.loans.find((candidate) => candidate.id === id);
     if (!loan) return { status: 404 };
     if (action === 'open' || action === 'check') return null;
@@ -347,7 +355,7 @@ export function createLoansHandlers(db: LoansDb): RequestHandler[] {
   };
   const withCheck = (loan: Loan): Loan => {
     const check = consentCheck(db, loan);
-    return { ...loan, payout_ways: waysOf(db, loan), ...fileCounts(db.files, 'loan_paper', loan.id), ...(check ? { consent_check: check } : {}) };
+    return { ...loan, payout_ways: waysOf(db, loan), ...countsOf(db, loan), ...(check ? { consent_check: check } : {}) };
   };
   return [
     ...loanTypeHandlers(db),
@@ -357,7 +365,10 @@ export function createLoansHandlers(db: LoansDb): RequestHandler[] {
       const type = typeRefusal(db, input);
       if (type) return type;
       const problems = problemsOf(db, input);
-      return problems.length > 0 ? error(422, 'VALIDATION_FAILED', problems) : HttpResponse.json(previewLoan(db, input.employee_id ?? db.meEmployeeId, input));
+      if (problems.length > 0) return error(422, 'VALIDATION_FAILED', problems);
+      const payout = payoutProblem(db, input);
+      if (payout) return error(payout.status, CODES[payout.status]!, payout.details);
+      return HttpResponse.json(previewLoan(db, input.employee_id ?? db.meEmployeeId, input));
     }),
     http.get('*/v1/loans/missing-consent', () => {
       const items = db.loans.flatMap((loan): Schemas['LoanMissingConsent'][] => {
@@ -394,6 +405,11 @@ export function createLoansHandlers(db: LoansDb): RequestHandler[] {
       if (type) return type;
       const problems = problemsOf(db, input);
       if (problems.length > 0) return error(422, 'VALIDATION_FAILED', problems);
+      const payout = payoutProblem(db, input, true);
+      if (payout) return error(payout.status, CODES[payout.status]!, payout.details);
+      const ids = input.file_ids ?? [];
+      const wrong = db.files && ids.length > 0 ? takeFiles(db.files, 'loan_request_file', loanUuid('a0000000', db.seq + 1), ids) : [];
+      if (wrong.length > 0) return error(400, 'VALIDATION_FAILED', wrong.map(({ id, code }) => ({ field: `file_ids[${ids.indexOf(id)}]`, code })));
       const employeeId = input.employee_id ?? db.meEmployeeId;
       const loan = build(db, employeeId, input, false);
       // Nobody agrees for somebody else.
@@ -401,7 +417,7 @@ export function createLoansHandlers(db: LoansDb): RequestHandler[] {
         db.consents.set(loan.id, Math.max(...loan.installments.map((item) => item.amount)));
         loan.consent_at = new Date().toISOString();
       }
-      return HttpResponse.json({ ...loan, consent_check: consentCheck(db, loan) }, { status: 201 });
+      return HttpResponse.json({ ...loan, ...countsOf(db, loan), consent_check: consentCheck(db, loan) }, { status: 201 });
     }),
     ...ON_ONE_LOAN.map(([method, path, status]) =>
       http[method](`*/v1/loans/:loanId${path}`, async ({ params, request }) => {
@@ -410,7 +426,7 @@ export function createLoansHandlers(db: LoansDb): RequestHandler[] {
         const text = method === 'post' ? await request.text() : '';
         try {
           const answer = actOnLoan(db, loan, `${method} ${path}`, text ? JSON.parse(text) : null, String((params as Record<string, unknown>).requestId ?? (params as Record<string, unknown>).skipId ?? ''));
-          const counts = 'principal' in answer && 'installments' in answer ? fileCounts(db.files, 'loan_paper', loan.id) : {};
+          const counts = 'principal' in answer && 'installments' in answer ? countsOf(db, loan) : {};
           const check = 'principal' in answer && 'installments' in answer ? consentCheck(db, loan) : undefined;
           return HttpResponse.json({ ...answer, ...counts, ...(check ? { consent_check: check } : {}) }, { status });
         } catch (refused) {

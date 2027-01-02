@@ -120,7 +120,7 @@ export function SettleDialog({
       hasErrors={Object.keys(errors).length > 0 || fileProblem !== null}
       onClose={onClose}
       onSubmit={submit}
-      submitLabel={t(unread ? 'settle.readAgain' : doubt === 'unknown' ? 'lost.look' : 'settle.confirm')}
+      submitLabel={t(unread ? 'settle.readAll' : doubt === 'unknown' ? 'lost.look' : 'settle.confirm')}
     >
       {attaching ? (
         <InlineMessage tone="success" role="status">
@@ -141,7 +141,7 @@ export function SettleDialog({
       {reading ? <InlineMessage tone="info">{t('settle.reading')}</InlineMessage> : null}
       {unread ? (
         <InlineMessage tone="danger" role="alert">
-          {t('settle.unread')}
+          {t('settle.unreadAll')}
         </InlineMessage>
       ) : null}
     </FormDialog>

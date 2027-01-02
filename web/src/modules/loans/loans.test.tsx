@@ -207,9 +207,10 @@ describe('HR loans list', () => {
     await user.selectOptions(within(dialog).getByLabelText(/^Employee/), people.employees[4]!.id);
     await user.type(within(dialog).getByLabelText(/Amount in SAR/), '١٢٠٠');
     await user.type(within(dialog).getByLabelText(/Number of monthly installments/), '2');
+    await user.type(await within(dialog).findByLabelText(/^Due date of the payment/), '2026-12-20');
     await user.click(within(dialog).getByRole('button', { name: 'Send request' }));
     await waitFor(() => expect(db.loans).toHaveLength(5));
-    expect(db.loans[4]).toMatchObject({ employee_id: people.employees[4]!.id, principal: 120_000 });
+    expect(db.loans[4]).toMatchObject({ employee_id: people.employees[4]!.id, principal: 120_000, payout_way: 'OUTSIDE', payout_due_on: '2026-12-20' });
   });
 
   it('shows the denied state on 403, or what can still be done here', async () => {
