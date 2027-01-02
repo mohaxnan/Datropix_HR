@@ -1494,7 +1494,7 @@ Branch `task/T-0280-s7h-who-changed-web`, on part 4 (#1123). Draft PR, waits for
 
 ### S7 web, part 6: a raise or a correction, closed months left unpaid, telling people (claude-web, 2027-01-02)
 
-Branch `task/T-0280-s7j-kind-and-tell-web`, on part 5 (#1126), with the server of #1108 and #1119. Draft PR, waits for CI and one reviewer.
+Branch `task/T-0280-s7j-kind-and-tell-web`, on part 5 (#1126), with the server of `task/T-0280-joined-0171`. Draft PR, waits for CI and one reviewer.
 
 - "Edit salary" asks for the kind: a raise, a correction, or not said (the default; nobody has to choose). A correction starts in the open payroll month only; the form says so before anything is sent.
 - A date in closed months gives a choice: their differences are paid (as before, shown before saving), or they are not paid, with a reason of 10 to 300 characters. Then the raise starts on the first open day, and the day it was agreed from goes with it. The form says who reads the reason. If a month is closed meanwhile, nothing is saved and the new first day is shown.
@@ -1502,5 +1502,6 @@ Branch `task/T-0280-s7j-kind-and-tell-web`, on part 5 (#1126), with the server o
 - The form and this list ship together (q1108-4).
 - The history says the kind and that closed months are not paid. From there HR tells chosen people that the pay changed: the day only. The dialog says that everybody chosen learns of the change, and afterwards who was told, who has no user, and who may open the paper. After a lost answer it can be sent again, nobody is told twice.
 - The notice opens the history for HR; about his own pay it has no link, because no page of his shows it.
+- After the review of #1126: q1126-1 (the author does not vanish for an allowance outside the company's list), q1126-2 (the days of a second change count since the first), q1126-3 (a leaver whom only an earlier open run still covers).
 - Small gap: the list gives an allowance only as `allowance:<code>`. One that is in no payslip of the run shows its code.
 - Tests: `run/salary/changeKind.test.tsx`, `people/job/decisionPapers.test.tsx`, `notifications.test.tsx`, `salaryModel.test.ts`. Pictures in Arabic and English at 1440 and in Arabic at 390 (not in the repo), on mock data. Not run: the full suite, the build, CI, a real server.

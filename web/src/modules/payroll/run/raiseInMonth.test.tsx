@@ -124,6 +124,9 @@ describe('a raise inside the month, paid from its day', () => {
     expect(line).toMatchObject({ amount: -Math.round((150_000 * 10 + 50_000 * 10) / length), quantity: 20 });
     const drawer = await openDrawer(api, line.amount);
     expect(drawer.getAllByRole('row', { name: /^الراتب الأساسي/ }).map(figures)).toEqual([[api.before, api.before + 100_000], [api.before + 100_000, api.before + 150_000]].map((pair) => pair.map((one) => formatSar(one))));
+    // The days of the second one count since the first (q1126-2).
+    expect(drawer.getAllByText(/^أيامه قبل هذا التغيير: /)).toHaveLength(1);
+    expect(drawer.getAllByText(/^من التغيير الذي قبله إلى هذا التغيير: /)).toHaveLength(1);
   });
 
   it('a payslip that does not name its changes says the salary of each part of the month, as before', async () => {
@@ -200,5 +203,8 @@ describe('its lines in the model', () => {
     const read = (now: number) => ({ facts: { salary_changes: [{ ...change, items: [{ ...change.items[0]!, now }], recorded: [record] }] } }) as unknown as Parameters<typeof recordsOf>[0];
     expect(recordsOf(read(20), change)).toEqual([record]);
     expect(recordsOf(read(30), change)).toEqual([]);
+    // The list of the run does not name an allowance outside the company's list, the one payslip does (q1126-1).
+    const unnamed = { ...change, items: [{ ...change.items[0]!, name_ar: null, name_en: null }] };
+    expect(recordsOf(read(20), unnamed)).toEqual([record]);
   });
 });

@@ -34,10 +34,10 @@ export function SalaryChanges({ runId, payslip, changes, labelOf }: { runId: str
         {t('salaryChanges.title')}
       </h3>
       <ol className="flex flex-col gap-3">
-        {changes.map((change) => (
+        {changes.map((change, index) => (
           <li key={change.effective_from} className="flex flex-col gap-2 rounded-card border border-border px-3.5 py-3" data-salary-change={change.effective_from}>
             <p className="font-semibold">{t('salaryChanges.from', { date: dates.civil(change.effective_from) })}</p>
-            <p className="text-muted-foreground">{t('salaryChanges.daysBefore', { days: t('payslip.days', { count: change.days }) })}</p>
+            <p className="text-muted-foreground">{t(index > 0 ? 'salaryChanges.daysSince' : 'salaryChanges.daysBefore', { days: t('payslip.days', { count: change.days }) })}</p>
             {change.days_without_contract > 0 ? <p className="text-muted-foreground">{t('salaryChanges.noContract', { days: t('payslip.days', { count: change.days_without_contract }) })}</p> : null}
             <table data-own-rows="" className="w-full">
               <thead className="text-xs text-muted-foreground">

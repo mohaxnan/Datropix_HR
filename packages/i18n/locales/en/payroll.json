@@ -6025,7 +6025,7 @@
     "paidHere": "It is on the payslip of this run.",
     "paidThere": "It is on the payslip of another run",
     "notYetPaid": "It is on no payslip yet. The first run that is calculated with this employee in it takes it.",
-    "leftUnpaid": "It is on no payslip, and the employee left before the month of this run. The final settlement pays it.",
+    "leftUnpaid": "It is on no payslip, and the employee left before the month of this run. Neither this run nor a later one pays it. The final settlement asks for it.",
     "by": "{{name}}, {{at}}",
     "changed": "The joining date, the pay or the attendance sheet changed after the decision, so no run pays it. Take the decision back, then decide again.",
     "pay": "Pay it with payroll",
@@ -6074,6 +6074,7 @@
     "title": "Changes of the salary in this month",
     "from": "From {{date}}",
     "daysBefore": "Days before this change: {{days}}",
+    "daysSince": "Days from the change before it to this one: {{days}}",
     "noContract": "Days without a contract before it: {{days}}. They are not in the days above.",
     "entered": "Entered: {{names}}"
   },

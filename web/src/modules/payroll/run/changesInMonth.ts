@@ -11,9 +11,10 @@ export function changesBehind(facts: Pick<Payslip['facts'], 'salary_changes'>, l
 
 /**
  * Who entered this change, from the one payslip that was read for it. None when that payslip is of a later calculation with other
- * amounts: then it is another change.
+ * amounts: then it is another change. Names are not compared: only the one payslip names an allowance outside the company's list (q1126-1).
  */
 export function recordsOf(read: Pick<Payslip, 'facts'>, change: SalaryChangeOfMonth): SalaryRecord[] {
   const same = (read.facts.salary_changes ?? []).find(({ effective_from }) => effective_from === change.effective_from);
-  return same && JSON.stringify(same.items) === JSON.stringify(change.items) ? same.recorded : [];
+  const amounts = ({ items }: SalaryChangeOfMonth) => JSON.stringify(items.map(({ code, before, now }) => [code, before, now]));
+  return same && amounts(same) === amounts(change) ? same.recorded : [];
 }

@@ -24,19 +24,22 @@ export const waits = ({ decision }: LateJoiner): boolean => decision === null ||
 
 type OfRun = Pick<PayrollRun, 'status' | 'month'>;
 
-/** Decided to be paid, on no payslip yet, and he left before the month of this run: no run takes him any more, his settlement asks for it (q1123-5). */
-export const leftUnpaid = ({ decision, left_on }: Pick<LateJoiner, 'decision' | 'left_on'>, { month }: Pick<OfRun, 'month'>): boolean =>
-  decision?.decision === 'PAY' && !decision.paid_in_run_id && left_on !== null && left_on < `${month}-01`;
+/** He left before the month of this run, so it does not take him. An earlier run that is still open may (q1126-3). */
+const leftBefore = ({ left_on }: Pick<LateJoiner, 'left_on'>, { month }: Pick<OfRun, 'month'>): boolean => left_on !== null && left_on < `${month}-01`;
+
+/** Decided to be paid, on no payslip yet, and he left before the month of this run: neither it nor a later one takes him, his settlement asks for it (q1123-5). */
+export const leftUnpaid = (item: Pick<LateJoiner, 'decision' | 'left_on'>, run: Pick<OfRun, 'month'>): boolean =>
+  item.decision?.decision === 'PAY' && !item.decision.paid_in_run_id && leftBefore(item, run);
 
 /**
  * Where the overtime and additions of that month are entered, which are not in the amount. `nowhere`: they are not in it, and this run is
- * closed (q1123-6). Null = nothing is said: the month is paid in another way, or cannot be worked out.
+ * closed (q1123-6) or does not take him. Null = nothing is said: the month is paid in another way, or cannot be worked out.
  */
 export function byHandIn(item: Pick<LateJoiner, 'problem' | 'decision' | 'left_on'>, run: OfRun): 'run' | 'settlement' | 'nowhere' | null {
   const { problem, decision } = item;
   if (decision?.decision === 'IN_SETTLEMENT' || (!decision && problem === 'LEFT') || leftUnpaid(item, run)) return 'settlement';
   if (problem || decision?.decision === 'PAID_OTHERWISE') return null;
-  if (isOpenRun(run)) return 'run';
+  if (isOpenRun(run) && !leftBefore(item, run)) return 'run';
   return decision ? 'nowhere' : null;
 }
 

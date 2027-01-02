@@ -233,10 +233,10 @@ describe('the rules of the answer', () => {
     expect(byHandIn(one('LEFT'), open)).toBe('settlement');
     expect(byHandIn(one('LEFT', decided('PAID_OTHERWISE')), open)).toBeNull();
     expect(byHandIn(one(null, decided('IN_SETTLEMENT')), locked)).toBe('settlement');
-    // He left before the month of this run, or inside it, or a run paid him already.
+    // He left before the month of this run, or inside it, or an earlier run has it: this one does not take him (q1126-3).
     expect(byHandIn(one(null, decided('PAY'), '2026-11-30'), open)).toBe('settlement');
     expect(byHandIn(one(null, decided('PAY'), '2026-12-10'), open)).toBe('run');
-    expect(byHandIn(one(null, decided('PAY', { paid_in_run_id: 'r' }), '2026-11-30'), open)).toBe('run');
+    expect(byHandIn(one(null, decided('PAY', { paid_in_run_id: 'r' }), '2026-11-30'), open)).toBe('nowhere');
   });
   it('a lost answer: a month that left the list is not taken for one whose decision was taken back', () => {
     const item = { employee: { id: 'a' }, month: '2026-11', decision: decided('PAY') } as LateJoiner;
