@@ -22,11 +22,11 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use chrono::{DateTime, Duration, NaiveDate, Utc};
+use chrono::{DateTime, Duration, Months, NaiveDate, Utc};
 use db::TenantTx;
 use kernel::{AppError, ErrorCode, Timestamp};
 use people::directory::EmployeeFacts;
-use people::entities::{EntityHistory, entity_histories};
+use people::entities::entity_histories;
 use sqlx::Row;
 use uuid::Uuid;
 
@@ -34,11 +34,16 @@ use super::days::SheetDay;
 use super::switches;
 use super::value::{Effect, with_short};
 use super::{
-    SheetDayValue, SheetDifferenceCause, Stored, Version, last_day, members_of, refusal,
+    Places, SheetDayValue, SheetDifferenceCause, Stored, Version, last_day, members_of, refusal,
     stored_columns, to_stored,
 };
 use crate::report::{compute_days, week_start};
 use crate::{AbsenceCalendar, query_failed};
+
+/// The last day on which a sheet can begin its month and still hold `day`.
+fn sheets_until(day: NaiveDate) -> NaiveDate {
+    day.checked_add_months(Months::new(1)).unwrap_or(day)
+}
 
 // --- locks ----------------------------------------------------------------------------------------
 
@@ -160,7 +165,8 @@ pub(super) async fn people_on(tx: &mut TenantTx, version: Uuid) -> Result<Vec<Uu
     .map_err(query_failed("read the people of a confirmed sheet"))
 }
 
-/// The confirmed sheets of `entities` whose month is in `from..=to`, locked against other writers.
+/// The confirmed sheets of `entities` whose month is in `from..=to`, locked against other writers. A day can stand on a sheet of the
+/// month after its own (T-0288 S2): the caller asks until [`sheets_until`].
 async fn lock_confirmed(
     tx: &mut TenantTx,
     entities: &BTreeSet<Uuid>,
@@ -175,7 +181,7 @@ async fn lock_confirmed(
          JOIN time_sheet_versions v ON v.tenant_id = s.tenant_id AND v.id = s.current_version_id \
          WHERE s.tenant_id = $1 AND s.legal_entity_id = ANY($2) \
            AND s.month BETWEEN date_trunc('month', $3::date)::date AND $4 \
-         ORDER BY s.legal_entity_id, s.month FOR NO KEY UPDATE OF s"
+         ORDER BY s.legal_entity_id, s.month, s.pay_group_id NULLS FIRST FOR NO KEY UPDATE OF s"
     ))
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(entities)
@@ -316,8 +322,9 @@ fn verdict(now: &SheetDay, version: &Version, known: &Known, whole: bool) -> Ver
 
 /// Days to judge again on one confirmed sheet.
 pub(super) struct Judged<'a> {
-    /// The legal entity of the sheet: only the days it employed them on are judged.
-    pub entity: Uuid,
+    /// The sheet and who stands on it: only their days on it are judged.
+    pub sheet: (Uuid, NaiveDate),
+    pub places: &'a Places,
     pub people: &'a [EmployeeFacts],
     pub from: NaiveDate,
     pub to: NaiveDate,
@@ -357,9 +364,10 @@ async fn judge(
             ..*version
         };
         for day in computed.get(&employee).into_iter().flatten() {
-            let here = histories
-                .get(&employee)
-                .is_some_and(|history| history.on(day.date) == judged.entity);
+            let here = histories.get(&employee).is_some_and(|history| {
+                let places = judged.places;
+                places.here(judged.sheet, employee, history, day.date)
+            });
             if !here {
                 continue;
             }
@@ -488,10 +496,10 @@ pub async fn fact_changed(
     let histories = entity_histories(tx, &people).await?;
     let entities: BTreeSet<Uuid> = histories
         .values()
-        .flat_map(|history| history.between(first, last))
+        .flat_map(|history| history.between(first, sheets_until(last)))
         .collect();
     share(tx, &entities).await?;
-    let sheets = lock_confirmed(tx, &entities, first, last).await?;
+    let sheets = lock_confirmed(tx, &entities, first, sheets_until(last)).await?;
     if sheets.is_empty() {
         return Ok(());
     }
@@ -499,9 +507,15 @@ pub async fn fact_changed(
         let Some(version) = sheet.version else {
             continue;
         };
+        let places = Places::kept(tx, sheet, &version).await?;
+        let on = (sheet.entity, sheet.month);
         let mine: Vec<EmployeeFacts> = people
             .iter()
-            .filter(|person| employs(&histories, person.id, sheet, first, last))
+            .filter(|person| {
+                histories
+                    .get(&person.id)
+                    .is_some_and(|history| places.any(on, person.id, history, (first, last)))
+            })
             .cloned()
             .collect();
         let spans: Vec<(NaiveDate, NaiveDate)> = mine
@@ -517,9 +531,10 @@ pub async fn fact_changed(
             continue;
         };
         let judged = Judged {
-            entity: sheet.entity,
+            sheet: on,
+            places: &places,
             people: &mine,
-            from: week_start(from).max(sheet.month),
+            from: week_start(from).max(version.counted_from.unwrap_or(sheet.month)),
             to: (week_start(to) + Duration::days(6)).min(sheet.judged_through(&version)),
             cause,
         };
@@ -530,20 +545,6 @@ pub async fn fact_changed(
         .await?;
     }
     Ok(())
-}
-
-/// The legal entity of `sheet` employed him on a day of its month inside `from..=to`.
-fn employs(
-    histories: &HashMap<Uuid, EntityHistory>,
-    employee: Uuid,
-    sheet: &Stored,
-    from: NaiveDate,
-    to: NaiveDate,
-) -> bool {
-    let (from, to) = (from.max(sheet.month), to.min(last_day(sheet.month)));
-    histories
-        .get(&employee)
-        .is_some_and(|history| history.days_in(sheet.entity, from, to).is_some())
 }
 
 /// A public holiday was added, changed or removed on the days `from..=to` (T-0254 S4: a range): everybody
@@ -596,7 +597,7 @@ pub(super) async fn sheets_with_later_days(
          WHERE s.tenant_id = $1 AND s.legal_entity_id = $2 \
            AND ($3::date IS NULL OR s.month < $3) AND (s.month + interval '1 month')::date <= $4 \
            AND s.later_days_version_id IS DISTINCT FROM s.current_version_id \
-           AND v.closed_through < (s.month + interval '1 month')::date - 1 \
+           AND s.pay_group_id IS NULL AND v.closed_through < (s.month + interval '1 month')::date - 1 \
          ORDER BY s.month",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -638,18 +639,21 @@ pub(super) async fn judge_later_days(
         return Ok(0);
     };
     let end = last_day(stored.month);
-    if stored.later_days_judged || version.closed_through >= end {
+    if stored.group.is_some() || stored.later_days_judged || version.closed_through >= end {
         return Ok(0);
     }
     let from = week_start(version.closed_through).max(stored.month);
     // Everybody employed here in those days, and whoever the sheet holds.
-    let mut people = members_of(tx, stored.entity, (from, end)).await?;
+    let places = Places::kept(tx, &stored, &version).await?;
+    let on = (stored.entity, stored.month);
+    let mut people = members_of(tx, (on, &places), (from, end)).await?;
     let employed: HashSet<Uuid> = people.iter().map(|p| p.id).collect();
     let mut missing = people_on(tx, version.id).await?;
     missing.retain(|employee| !employed.contains(employee));
     people.extend(people::directory::employee_facts_of(tx, &missing).await?);
     let judged = Judged {
-        entity: stored.entity,
+        sheet: on,
+        places: &places,
         people: &people,
         from,
         to: end,
@@ -700,7 +704,7 @@ pub(crate) async fn refuse_confirmed_days(
             let last = to.unwrap_or(NaiveDate::MAX);
             let entities = histories
                 .values()
-                .flat_map(|history| history.between(from, last))
+                .flat_map(|history| history.between(from, sheets_until(last)))
                 .collect();
             share(tx, &entities).await?;
             Some(histories)
@@ -712,7 +716,7 @@ pub(crate) async fn refuse_confirmed_days(
         " FROM time_sheets s \
          JOIN time_sheet_versions v ON v.tenant_id = s.tenant_id AND v.id = s.current_version_id \
          WHERE s.tenant_id = $1 AND s.month >= date_trunc('month', $2::date)::date \
-           AND ($3::date IS NULL OR s.month <= $3)"
+           AND ($3::date IS NULL OR s.month <= ($3 + interval '1 month')::date)"
     ))
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(from)
@@ -727,12 +731,18 @@ pub(crate) async fn refuse_confirmed_days(
         };
         let closed = sheet.judged_through(&version);
         let last = to.map_or(closed, |to| to.min(closed));
-        let confirmed = from <= last
-            && histories.as_ref().is_none_or(|histories| {
-                histories
-                    .keys()
-                    .any(|employee| employs(histories, *employee, &sheet, from, last))
-            });
+        let first = from.max(version.counted_from.unwrap_or(sheet.month));
+        let confirmed = first <= last
+            && match histories.as_ref() {
+                None => true,
+                Some(histories) => {
+                    let places = Places::kept(tx, &sheet, &version).await?;
+                    let on = (sheet.entity, sheet.month);
+                    histories.iter().any(|(employee, history)| {
+                        places.any(on, *employee, history, (first, last))
+                    })
+                }
+            };
         if confirmed {
             return Err(refusal(
                 ErrorCode::Conflict,
@@ -778,6 +788,7 @@ mod tests {
             by: Uuid::from_u128(2),
             at: DateTime::UNIX_EPOCH,
             closed_through: date(30),
+            counted_from: None,
             without_effect,
             policy: SheetPolicy {
                 attendance_source: SheetAttendanceSource::ConfirmedSheet,

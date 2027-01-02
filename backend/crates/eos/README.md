@@ -84,13 +84,25 @@ Data comes only through `people::payroll` (contract), `leave::payroll::annual_av
   change `eos.rule.manage`, audited, `expected_version`): two switches (a confirmed attendance sheet is a condition of the
   final / the leave settlement), the least days of leave for leave pay in advance, and per pay group what leave pay is
   counted on.
-- **Stored only.** Nothing calculates or refuses by them yet; `not_in_effect` in every answer says which. The slice that
-  gives a setting its effect takes it out of `NOT_IN_EFFECT`.
+- The condition of the final settlement is in force (next section). The others are **stored only**: `not_in_effect` in every answer says
+  which. The slice that gives a setting its effect takes it out of `NOT_IN_EFFECT`.
 - The least days never decide what is paid at the end of service: unused leave is owed whatever its length (Art. 111;
   `tests/settlement_settings_db.rs` proves it with the largest minimum).
 - Leave pay is counted on the full wage unless a group states otherwise (Art. 109). The basic salary alone is refused. A
   choice that leaves out an allowance somebody has is saved and marked (`below_full_wage`, `left_out[].held`) until a lawyer answered whether it
   may be paid. Allowances are named by item code: HOUSING and OTHER of the contract have no row of their own.
+
+## The attendance sheet of a settlement (T-0290 S-SHEET, migration 0170)
+
+- `settlement_sheets` (`…/settlements/{id}/attendance-sheet`, table `eos_settlement_sheets`): HR asks for the last days of a leaver to be
+  reviewed; whoever confirms attendance confirms them or dismisses the request with a reason, then it can be asked for again. It is a record of
+  the settlement: the last salary takes its days from the monthly sheet.
+- The days come from `payroll::for_settlement::unreviewed_days`: up to the last working day, those no confirmed monthly sheet has (of the
+  group or of the legal entity) and no locked run paid. None = nothing to review.
+- Warnings ATTENDANCE_SHEET_MISSING and ATTENDANCE_SHEET_CHANGED; with the company's condition on, each refuses sending (409). After that a
+  changed day takes nothing back: the settlement says it until it is paid.
+- Nobody confirms his own days, the account owner excepted. When nobody else can (NO_SHEET_REVIEWER), the request is handed to one member who
+  may read the leaver's attendance.
 
 ## The list and its file (T-0290 S-D, migration 0157)
 

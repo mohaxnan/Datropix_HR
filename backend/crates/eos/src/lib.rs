@@ -16,7 +16,8 @@
 //!   notice owed and the Art. 77 compensation on the settlement, and the one recorded payment of a
 //!   CONFIRMED settlement;
 //! - [`settlement_settings`] — what the company states about settlements (T-0290, migration 0156);
-//!   stored, no effect yet;
+//! - [`settlement_sheets`] — the attendance of the last days of a leaver, reviewed for his settlement (T-0290 S-SHEET,
+//!   migration 0170);
 //! - [`settlement_list`] — the list: search, filters, order, and its rows for the Excel file (T-0290);
 //! - [`decision`] — the worker job that applies the approval decision: CONFIRMED (and the loans
 //!   settled) or back to DRAFT;
@@ -36,6 +37,7 @@ pub mod exit_close;
 pub mod exit_lines;
 pub mod exit_list;
 pub mod exit_rules;
+pub mod formula_rules;
 pub mod leavers;
 pub mod reporting;
 pub mod resignation_decision;
@@ -43,11 +45,13 @@ pub mod resignations;
 pub mod rule_versions;
 pub mod rules;
 pub mod settlement_amounts;
+pub mod settlement_formulas;
 pub mod settlement_list;
 pub mod settlement_makers;
 pub mod settlement_payments;
 pub mod settlement_remarks;
 pub mod settlement_settings;
+pub mod settlement_sheets;
 pub mod settlements;
 pub mod wage;
 

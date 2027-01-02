@@ -882,6 +882,10 @@ fn benefit_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             eos::set_settlement_settings
         ))
         .routes(routes!(eos::set_group_leave_pay))
+        // T-0290 S-B: the formulas of a pay group.
+        .routes(routes!(eos::get_settlement_formulas))
+        .routes(routes!(eos::create_settlement_formula_version))
+        .routes(routes!(eos::preview_settlement_formula))
         .routes(routes!(eos::recalculate_eos_settlement))
         .routes(routes!(eos::resolve_eos_settlement_custody))
         .routes(routes!(eos::resolve_eos_settlement_exit_lines))
@@ -896,6 +900,14 @@ fn benefit_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             eos::get_eos_settlement_amount_history,
             eos::set_eos_settlement_amount
         ))
+        // T-0290 S-SHEET: the last days of a leaver, reviewed.
+        .routes(routes!(
+            eos::get_eos_settlement_attendance,
+            eos::ask_eos_settlement_attendance
+        ))
+        .routes(routes!(eos::confirm_eos_settlement_attendance))
+        .routes(routes!(eos::dismiss_eos_settlement_attendance))
+        .routes(routes!(eos::hand_over_eos_settlement_attendance))
         .routes(routes!(eos::add_eos_settlement_remark))
         .routes(routes!(
             eos::change_eos_settlement_remark,

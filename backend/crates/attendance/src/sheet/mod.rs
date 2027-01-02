@@ -40,10 +40,12 @@ mod dates;
 mod days;
 mod differences;
 mod export;
+mod leaver;
 mod list;
 mod me;
 mod month_end;
 mod pay;
+mod places;
 mod read;
 mod ready;
 mod reconcile;
@@ -75,6 +77,10 @@ pub use differences::{
     DIFFERENCE_MOVE, DifferenceFilter, decide_difference, difference, differences, move_difference,
 };
 pub use export::{SheetExport, export_data, record_export};
+pub use leaver::{
+    LeaverDay, LeaverDayItem, LeaverDays, holders_over, may_confirm_days_of, may_read_days_of,
+    unreviewed_days,
+};
 pub use list::{confirmed_at, sheets, versions_confirmed_at};
 pub use me::my_month;
 pub use month_end::{
@@ -85,6 +91,7 @@ pub use pay::{
     added_differences, confirmations, corrected_month, differences_of, open_days, pay_month,
     settled_outside, versions_in_force, versions_of,
 };
+pub use places::{GroupSheet, SheetKey, SheetOf, SheetPlaces};
 pub use read::{ItemFilter, PeopleFilter, employees, items, sheet};
 pub use ready::{clear_ready, mark_ready, ready_days};
 pub(crate) use reconcile::{Affected, any_confirmed, refuse_confirmed_days};
@@ -97,17 +104,19 @@ pub use shapes::*;
 pub(crate) use switches::policy_at;
 pub use switches::{SheetSwitches, SwitchesOf};
 pub use waiting::{
-    SheetForPay, SheetReminder, SheetsWaitFor, for_pay, may_confirm, remind, waits_for,
+    SheetForPay, SheetReminder, SheetsWaitFor, confirmed_from, days_of, for_pay, may_confirm,
+    remind, waits_for,
 };
 pub(crate) use write::own_record;
 pub use write::{decide, exclude, include, opinion, team_review, undo};
 
 use crate::report::parse_month;
 use crate::{
-    ATTENDANCE_READ, AbsenceCalendar, Attendance, LeaveMask, PendingLeave, ensure_setup,
-    field_error, invalid, query_failed,
+    ATTENDANCE_READ, AbsenceCalendar, Attendance, LeaveMask, PayrollLocks, PendingLeave,
+    ensure_setup, field_error, invalid, query_failed,
 };
 use days::{Decidable, Facts, SheetDay};
+use places::Places;
 
 /// The most decisions of one call.
 pub const MAX_DECISIONS: usize = 200;
@@ -119,6 +128,8 @@ struct Version {
     by: Uuid,
     at: DateTime<Utc>,
     closed_through: NaiveDate,
+    /// The first judged day when it is before the month (T-0288 S2).
+    counted_from: Option<NaiveDate>,
     without_effect: bool,
     policy: SheetPolicy,
 }
@@ -128,6 +139,8 @@ struct Version {
 struct Stored {
     id: Uuid,
     entity: Uuid,
+    /// The pay group whose sheet it is (T-0288 S2); None = the sheet of the legal entity.
+    group: Option<Uuid>,
     month: NaiveDate,
     version_count: i32,
     /// Set while it is confirmed.
@@ -141,9 +154,9 @@ struct Stored {
 
 impl Stored {
     /// The last day the confirmed sheet answers for: the closing day, or the end of the month once
-    /// the later days were judged.
+    /// the later days were judged. The sheet of a pay group ends on its closing day: the next day is on its next sheet.
     fn judged_through(&self, version: &Version) -> NaiveDate {
-        if self.later_days_judged {
+        if self.later_days_judged && self.group.is_none() {
             last_day(self.month)
         } else {
             version.closed_through
@@ -164,9 +177,14 @@ fn month_text(day: NaiveDate) -> String {
     format!("{:04}-{:02}", day.year(), day.month())
 }
 
-/// One legal entity and month, with the policy and the days it judges.
+/// One sheet, with the policy and the days it judges.
 struct Scope {
     entity: Uuid,
+    /// Set on the sheet of a pay group.
+    group: Option<Uuid>,
+    /// The first day of its month.
+    month: NaiveDate,
+    /// The first judged day: that of the month, or an earlier one of a pay group with a cut-off day (T-0288 S2).
     from: NaiveDate,
     to: NaiveDate,
     closes_on: NaiveDate,
@@ -177,9 +195,23 @@ struct Scope {
     now: Option<DateTime<Utc>>,
     policy: SheetPolicy,
     stored: Option<Stored>,
+    /// Who stands on it, and with which days.
+    places: Places,
 }
 
 impl Scope {
+    fn of(&self) -> SheetOf {
+        SheetOf {
+            entity: self.entity,
+            group: self.group,
+        }
+    }
+
+    /// What [`Places`] calls the sheet.
+    fn key(&self) -> (Uuid, NaiveDate) {
+        (self.entity, self.month)
+    }
+
     /// The version the sheet is read from while it is confirmed.
     fn version(&self) -> Option<Version> {
         self.stored.and_then(|stored| stored.version)
@@ -197,14 +229,10 @@ struct Person {
 }
 
 impl Person {
-    /// The first and the last day of `from..=to` on which `entity` employed him.
-    fn days_in(
-        &self,
-        entity: Uuid,
-        from: NaiveDate,
-        to: NaiveDate,
-    ) -> Option<(NaiveDate, NaiveDate)> {
-        days_in(&self.facts, &self.history, entity, (from, to))
+    /// His first and his last day on the sheet.
+    fn days_on(&self, scope: &Scope) -> Option<(NaiveDate, NaiveDate)> {
+        let places = &scope.places;
+        places.days(scope.key(), &self.facts, &self.history, scope.to)
     }
 }
 
@@ -318,10 +346,11 @@ impl Records {
 
     /// Adds the overtime accepted on this sheet to the sum of the other months; an answer on a day that
     /// changed since does not count.
-    fn count_this_month(&mut self) {
+    fn count_this_month(&mut self, year: i32) {
         let accepted: Vec<(Uuid, i64)> = self
             .decisions
             .iter()
+            .filter(|((_, date, _), _)| date.year() == year)
             .filter_map(|((employee, date, item), decision)| {
                 let day = self.day(*employee, *date)?;
                 self.decision(*employee, day, *item)?;
@@ -343,75 +372,113 @@ fn month_of(month: &str) -> Result<(NaiveDate, NaiveDate), AppError> {
     parse_month(month).ok_or_else(|| invalid("month", "INVALID_FORMAT"))
 }
 
-/// The sheet of `entity` and month `from..=to`: 404 for an unknown legal entity (another company's
-/// included), 400 for a month that has not started. The caller's permission is checked before.
+/// The sheet `of` the month starting `month`: 404 for an unknown legal entity (another company's included) and for a pay group
+/// without a sheet of its own in that month, 400 for a month that has not started (of a pay group: whose days have not). The caller's
+/// permission is checked before.
 async fn open_scope(
     module: &Attendance,
     tx: &mut TenantTx,
-    entity: Uuid,
-    (from, to): (NaiveDate, NaiveDate),
+    of: SheetOf,
+    (month, _): (NaiveDate, NaiveDate),
 ) -> Result<Scope, AppError> {
     let known = tenancy::legal_entities::names(tx).await?;
-    if !known.iter().any(|(id, _, _)| *id == entity) {
+    if !known.iter().any(|(id, _, _)| *id == of.entity) {
         return Err(AppError::not_found());
     }
     let today = module.today();
-    if from > today {
+    let soonest = match of.group {
+        Some(_) => today.checked_add_months(Months::new(1)).unwrap_or(today),
+        None => today,
+    };
+    if month > soonest {
         return Err(invalid("month", "IN_THE_FUTURE"));
     }
     ensure_setup(tx).await?;
     month_end::ensure_schedule(tx, module.now()).await?;
-    scope_of(tx, entity, (from, to), module.now()).await
+    let scope = scope_of(module.payroll_locks.as_ref(), tx, of, month, module.now()).await?;
+    let scope = scope.ok_or_else(AppError::not_found)?;
+    if scope.from > today {
+        return Err(invalid("month", "IN_THE_FUTURE"));
+    }
+    Ok(scope)
 }
 
-/// The legal entity whose sheet judges the day `date` of `employee`, and whether it is confirmed.
+/// The sheet that judges the day `date` of `employee`, and whether it is confirmed.
 pub(crate) async fn sheet_of_day(
+    locks: &dyn PayrollLocks,
     tx: &mut TenantTx,
     employee: &EmployeeFacts,
     date: NaiveDate,
-) -> Result<(Uuid, bool), AppError> {
+) -> Result<(SheetKey, bool), AppError> {
     let histories = entity_histories(tx, std::slice::from_ref(employee)).await?;
-    let entity = histories
+    let history = histories
         .get(&employee.id)
-        .map_or(employee.legal_entity_id, |history| history.on(date));
-    let month = date.with_day(1).unwrap_or(date);
-    let confirmed = stored_sheet(tx, entity, month).await?.is_some_and(|sheet| {
-        sheet
-            .version
-            .is_some_and(|version| date <= sheet.judged_through(&version))
-    });
-    Ok((entity, confirmed))
+        .cloned()
+        .unwrap_or_else(|| EntityHistory::new(employee.legal_entity_id, Vec::new()));
+    let key = places::of_day(locks, tx, employee.id, &history, date).await?;
+    let confirmed = stored_sheet(tx, key.of, key.month)
+        .await?
+        .is_some_and(|sheet| {
+            sheet
+                .version
+                .is_some_and(|version| date <= sheet.judged_through(&version))
+        });
+    Ok((key, confirmed))
 }
 
-/// The scope of a known legal entity and month at `now`. A confirmed sheet keeps the policy and the
-/// closing day it was confirmed with.
+/// The scope of a sheet of a known legal entity at `now`; None for a pay group without a sheet of its own in that month. A
+/// confirmed sheet keeps the policy, the days and the people it was confirmed with.
 async fn scope_of(
+    locks: &dyn PayrollLocks,
     tx: &mut TenantTx,
-    entity: Uuid,
-    (from, to): (NaiveDate, NaiveDate),
+    of: SheetOf,
+    month: NaiveDate,
     now: DateTime<Utc>,
-) -> Result<Scope, AppError> {
+) -> Result<Option<Scope>, AppError> {
     let today = approvals::saudi_date(now);
-    let stored = stored_sheet(tx, entity, from).await?;
-    if let Some(version) = stored.and_then(|stored| stored.version) {
-        return Ok(Scope {
+    let SheetOf { entity, group } = of;
+    let stored = stored_sheet(tx, of, month).await?;
+    if let Some((stored, version)) = stored.and_then(|stored| Some((stored, stored.version?))) {
+        return Ok(Some(Scope {
             entity,
-            from,
-            to,
+            group,
+            month,
+            from: version.counted_from.unwrap_or(month),
+            to: match group {
+                Some(_) => version.closed_through,
+                None => last_day(month),
+            },
             closes_on: version.closed_through,
             last: version.closed_through,
             now: None,
             policy: version.policy,
-            stored,
-        });
+            places: Places::kept(tx, &stored, &version).await?,
+            stored: Some(stored),
+        }));
     }
+    let (places, own) = Places::now(locks, tx, of, month).await?;
     let policy = tenancy::settings::sheet_policy(tx).await?;
-    let closes_on = policy
-        .close_day
-        .and_then(|day| from.with_day(u32::try_from(day).ok()?))
-        .unwrap_or(to);
-    Ok(Scope {
+    let (from, to, closes_on) = match (group, own) {
+        (Some(_), None) => return Ok(None),
+        // All its days are judged: the closing day of the company is for the calendar month.
+        (_, Some(own)) => (
+            own.from.min(places.first(month).unwrap_or(own.from)),
+            own.to,
+            own.to,
+        ),
+        (None, None) => {
+            let to = last_day(month);
+            let closes_on = policy
+                .close_day
+                .and_then(|day| month.with_day(u32::try_from(day).ok()?))
+                .unwrap_or(to);
+            (places.first(month).unwrap_or(month), to, closes_on)
+        }
+    };
+    Ok(Some(Scope {
         entity,
+        group,
+        month,
         from,
         to,
         closes_on,
@@ -419,28 +486,18 @@ async fn scope_of(
         now: Some(now),
         policy,
         stored,
-    })
-}
-
-/// [`scope_of`] the month of `date`.
-async fn sheet_scope(
-    tx: &mut TenantTx,
-    entity: Uuid,
-    date: NaiveDate,
-    now: DateTime<Utc>,
-) -> Result<Scope, AppError> {
-    let first = date.with_day(1).unwrap_or(date);
-    scope_of(tx, entity, (first, last_day(first)), now).await
+        places,
+    }))
 }
 
 /// The columns [`to_stored`] reads, from `time_sheets s LEFT JOIN time_sheet_versions v` (the version
 /// in force).
 macro_rules! stored_columns {
     () => {
-        "s.id, s.legal_entity_id, s.month, s.version_count, \
+        "s.id, s.legal_entity_id, s.pay_group_id, s.month, s.version_count, \
          s.later_days_version_id IS NOT DISTINCT FROM s.current_version_id AS later_days_judged, \
          v.id AS version_id, v.confirmed_by_membership_id, v.confirmed_at, v.closed_through, \
-         v.without_effect, v.policy, \
+         v.counted_from, v.without_effect, v.policy, \
          CASE WHEN s.review_pending THEN v.review_request_id END AS review_request_id"
     };
 }
@@ -458,6 +515,7 @@ fn to_stored(row: &sqlx::postgres::PgRow) -> Result<Stored, AppError> {
                 by: row.try_get("confirmed_by_membership_id").map_err(read())?,
                 at: row.try_get("confirmed_at").map_err(read())?,
                 closed_through: row.try_get("closed_through").map_err(read())?,
+                counted_from: row.try_get("counted_from").map_err(read())?,
                 without_effect: row.try_get("without_effect").map_err(read())?,
                 policy: serde_json::from_value(policy).map_err(|_| {
                     tracing::error!("the policy of a confirmed attendance sheet is not readable");
@@ -469,6 +527,7 @@ fn to_stored(row: &sqlx::postgres::PgRow) -> Result<Stored, AppError> {
     Ok(Stored {
         id: row.try_get("id").map_err(read())?,
         entity: row.try_get("legal_entity_id").map_err(read())?,
+        group: row.try_get("pay_group_id").map_err(read())?,
         month: row.try_get("month").map_err(read())?,
         version_count: row.try_get("version_count").map_err(read())?,
         version,
@@ -479,7 +538,7 @@ fn to_stored(row: &sqlx::postgres::PgRow) -> Result<Stored, AppError> {
 
 async fn stored_sheet(
     tx: &mut TenantTx,
-    entity: Uuid,
+    of: SheetOf,
     month: NaiveDate,
 ) -> Result<Option<Stored>, AppError> {
     let row = sqlx::query(concat!(
@@ -487,36 +546,41 @@ async fn stored_sheet(
         stored_columns!(),
         " FROM time_sheets s \
          LEFT JOIN time_sheet_versions v ON v.tenant_id = s.tenant_id AND v.id = s.current_version_id \
-         WHERE s.tenant_id = $1 AND s.legal_entity_id = $2 AND s.month = $3"
+         WHERE s.tenant_id = $1 AND s.legal_entity_id = $2 AND s.month = $3 AND s.pay_group_id IS NOT DISTINCT FROM $4"
     ))
     .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(entity)
+    .bind(of.entity)
     .bind(month)
+    .bind(of.group)
     .fetch_optional(&mut **tx)
     .await
     .map_err(query_failed("read attendance sheet"))?;
     row.as_ref().map(to_stored).transpose()
 }
 
-/// The id of the sheet row of a legal entity and month, created when it is needed first.
-async fn ensure_sheet(tx: &mut TenantTx, entity: Uuid, month: NaiveDate) -> Result<Uuid, AppError> {
+/// The id of the row of a sheet, created when it is needed first.
+async fn ensure_sheet(tx: &mut TenantTx, of: SheetOf, month: NaiveDate) -> Result<Uuid, AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
-    // No key is named: the one of today is replaced by 0163, and a named key that is gone fails for every sheet.
+    // Either of the two unique keys: of the legal entity, or of the pay group.
     sqlx::query(
-        "INSERT INTO time_sheets (tenant_id, legal_entity_id, month) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
+        "INSERT INTO time_sheets (tenant_id, legal_entity_id, month, pay_group_id) VALUES ($1, $2, $3, $4) \
+         ON CONFLICT DO NOTHING",
     )
     .bind(tenant)
-    .bind(entity)
+    .bind(of.entity)
     .bind(month)
+    .bind(of.group)
     .execute(&mut **tx)
     .await
     .map_err(query_failed("create attendance sheet"))?;
     sqlx::query_scalar(
-        "SELECT id FROM time_sheets WHERE tenant_id = $1 AND legal_entity_id = $2 AND month = $3",
+        "SELECT id FROM time_sheets WHERE tenant_id = $1 AND legal_entity_id = $2 AND month = $3 \
+         AND pay_group_id IS NOT DISTINCT FROM $4",
     )
     .bind(tenant)
-    .bind(entity)
+    .bind(of.entity)
     .bind(month)
+    .bind(of.group)
     .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("find attendance sheet"))
@@ -542,18 +606,23 @@ fn beyond_self(grants: &Grants) -> Grants {
     )
 }
 
-/// Everyone the entity employed on some day of `range`.
+/// Everyone who stands on the sheet with a day of `from..=to`.
 async fn members_of(
     tx: &mut TenantTx,
-    entity: Uuid,
-    range: (NaiveDate, NaiveDate),
+    (sheet, places): ((Uuid, NaiveDate), &Places),
+    (from, to): (NaiveDate, NaiveDate),
 ) -> Result<Vec<EmployeeFacts>, AppError> {
-    let mut people = people::directory::employees_employed_between(tx, range.0, range.1).await?;
+    let mut people = match places.of_group() {
+        Some(ids) => people::directory::employee_facts_of(tx, &ids).await?,
+        None => people::directory::employees_employed_between(tx, from, to).await?,
+    };
     let histories = entity_histories(tx, &people).await?;
     people.retain(|person| {
-        histories
-            .get(&person.id)
-            .is_some_and(|history| days_in(person, history, entity, range).is_some())
+        histories.get(&person.id).is_some_and(|history| {
+            places
+                .days(sheet, person, history, to)
+                .is_some_and(|(_, last)| last >= from)
+        })
     });
     Ok(people)
 }
@@ -572,7 +641,7 @@ async fn people_of(
             let ids = reconcile::people_on(tx, version.id).await?;
             people::directory::employee_facts_of(tx, &ids).await?
         }
-        _ => members_of(tx, scope.entity, (scope.from, scope.to)).await?,
+        _ => members_of(tx, (scope.key(), &scope.places), (scope.from, scope.to)).await?,
     };
     employees.retain(|e| only.is_none_or(|ids| ids.contains(&e.id)));
     people_from(tx, caller, scope.entity, employees).await
@@ -659,7 +728,7 @@ async fn records_of(
         let ids: Vec<Uuid> = facts.iter().map(|person| person.id).collect();
         records.switches = module
             .payroll_locks
-            .sheet_switches(tx, scope.from, &ids)
+            .sheet_switches(tx, scope.month, &ids)
             .await?;
     }
     Ok(records)
@@ -686,13 +755,13 @@ async fn records_with(
     let here = |employee: &Uuid, date: NaiveDate| {
         histories
             .get(employee)
-            .is_some_and(|history| history.on(date) == scope.entity)
+            .is_some_and(|history| scope.places.here(scope.key(), *employee, history, date))
     };
     let mut records = Records {
         days: computed
             .iter()
             .map(|(id, days)| {
-                // The other days of a person who moved stand on the other sheet.
+                // The other days of a person who moved, and those of another pay group, stand on another sheet.
                 let days = days.iter().filter(|day| here(id, day.date));
                 (*id, days.map(SheetDay::from).collect())
             })
@@ -719,7 +788,7 @@ async fn records_with(
         records.opinions = opinions_of(tx, stored.id, &ids).await?;
         records.exclusions = exclusions_of(tx, stored.id, &ids).await?;
     }
-    records.count_this_month();
+    records.count_this_month(scope.month.year());
     Ok(records)
 }
 
@@ -788,7 +857,7 @@ async fn confirmed_records(
             punch_exempt: false,
         });
     }
-    records.count_this_month();
+    records.count_this_month(scope.month.year());
     Ok(records)
 }
 
@@ -934,7 +1003,7 @@ async fn accepted_in_year(
     employees: &[Uuid],
     scope: &Scope,
 ) -> Result<HashMap<Uuid, i64>, AppError> {
-    let year = scope.from.year();
+    let year = scope.month.year();
     let first = NaiveDate::from_ymd_opt(year, 1, 1).ok_or_else(AppError::internal)?;
     let last = NaiveDate::from_ymd_opt(year, 12, 31).ok_or_else(AppError::internal)?;
     let rows: Vec<(Uuid, i64)> = sqlx::query_as(
@@ -999,11 +1068,11 @@ async fn open_for_write(
     tx: &mut TenantTx,
     caller: &Caller<'_>,
     permission: Permission,
-    entity: Uuid,
+    of: SheetOf,
     month: (NaiveDate, NaiveDate),
 ) -> Result<(Grants, Scope), AppError> {
     let grants = caller.grants(tx, permission).await?;
-    let scope = open_scope(module, tx, entity, month).await?;
+    let scope = open_scope(module, tx, of, month).await?;
     Ok((grants, scope))
 }
 

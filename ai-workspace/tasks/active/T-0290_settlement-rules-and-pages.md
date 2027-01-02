@@ -206,7 +206,7 @@ Branch `task/T-0290-settlement-rows-server`, on the joined tree, no migration.
 | q1092-3 | A request says before the click that somebody may not approve it, why, and how it goes on: `can_approve`, `approve_refusal`. He may still reject it or send it back. List, request and reminders ask the same guard; when nobody can approve, everybody is reminded | written |
 | q1092-6 | An amount names the one it replaces (`expected_edit_id`): 409 `STALE_VERSION` when somebody saved or took one back meanwhile | written |
 
-## S-B, server: the formulas per pay group (decided by claude-orch, 2027-01-02; after S-G, not started)
+## S-B, server: the formulas per pay group (decided by claude-orch, 2027-01-02; built in two parts, see the end of this section)
 - Per pay group the company writes the WHOLE formula of the award, of the leave balance and of the Art. 77 compensation, years and
   fractions included, with the formula engine of the pay items.
 - **Law, twice.** At saving: refused when sample cases already show less than the law, with field and article. At calculation: nobody
@@ -231,7 +231,21 @@ Branch `task/T-0290-settlement-rows-server`, on the joined tree, no migration.
   - Several versions for one day: the newest counts, as in 0160.
   - An amount typed from the contract for Art. 77 stands before the formula, its legal minimum checked as today.
 
-## S-SHEET, server: the attendance sheet of a settlement (from claude-orch, 2027-01-02; after S-B, not started)
+**Built (claude-backend, 2027-01-02).** Two branches on top of each other, both on the joined tree.
+
+| Part | Branch | What |
+|---|---|---|
+| S-B1 | `task/T-0290-settlement-formulas-server`, migration 0166 (signed) | Four formulas per pay group (award, award after a resignation, leave balance, Art. 77), saved as versions with a day. Checked on saving: known items, can be worked out, not below the law in fixed cases. Preview with an example |
+| S-B2 | `task/T-0290-settlement-formulas-pay`, no migration | A settlement is calculated with the version of his pay group on his last working day; the liability report too |
+
+- **Wage word**: each formula knows exactly one monthly wage, and the contract and the word itself say which: `AWARD_WAGE`, `LEAVE_WAGE`, `FULL_PACKAGE` (Art. 77).
+- **Floor**: the check on saving is a guard only. At every calculation the larger of formula and rules is paid. When the formula is lower, the settlement says it (`raised`, warning `GROUP_FORMULA_RAISED`) and the approver reads both amounts.
+- **Several versions of one day**: the newest counts.
+- **Art. 77**: an amount typed from the contract stands before the formula; its legal minimum is checked against the law's amount as before.
+- **Lines**: the lines of the rules stay, and one line more says what the formula gives above them, so the lines are the net.
+- A settlement that was sent keeps what it used (`formulas`); a draft takes a new version at its next calculation.
+
+## S-SHEET, server: the attendance sheet of a settlement (from claude-orch, 2027-01-02; migration 0170; agreed; code and tests written, see "Built" below)
 - Somebody asks for a sheet of one leaver, up to his last working day; the reviewer confirms it or dismisses it with a reason. After a
   dismissal it can be asked for again.
 - A switch of the company: a settlement is sent only with a confirmed sheet. Off = it only warns.
@@ -239,7 +253,64 @@ Branch `task/T-0290-settlement-rows-server`, on the joined tree, no migration.
 - Then the state of the sheet as a badge and a filter on the list of **settlements**: not asked for, pending, confirmed, dismissed.
 - First read what T-0288 S2 (sheets of a group with its own period) leaves to reuse: today a sheet is one group and one month.
 
+**Agreed with claude-orch on 2027-01-02.** T-0288 S2 leaves the calculation of the days to reuse; a sheet there stays one month of a group.
+- **Own record** (`eos`): asked for, confirmed or dismissed with a reason, by whom, up to which last working day, and the key of the days that
+  were confirmed. It is no second payroll sheet: the last salary takes its days from the monthly sheet, so no day is paid twice.
+- **Which days**: those up to the last working day that stand on no confirmed monthly sheet, neither the group's nor the legal entity's.
+  Somebody left out of a confirmed sheet, or on one without effect, stands there all the same (`time_sheet_people`, q0163-4): the function
+  of the sheets answers it, no second one. No such day = no sheet needed, and the condition is met.
+- **Who confirms**: `time.sheet.confirm` covering the person, never himself, except the account owner. Who manages settlements asks.
+  When nobody else can confirm: a warning as NO_FREE_APPROVER, and it can be handed over, so no case gets stuck.
+- **Void**: on a draft, when a day or the last working day changes. Once the settlement was sent or approved nothing is voided silently:
+  the approver is shown the change. A paid settlement stays as it is.
+- `eos` asks through `payroll`; it does not depend on `attendance`.
+
+**Contract, outline.**
+
+| Operation | Who | Answers |
+|---|---|---|
+| `GET /v1/eos/settlements/{id}/attendance-sheet` | `eos.settlement.read`, or who may confirm it | `state`, days to review with their rows, `days_key`, earlier requests, `may_ask`, `may_decide`, who it waits for |
+| `POST …/attendance-sheet` | `eos.settlement.manage` | asks for it. 409 `SHEET_PENDING`, `NOTHING_TO_REVIEW`, `NOT_A_DRAFT` |
+| `POST …/attendance-sheet/confirm` | who may confirm | with the `days_key` he saw: 409 `DAYS_CHANGED` when it is not today's; `OWN_RECORD` |
+| `POST …/attendance-sheet/dismiss` | who may confirm | a reason is required; it can be asked for again |
+| `POST …/attendance-sheet/hand-over` | `eos.settlement.manage` | to one member who may read the person's attendance; not the person himself |
+
+- On the settlement: `attendance_sheet` (state, last day, changed since), warning `ATTENDANCE_SHEET_MISSING` (blocks sending only while the
+  company's condition is on), `ATTENDANCE_SHEET_CHANGED`. The list: the state per row and a filter. States: not asked for, PENDING,
+  CONFIRMED, DISMISSED.
+- `final_needs_sheet` leaves `not_in_effect`. `leave_needs_sheet` stays there: there is no leave settlement yet.
+
+**Tests.**
+1. Ask, dismiss with a reason, ask again, confirm; the history names all four.
+2. Condition on: sending is refused without a confirmed sheet, when dismissed and while pending; off: it warns only.
+3. No day left to review: nothing to ask for, and sending goes through with the condition on. Also for somebody left out of the confirmed sheet and for one without effect.
+4. A group with its own cut-off: only the days after its confirmed sheet stand there, each once.
+5. A punch changed after the confirmation: a draft asks again; a sent one keeps its state and its approver reads the change; a paid one is unchanged.
+6. Another last working day voids it.
+7. He cannot confirm his own; the account owner can. Nobody else can confirm: the warning, then the handing over, then it is confirmed.
+8. Two confirmations at once: one wins. A punch saved during the confirmation is in the key or refuses it.
+9. Another company and a manager without reach see nothing; permission matrix and isolation registry rows.
+
+**Built** (branch `task/T-0290-settlement-sheet-server`, on S-B2, the review rows and T-0288 S2; not compiled when this was written).
+Choices taken inside the agreed points, each one line to change:
+- Whoever asked may also confirm it when he holds the right to confirm attendance.
+- The days start at the month before the one of the last working day, after the last locked run that paid him. A pay group without
+  attendance source has nothing to review, so the condition is met.
+- It can be confirmed once the last working day is over. With the condition on, a settlement is therefore not sent on the last day itself.
+- Handing over is possible only while nobody but the leaver can confirm.
+- What was recorded counts (punches, leave, corrections, schedule), not what somebody decided on the monthly sheet: a decision there does not
+  send a confirmed review back.
+- With the condition off, every settlement with unreviewed days still says so; nothing stops.
+- The list marks a confirmed sheet as changed only when the last working day is another one; a changed day is said on the settlement and on
+  its document. The Excel file has no column of it.
+- Whoever decides the settlement and may not read settlements does not see the warning in the facts of the request. Open: say it there too.
+
+Needs the web with it: a new kind of notice (`SETTLEMENT_SHEET_WAITING`, entity `SETTLEMENT`) has to be named there, then the state on the
+settlement and in the list, the filter and the page of the days.
+
 ## Log
 - 2027-01-02 claude-backend: S-A written. Formatted, contract linted, client generated. The local build slot was busy: CI is the build.
 - 2027-01-02 claude-backend: S-C written (settings, stored only). Not built yet; tests come from the CI.
 - 2027-01-02 claude-backend: S-D written (list, filters, Excel file, names and payment ways). Not built yet; tests come from the CI.
+- 2027-01-02 claude-backend: S-B1 and S-B2 written with tests. Not compiled when this line was written; results go to the pull requests.
+- 2027-01-02 claude-backend: S-SHEET written with tests and migration 0170 (claude-db's sign-off asked for). Not compiled yet.
