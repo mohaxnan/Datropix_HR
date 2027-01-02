@@ -51,6 +51,8 @@ pub async fn report(
     }
     let zone = day.zone.name();
     let tenant = *tx.tenant().tenant_id.as_uuid();
+    // What the reader must not know of is in no figure either: the difference to the list would tell him.
+    let kept = crate::reach::kept_from(&mut tx, caller).await?;
     let row = sqlx::query(
         "SELECT \
            count(*) FILTER (WHERE (created_at AT TIME ZONE $4)::date BETWEEN $2 AND $3) AS created, \
@@ -61,13 +63,15 @@ pub async fn report(
            count(*) FILTER (WHERE state IN ('OPEN', 'IN_PROGRESS', 'WAITING') AND due_on < $5) AS open_overdue, \
            count(*) FILTER (WHERE closed_as = 'UNPROVEN' AND (closed_at AT TIME ZONE $4)::date BETWEEN $2 AND $3) \
              AS unproven \
-         FROM tasks WHERE tenant_id = $1",
+         FROM tasks WHERE tenant_id = $1 \
+           AND (record_id IS NULL OR record_id <> ALL($6)) AND (source_ref IS NULL OR source_ref <> ALL($6))",
     )
     .bind(tenant)
     .bind(from)
     .bind(to)
     .bind(zone)
     .bind(day.today)
+    .bind(&kept)
     .fetch_one(&mut *tx)
     .await
     .map_err(query_failed("task report figures"))?;
@@ -77,16 +81,17 @@ pub async fn report(
     let averages: Vec<(String, i64, i64)> = sqlx::query_as(
         "SELECT source, count(*), coalesce(round(avg(extract(epoch FROM closed_at - created_at)) / 3600), 0)::bigint \
          FROM tasks WHERE tenant_id = $1 AND state = 'DONE' AND (closed_at AT TIME ZONE $4)::date BETWEEN $2 AND $3 \
+           AND (record_id IS NULL OR record_id <> ALL($5)) AND (source_ref IS NULL OR source_ref <> ALL($5)) \
          GROUP BY source ORDER BY source",
     )
     .bind(tenant)
     .bind(from)
     .bind(to)
     .bind(zone)
+    .bind(&kept)
     .fetch_all(&mut *tx)
     .await
     .map_err(query_failed("task report averages"))?;
-    let kept = crate::reach::kept_from(&mut tx, caller).await?;
     let unproven: Vec<UnprovenRow> =
         sqlx::query_as(
             "SELECT id, number, title, close_reason, closed_by_membership_id, closed_at FROM tasks \

@@ -705,6 +705,15 @@ async fn do_reassign(
             if privileged {
                 reach::check_pool(&mut tx, caller, role, "pool_role_id").await?;
             }
+            // The same of a role that nobody else holds.
+            if let Some(himself) = store::untold_subject(&mut tx, &row).await?
+                && access::pools::members(&mut tx, role)
+                    .await?
+                    .iter()
+                    .all(|member| *member == himself)
+            {
+                return Err(invalid("pool_role_id", "OUT_OF_REACH"));
+            }
             (None, Some(role))
         }
         (None, None) => return Err(AppError::internal()),

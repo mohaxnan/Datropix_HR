@@ -321,6 +321,10 @@ async fn on_record_event(
     let Some(def) = event_def(code) else {
         return Ok(0);
     };
+    // Told or decided before this event was handled: nothing would close the task any more.
+    if code == TELL_EVENT && !discipline::case::waits_for_telling(tx, link.id).await? {
+        return Ok(0);
+    }
     // A company that never opened its rules has the seeded ones too.
     crate::rules::ensure_seeded(tx).await?;
     let source_ref = event.source_ref.unwrap_or(link.id);
@@ -345,7 +349,7 @@ async fn on_record_event(
         created += open_lines(tx, &run, def, &context, None, &Facts::new()).await?;
     }
     if code == TELL_EVENT && !has_task(tx, link, TOLD).await? {
-        discipline::case::nobody_to_tell(tx, link.id).await?;
+        discipline::case::nobody_to_tell(tx, link.id, context.today).await?;
     }
     Ok(created)
 }

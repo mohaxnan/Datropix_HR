@@ -41,7 +41,9 @@ approval through the approvals engine, and the payroll deduction of approved mon
   of the notice to the employee. `case::tell` sets `told_at` and starts his days to answer; until then the penalty is not approved
   (EMPLOYEE_NOT_TOLD) and he finds nothing of it, whatever he may do for others (`violations::kept_from`; his request in the
   approvals: `submit_in_untold`; the tasks: `tasks::reach::kept_from`). Rejected before that, he never hears of it. When nobody but
-  himself could get the task, the owner gets it; when that is him too, the log says NOBODY_TO_TELL.
+  himself could get the task, the owner gets it; when that is him too, the log says NOBODY_TO_TELL
+  and whoever may record on him gets VIOLATION_NOT_TOLD (`case::warn_untold`: at once, and by the daily scan in the last 7 of the 30
+  days of Art. 69). The engine asks `case::waits_for_telling` first, so an event handled late opens no task.
 - What a money penalty was worked out from (T-0327): `monthly_base` and `base_items`, kept when it is recorded, never worked out later.
 - `reports` — T-0299: what a manager reported (`discipline.violation.report`), approved by its own request `violation_report`
   before it is a violation. The person it is about learns nothing of it until then, in the approvals neither

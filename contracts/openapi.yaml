@@ -47037,6 +47037,9 @@ components:
         at most once per Saudi day; `entity_type` ATTENDANCE_SHEET, `period` = the month, `legal_entity` = whose sheet).
         SETTLEMENT_SHEET_WAITING (to whoever can confirm the last days of a leaver before his settlement, or to the one it was handed to:
         `entity_type` SETTLEMENT, `entity_id` = the settlement; open its attendance sheet, T-0290).
+        Violations (T-0327): VIOLATION_NOT_TOLD (to whoever may record violations about `employee`, never himself: he was not told of
+        this one and nobody has the task, `telling` = NOBODY_TO_TELL; tell him by `due_date`, the 30th day after the company learned of
+        it. Sent at once and again in the last 7 days; `entity_type` VIOLATION).
         Salary change (T-0280): SALARY_CHANGED (to whom a colleague chose to tell: the pay of `employee` changes from `due_date` on;
         `state` = OWN to the employee himself; in-app only, once per change, never an amount; `entity_type` EMPLOYEE).
       enum:
@@ -47057,6 +47060,7 @@ components:
         - OBJECTION_SUBMITTED
         - OBJECTION_DECIDED
         - OBJECTION_UNANSWERED
+        - VIOLATION_NOT_TOLD
         - SCHEDULE_PUBLISHED
         - TASK_ASSIGNED
         - TASK_DUE_SOON

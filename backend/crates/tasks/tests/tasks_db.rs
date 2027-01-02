@@ -21,8 +21,8 @@ use tasks::Tasks;
 use tasks::model::{
     NewTaskInput, TaskActionInput, TaskAssigneeKind, TaskAssigneeSpec, TaskChecklistTickInput,
     TaskClosure, TaskCommentInput, TaskDoneInput, TaskDueKind, TaskDueSpec, TaskProofMode,
-    TaskRecordLink, TaskRecordSummary, TaskRecordType, TaskRepeatFrequency, TaskRepeatInput,
-    TaskRuleInput, TaskRuleLine, TaskSource, TaskState, TaskView,
+    TaskReassignInput, TaskRecordLink, TaskRecordSummary, TaskRecordType, TaskRepeatFrequency,
+    TaskRepeatInput, TaskRuleInput, TaskRuleLine, TaskSource, TaskState, TaskView,
 };
 use tasks::records::{RecordFuture, RecordReader};
 use tasks::tasks::TaskFilter;
@@ -1082,7 +1082,26 @@ async fn hr_gets_a_task_to_tell_the_employee_of_his_violation() {
                 "cancelled": state == "NOT_TO_TELL", "employee_id": employee, "legal_entity_id": null}),
         )
     };
-    let (told, decided) = (Uuid::now_v7(), Uuid::now_v7());
+    let of_staff = async || untold_violation(&w, w.staff_employee, w.staff.membership_id).await;
+    let (told, decided, late) = (of_staff().await, of_staff().await, of_staff().await);
+    // He was told before the event was handled, or there is no such violation: nothing would close a task.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "UPDATE discipline_violations SET told_at = now(), told_by_membership_id = $2, statement_due_on = DATE '2026-12-07' \
+         WHERE id = $1",
+    )
+    .bind(late)
+    .bind(w.officer.membership_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    for gone in [late, Uuid::now_v7()] {
+        publish(&w, say(gone, "TO_TELL", w.staff_employee)).await;
+    }
+    drain(&w).await;
+    assert!(tasks_of(&w, &w.officer, TaskView::Mine).await.is_empty());
+
     publish(&w, say(told, "TO_TELL", w.staff_employee)).await;
     publish(&w, say(told, "TO_TELL", w.staff_employee)).await;
     drain(&w).await;
@@ -1163,6 +1182,49 @@ async fn hr_gets_a_task_to_tell_the_employee_of_his_violation() {
     assert_eq!(summary.mine_open, open);
     let found = tasks::tasks::get(&w.module, &caller(&w.officer), task.id).await;
     assert_eq!(found.unwrap_err().code, ErrorCode::NotFound);
+    // Nor does a figure tell him of it.
+    // The database writes the real day of a new task, not that of the test clock.
+    let around = |days: i64| {
+        let day = (Utc::now() + TimeDelta::days(days)).date_naive();
+        Some(kernel::CivilDate::from_naive(day))
+    };
+    let created = async |who: &Principal| {
+        tasks::report::report(&w.module, &caller(who), around(-1), around(1))
+            .await
+            .unwrap()
+            .created
+    };
+    let (all, without) = (created(&w.officer2).await, created(&w.officer).await);
+    assert_eq!(all, without + 1);
+    // Nobody gives it to him, nor to a role that only he holds.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO membership_roles (tenant_id, membership_id, role_code, scope) VALUES ($1, $2, 'owner', 'ALL')",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(w.officer.membership_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    let owners = access::roles::find_role(&mut tx, "owner")
+        .await
+        .unwrap()
+        .unwrap()
+        .id;
+    tx.commit().await.unwrap();
+    for (person, role) in [(Some(w.officer.membership_id), None), (None, Some(owners))] {
+        let input = TaskReassignInput {
+            assignee_membership_id: person,
+            pool_role_id: role,
+            reason: None,
+            version: None,
+        };
+        let refused =
+            tasks::actions::reassign(&w.module, &caller(&w.admin), &meta(), task.id, &input)
+                .await
+                .unwrap_err();
+        assert_eq!(refused.details[0].code, "OUT_OF_REACH");
+    }
 
     // Told, he may find what was done about it.
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();

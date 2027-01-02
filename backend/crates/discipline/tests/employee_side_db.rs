@@ -3462,10 +3462,29 @@ async fn hr_finds_nothing_of_a_violation_of_its_own_before_it_was_told() {
     assert_eq!(seen.items[0].telling, Some(ViolationTelling::ToTell));
 
     let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
-    discipline::case::nobody_to_tell(&mut tx, his.id)
+    let today = day(2026, 12, 10).as_naive();
+    discipline::case::nobody_to_tell(&mut tx, his.id, today)
         .await
         .unwrap();
+    // Who may record on him hears of it at once and in the last days of the 30, never he himself.
+    let mut warned = Vec::new();
+    for later in [0, 1, 25, 26, 40] {
+        let on = today + chrono::Duration::days(later);
+        let (_, new) = discipline::case::warn_untold(&mut tx, None, on)
+            .await
+            .unwrap();
+        warned.push(new > 0);
+    }
+    assert_eq!(warned, [false, false, true, false, false]);
     tx.commit().await.unwrap();
+    let not_told = async |who: &Principal| {
+        let kinds = kinds_for(&w, who.membership_id).await;
+        kinds
+            .iter()
+            .filter(|kind| *kind == "VIOLATION_NOT_TOLD")
+            .count()
+    };
+    assert_eq!((not_told(&w.hr).await, not_told(&hr2).await), (2, 0));
     let telling = async || log(&w.hr).await.items[0].telling;
     assert_eq!(telling().await, Some(ViolationTelling::NobodyToTell));
     discipline::case::tell(&w.discipline, &caller(&w.hr), &meta(), his.id)
@@ -3583,6 +3602,9 @@ async fn hr_tells_the_employee_when_the_company_chose_so() {
             .await
             .is_none()
     );
+    // Decided, and the job that writes it on the violation has not run yet: too late to tell him.
+    let refused = tell(w.hr, three.id).await.unwrap_err();
+    assert_eq!(first_detail(&refused), ("status", "VIOLATION_NOT_PENDING"));
     drain(&w).await;
     assert_eq!(telling(&w).await.last().unwrap(), "NOT_TO_TELL");
     let refused = tell(w.hr, three.id).await.unwrap_err();

@@ -18,6 +18,7 @@
 use std::sync::Arc;
 
 use access::Caller;
+use approvals::requests::RequestStatus;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{DateTime, Duration, NaiveDate, NaiveTime, Utc};
 use db::TenantTx;
@@ -47,6 +48,8 @@ pub const DECISION_TOO_LATE: &str = "DECISION_TOO_LATE";
 /// Detail code (field `request_id`, 409): HR has still to tell the employee of the violation (T-0327).
 pub const EMPLOYEE_NOT_TOLD: &str = "EMPLOYEE_NOT_TOLD";
 const MAX_TEXT: usize = 4000;
+/// A violation nobody has the task to tell him of is warned about again in this many last days.
+const LAST_DAYS_TO_TELL: i64 = 7;
 /// The state change of a record, as the task engine reads it (`tasks::engine::RECORD_STATE_CHANGED`).
 const RECORD_STATE_CHANGED: EventType = EventType::from_static("record.state_changed");
 /// What a violation says to the task engine: HR has to tell him, he was told, nobody has to any more.
@@ -188,9 +191,28 @@ pub(crate) async fn end_telling(
     announce(tx, violation, employee, None, NOT_TO_TELL).await
 }
 
-/// No task to tell the employee of `violation` could be opened, because nobody but himself would get it: the log says so. For the task
-/// engine, in its transaction; nothing happens when the violation is gone. No permission check.
-pub async fn nobody_to_tell(tx: &mut TenantTx, violation: Uuid) -> Result<(), AppError> {
+/// Has HR still to tell the employee of `violation`? For the task engine: an event may be handled after he was told or after the
+/// decision. The row stays locked for the caller's transaction, so a telling or a decision comes after it and closes the task.
+pub async fn waits_for_telling(tx: &mut TenantTx, violation: Uuid) -> Result<bool, AppError> {
+    let waits: Option<bool> = sqlx::query_scalar(
+        "SELECT status = 'PENDING_APPROVAL' AND tell_by_task AND told_at IS NULL FROM discipline_violations \
+         WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(violation)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("read whether he was told"))?;
+    Ok(waits.unwrap_or(false))
+}
+
+/// No task to tell the employee of `violation` could be opened, because nobody but himself would get it: the log says so, and whoever
+/// may record on him gets a notice ([`warn_untold`]). For the task engine, in its transaction. No permission check.
+pub async fn nobody_to_tell(
+    tx: &mut TenantTx,
+    violation: Uuid,
+    today: NaiveDate,
+) -> Result<(), AppError> {
     sqlx::query(
         "UPDATE discipline_violations SET nobody_to_tell = true \
          WHERE tenant_id = $1 AND id = $2 AND tell_by_task AND told_at IS NULL",
@@ -200,7 +222,61 @@ pub async fn nobody_to_tell(tx: &mut TenantTx, violation: Uuid) -> Result<(), Ap
     .execute(&mut **tx)
     .await
     .map_err(query_failed("say that nobody can tell him"))?;
+    warn_untold(tx, Some(violation), today).await?;
     Ok(())
+}
+
+/// VIOLATION_NOT_TOLD about the violations nobody has the task to tell him of (`only` = that one): to whoever may record on the
+/// employee, never to himself, while he can still be charged (Labour Law Art. 69). Once at the start and once in the last
+/// [`LAST_DAYS_TO_TELL`] days; who got the right since then hears of it too. Also for the daily scan. Returns how many violations and
+/// how many new notices.
+pub async fn warn_untold(
+    tx: &mut TenantTx,
+    only: Option<Uuid>,
+    today: NaiveDate,
+) -> Result<(usize, u64), AppError> {
+    let waiting: Vec<(Uuid, Uuid, NaiveDate)> = sqlx::query_as(
+        "SELECT id, employee_id, discovered_on FROM discipline_violations \
+         WHERE tenant_id = $1 AND nobody_to_tell AND told_at IS NULL AND status = 'PENDING_APPROVAL' \
+           AND ($2::uuid IS NULL OR id = $2) AND discovered_on >= $3 ORDER BY id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(only)
+    .bind(today - Duration::days(DISCOVERY_WINDOW_DAYS))
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("find who was not told"))?;
+    if waiting.is_empty() {
+        return Ok((0, 0));
+    }
+    let recorders = alerts::recipients::Holders::of(tx, VIOLATION_RECORD).await?;
+    let mut created = 0;
+    for (violation, employee, discovered_on) in &waiting {
+        let Some(subject) = people::directory::subject_of_employee(tx, *employee).await? else {
+            continue;
+        };
+        let mut to = recorders.covering(&subject);
+        to.retain(|member| Some(*member) != subject.membership_id);
+        let last = *discovered_on + Duration::days(DISCOVERY_WINDOW_DAYS);
+        let round = if (last - today).num_days() <= LAST_DAYS_TO_TELL {
+            "last-days"
+        } else {
+            "start"
+        };
+        let notice = alerts::Notice::new(
+            alerts::NotificationKind::ViolationNotTold,
+            alerts::EntityType::Violation,
+            *violation,
+        )
+        .about(Some(*employee))
+        .with(alerts::NotificationParams {
+            due_date: Some(CivilDate::from_naive(last)),
+            ..alerts::NotificationParams::default()
+        })
+        .once_per(round);
+        created += alerts::notify(tx, &notice, &to).await?;
+    }
+    Ok((waiting.len(), created))
 }
 
 /// May `caller` say now that the employee was told of `violation`?
@@ -267,6 +343,22 @@ pub async fn tell(
             "DISCOVERED_OVER_30_DAYS_AGO",
         ));
     }
+    // The request first: this waits for a decision that is being written, and one that is there ends the violation as soon as its job
+    // ran.
+    if let Some(request) = found.approval_request_id {
+        approvals::requests::subject_was_told(&mut tx, request).await?;
+        let status = approvals::requests::status_of(&mut tx, request).await?;
+        if !matches!(
+            status,
+            Some(RequestStatus::InApproval | RequestStatus::Returned)
+        ) {
+            return Err(conflict(
+                "The violation is already decided.",
+                "status",
+                "VIOLATION_NOT_PENDING",
+            ));
+        }
+    }
     let me = caller.principal.membership_id;
     let due = told(&mut tx, &found, me, today).await?;
     audit::record(
@@ -288,8 +380,7 @@ pub async fn tell(
     Ok(updated)
 }
 
-/// He knows of `violation` since now: writes it with his last day to answer, which it returns, lets the approvals show him the
-/// request and closes the task. The row is locked and he was not told before.
+/// He knows of `violation` since now: writes it with his last day to answer, which it returns, and closes the task. The row is locked and he was not told before.
 async fn told(
     tx: &mut TenantTx,
     violation: &Violation,
@@ -311,9 +402,6 @@ async fn told(
     .execute(&mut **tx)
     .await
     .map_err(query_failed("save that he was told"))?;
-    if let Some(request) = violation.approval_request_id {
-        approvals::requests::subject_was_told(tx, request).await?;
-    }
     announce(tx, violation.id, violation.employee_id, None, TOLD).await?;
     Ok(due)
 }

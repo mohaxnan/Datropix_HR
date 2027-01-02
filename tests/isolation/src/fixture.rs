@@ -580,10 +580,11 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .fetch_one(&mut *tx)
     .await
     .expect("custody asset");
+    // HR has still to tell him of it: who told him can only be written then (T-0327).
     let violation: Uuid = sqlx::query_scalar(
         "INSERT INTO discipline_violations (tenant_id, employee_id, violation_code, occurred_on, discovered_on, \
-         prior_count, occurrence, penalty_kind, daily_wage, deduction_amount, investigation_notes) \
-         VALUES ($1, $2, 'seed', DATE '2026-03-01', DATE '2026-03-01', 0, 1, 'WRITTEN_WARNING', 0, 0, $3) RETURNING id",
+         prior_count, occurrence, penalty_kind, daily_wage, deduction_amount, investigation_notes, statement_due_on, tell_by_task) \
+         VALUES ($1, $2, 'seed', DATE '2026-03-01', DATE '2026-03-01', 0, 1, 'WRITTEN_WARNING', 0, 0, $3, DATE '2026-03-06', true) RETURNING id",
     )
     .bind(id)
     .bind(employee)
