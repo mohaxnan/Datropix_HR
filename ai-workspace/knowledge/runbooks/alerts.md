@@ -42,6 +42,14 @@ nothing to do unless it repeats. For data loss or corruption → `db-restore.md`
 An AWS Backup job FAILED / ABORTED / EXPIRED. AWS Backup console → Jobs → the job → status message.
 Run a manual backup the same day (`aws backup start-backup-job ...`). Two failures in a row = P1.
 
+## A final settlement keeps answering LEAVE_NOT_APPLIED
+No alert; HR reports it. If the job that applies a decided leave has failed for good, "try again in a moment" does not help: run it again. As `app_user`, in one transaction:
+1. `SELECT set_config('app.tenant_id', '<tenant id>', true);`
+2. `SELECT id, kind, payload->'event'->>'entity_ref' AS leave_or_change_id, last_error, finished_at FROM jobs WHERE outcome = 'dead' AND kind IN ('leave.request.decided', 'leave.change.decided') ORDER BY finished_at DESC;`
+   No row: the worker is behind or stopped, see service-stopped. Else remove the cause in `last_error` first.
+3. `INSERT INTO jobs (tenant_id, kind, payload, max_attempts) SELECT tenant_id, kind, payload, max_attempts FROM jobs WHERE id = '<job id>';` and commit. A leave that is
+   already applied is left alone.
+
 ## Test that alerts work (do this after the first apply, and after any change to alerts)
 1. Plumbing only: `aws cloudwatch set-alarm-state --alarm-name <env>-api-stopped --state-value ALARM --state-reason "alert test"`
    → e-mail within ~1 min. It returns to OK by itself at the next evaluation.

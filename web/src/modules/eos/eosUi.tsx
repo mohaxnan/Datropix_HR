@@ -22,6 +22,7 @@ import { DIFFERENCE_WARNINGS, outsideOf, takenOf } from './differences/differenc
 import { useCause } from './differences/useCause';
 import { MONTH_WARNINGS } from './months/monthsModel';
 import { SalaryElsewhere, SalaryPaper } from './salary/SalaryLines';
+import { OpenLeavesNote } from './leaves/OpenLeaves';
 import { SALARY_WARNINGS } from './salary/salaryModel';
 import { RulesBelowLaw } from './RulesBelowLaw';
 import { useEosTranslation } from './useEosTranslation';
@@ -411,6 +412,8 @@ export function EosBreakdown({ settlement, hireDate, print = false }: { settleme
                   ? t('exitLines.bothConfirmed')
                   : warning === 'WAGE_CHANGED' && s.status === 'PENDING_APPROVAL'
                     ? t('warning.wageChangedSent')
+                    : warning === 'LEAVE_BALANCE_CHANGED' && s.status === 'PENDING_APPROVAL'
+                      ? t('warning.leaveBalanceSent')
                     : warning === 'RULES_CORRECTED' && s.status === 'PENDING_APPROVAL'
                       ? t('warning.rulesCorrectedSent')
                     : warning === 'ATTENDANCE_DIFFERENCES_OPEN' && !s.attendance_differences
@@ -429,6 +432,7 @@ export function EosBreakdown({ settlement, hireDate, print = false }: { settleme
                   </>
                 ) : null}
                 {warning === 'ATTENDANCE_DIFFERENCES_OPEN' ? <OpenDifferences settlement={s} /> : null}
+                {warning === 'LEAVE_WAITING' ? <OpenLeavesNote settlement={s} /> : null}
                 {warning === 'LATE_UNPAID_LEAVE' ? <LateLeave settlement={s} /> : null}
                 {warning === 'BUSINESS_TRIPS_UNPAID' ? <UnpaidNote settlement={s} kind="trips" /> : null}
                 {warning === 'FLIGHT_TICKETS_UNPAID' ? <UnpaidNote settlement={s} kind="tickets" /> : null}

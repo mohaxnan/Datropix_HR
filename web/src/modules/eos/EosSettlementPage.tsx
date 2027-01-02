@@ -43,6 +43,7 @@ import { EarlierMonthsSection } from './months/EarlierMonthsSection';
 import { Receipt } from './salary/SalaryLines';
 import { SalarySection } from './salary/SalarySection';
 import { isPayrollBusy, isStuck, salaryStop } from './salary/salaryModel';
+import { leaveStop, openLeavesOf } from './leaves/openLeavesModel';
 import { additionsOf, monthStop, paidBy, stoppedByMonth } from './months/monthsModel';
 import { EosBreakdown, SettlementStatusBadge, useServiceText } from './eosUi';
 import { EOS_PATHS } from './paths';
@@ -122,6 +123,7 @@ function SettlementView({
   const [monthBlocked, setMonthBlocked] = useState(false);
   const [differencesBlocked, setDifferencesBlocked] = useState<ReturnType<typeof differenceStop>>(null);
   const [salaryBlocked, setSalaryBlocked] = useState<ReturnType<typeof salaryStop>>(null);
+  const [leaveBlocked, setLeaveBlocked] = useState<'LEAVE_NOT_APPLIED' | 'OPEN_LEAVES_WAITING' | 'recalculate' | null>(null);
   const salaryHeading = useRef<HTMLHeadingElement | null>(null);
   const differencesHeading = useRef<HTMLHeadingElement | null>(null);
   const monthsHeading = useRef<HTMLHeadingElement | null>(null);
@@ -173,6 +175,12 @@ function SettlementView({
       return;
     }
     setExitBlocked(null);
+    setLeaveBlocked(null);
+    // Sending calculates again: with another balance it would send a net amount nobody has seen.
+    if (s.warnings.includes('LEAVE_BALANCE_CHANGED')) {
+      setLeaveBlocked('recalculate');
+      return;
+    }
     setDialog('send');
   }
 
@@ -190,6 +198,7 @@ function SettlementView({
     setDifferencesBlocked(null);
     setSalaryBlocked(null);
     setEditBlocked(false);
+    setLeaveBlocked(null);
     const outcome = await callApi(() => eosApi.submit(client, s.id));
     if (outcome.ok) {
       setBusy(false);
@@ -213,6 +222,15 @@ function SettlementView({
       if (fresh.ok) onRead(fresh.data);
       setMonthBlocked(true);
       requestAnimationFrame(() => jumpTo(monthsHeading));
+      return;
+    }
+    const leave = leaveStop(outcome.failure);
+    if (leave) {
+      // One came, or was decided, since this page was read.
+      const fresh = await callApi(() => eosApi.get(client, s.id));
+      setBusy(false);
+      if (fresh.ok) onRead(fresh.data);
+      setLeaveBlocked(leave);
       return;
     }
     setBusy(false);
@@ -269,6 +287,7 @@ function SettlementView({
     setEditBlocked(false);
     setDifferencesBlocked(null);
     setSalaryBlocked(null);
+    setLeaveBlocked(null);
     setConfirmationOutdated(false);
   }
 
@@ -318,7 +337,7 @@ function SettlementView({
               <PrinterIcon aria-hidden="true" />
               {t('detail.print')}
             </Button>
-            {actions.includes('submit') ? (
+            {actions.includes('submit') && openLeavesOf(s).length === 0 ? (
               <Button type="button" disabled={busy} onClick={askToSend}>
                 <SendIcon aria-hidden="true" />
                 {busy ? t('detail.submitting') : t('detail.submit')}
@@ -401,6 +420,11 @@ function SettlementView({
             <button type="button" className="mt-1 inline-flex min-h-11 items-center underline underline-offset-4" onClick={() => jumpTo(salaryHeading)}>
               {t('salary.goTo')}
             </button>
+          </InlineMessage>
+        ) : null}
+        {leaveBlocked ? (
+          <InlineMessage tone="danger" role="alert">
+            {t(`openLeaves.notSent.${leaveBlocked}`)}
           </InlineMessage>
         ) : null}
         {loanBlocked ? (
