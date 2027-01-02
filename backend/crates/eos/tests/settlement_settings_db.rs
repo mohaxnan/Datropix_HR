@@ -264,7 +264,7 @@ async fn leave_pay_is_of_the_full_wage_until_a_group_says_otherwise() {
         let refused = choose(&w, id, basis, chosen, 0).await.unwrap_err();
         assert_eq!(told(&refused), [(field, code)]);
     }
-    let unknown = choose(&w, Uuid::new_v4(), plus, &["HOUSING"], 0)
+    let unknown = choose(&w, Uuid::now_v7(), plus, &["HOUSING"], 0)
         .await
         .unwrap_err();
     assert_eq!(unknown.code, ErrorCode::NotFound);
@@ -279,20 +279,45 @@ async fn leave_pay_is_of_the_full_wage_until_a_group_says_otherwise() {
     assert!(left_out.contains(&"OTHER") && left_out.contains(&"PHONE_X"));
     assert!(!left_out.contains(&"OLD_X") && !left_out.contains(&"BASIC"));
 
+    // What nobody has is named too, and lowers nobody's pay: no mark. It comes with the first person who has it.
+    let held = |settings: &SettlementSettings, code: &str| {
+        let group = &settings.groups[0];
+        let found = group.left_out.iter().find(|one| one.code == code);
+        (group.below_full_wage, found.unwrap().held)
+    };
+    assert!(held(&saved, "OTHER").1);
+    let unused = choose(&w, id, plus, &["HOUSING", "OTHER"], 1)
+        .await
+        .unwrap();
+    assert_eq!(held(&unused, "PHONE_X"), (false, false));
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO payroll_pay_components (tenant_id, employee_id, code, name_ar, name_en, amount, effective_from) \
+         VALUES ($1, $2, 'PHONE_X', 'بدل هاتف خاص', 'Own phone', 10000, DATE '2026-12-01')",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(w.employee)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let used = get(&w, &w.hr).await.unwrap();
+    assert_eq!(held(&used, "PHONE_X"), (true, true));
+
     // With everything that is left out it is the full wage again, and the mark goes.
     let all: Vec<&str> = chosen.into_iter().chain(left_out).collect();
-    let whole = choose(&w, id, plus, &all, 1).await.unwrap();
+    let whole = choose(&w, id, plus, &all, 2).await.unwrap();
     assert!(!whole.groups[0].below_full_wage && whole.groups[0].left_out.is_empty());
-    let stale = choose(&w, id, LeavePayBasis::Full, &[], 1)
+    let stale = choose(&w, id, LeavePayBasis::Full, &[], 2)
         .await
         .unwrap_err();
     assert_eq!(told(&stale), [("expected_version", "STALE_VERSION")]);
-    let back = choose(&w, id, LeavePayBasis::Full, &[], 2).await.unwrap();
+    let back = choose(&w, id, LeavePayBasis::Full, &[], 3).await.unwrap();
     assert_eq!(
         (back.groups[0].basis, back.groups[0].version),
-        (LeavePayBasis::Full, 3)
+        (LeavePayBasis::Full, 4)
     );
-    assert_eq!(audited(&w, "eos.group_leave_pay.update").await, 3);
+    assert_eq!(audited(&w, "eos.group_leave_pay.update").await, 4);
 
     // The database itself refuses the basic salary alone.
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();

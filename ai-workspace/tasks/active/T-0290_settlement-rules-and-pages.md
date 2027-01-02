@@ -59,7 +59,7 @@ formulas, settings, the last month inside the settlement, leave settlements) get
 - See the log.
 
 ## S-C, server: what the company states about settlements (claude-backend, 2027-01-02)
-Branch `task/T-0290-settlement-settings-server`, migration 0156, on the joined branch b30ee5ee1. Decisions: claude-orch, 2027-01-02.
+Branch `task/T-0290-settlement-settings-server`, migration 0156 (signed 2027-01-02, sha256 d80ff53e…4478), on the joined branch b30ee5ee1. Decisions: claude-orch, 2027-01-02.
 Files: backend/crates/eos/** · two functions of backend/crates/payroll · routes, contract, client, the registries of the new tables.
 
 | Option | Effect | State |
@@ -68,12 +68,14 @@ Files: backend/crates/eos/** · two functions of backend/crates/payroll · route
 | The same for the leave settlement | later: as above | saved, **no effect yet** |
 | Least days of leave for leave pay in advance (1 to 31, or none) | later: a shorter leave cannot be asked for in advance. Never touches the leave paid at the end of service (Art. 111); a test proves it with 31 | saved, **no effect yet** |
 | Leave pay per pay group: full wage | what every group has that states nothing (Art. 109) | default |
-| Leave pay per pay group: basic salary and chosen allowances | saved; while an allowance is left out every answer says "below the full wage" and names what is left out. The basic salary alone is refused. Whether it may be paid like this waits for a legal answer | saved and marked, **no effect yet** |
+| Leave pay per pay group: basic salary and chosen allowances | saved; every answer names what is left out, and says "below the full wage" as soon as somebody has one of those (housing and the other allowance of the contract always count as had). The basic salary alone is refused. Whether it may be paid like this waits for a legal answer | saved and marked, **no effect yet** |
 
 - Every answer lists what has no effect yet (`not_in_effect`): the page shows those as coming, never as active.
 - Read `eos.settlement.read`, change `eos.rule.manage`; `expected_version`, audited. No new right.
 - No settlement, run or payslip changes.
 - Rows: s-c-1 web: the settings page with the two marks above. s-c-2 each later slice takes its setting out of `NOT_IN_EFFECT`.
+- **For the slice that first pays by the leave pay setting (q1067-1):** check again, when paying, that BASIC_PLUS still names at least one
+  allowance that exists; never pay on the basic salary alone. The database holds the codes only and does not guard that.
 
 ## S-D, server: the list of settlements and its file (claude-backend, 2027-01-02)
 Branch `task/T-0290-settlement-list-server`, migration 0157, on top of S-C. Decisions: claude-orch, 2027-01-02.

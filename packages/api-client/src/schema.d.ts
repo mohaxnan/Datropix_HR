@@ -15859,8 +15859,8 @@ export interface components {
             /** @description FULL while the group states nothing. */
             basis: components["schemas"]["LeavePayBasis"];
             /**
-             * @description True when `left_out` is not empty: leave pay would be below the full wage that the law asks for. Say it wherever the choice is
-             *     shown. Whether it may be paid like this has no legal answer yet.
+             * @description True when somebody has an allowance of `left_out` (`held`): his leave pay would be below the full wage that the law asks for. Say
+             *     it wherever the choice is shown. Whether it may be paid like this has no legal answer yet.
              */
             below_full_wage: boolean;
             is_default: boolean;
@@ -16955,6 +16955,11 @@ export interface components {
         LeavePayAllowance: {
             /** @description HOUSING and OTHER are the two of the contract. */
             code: string;
+            /**
+             * @description Somebody has it, today or from a later day on. False: it is only switched on. Always true for HOUSING and OTHER, which are not
+             *     counted here.
+             */
+            held: boolean;
             name_ar: string;
             /** @description Null: no English name, the Arabic one is shown. */
             name_en: string | null;
