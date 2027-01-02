@@ -15,6 +15,7 @@ export const PERMISSION_OF_RIGHT: Readonly<Record<GroupRight, string>> = {
   LOCK: PERMISSION.payrollRunLock,
   EXPORT: PERMISSION.payrollRunExport,
   RECORD_PAYMENTS: PERMISSION.payrollRunManage,
+  PAY_OUTSIDE: PERMISSION.payrollRunPayOutside,
   CHANGE_SETTINGS: PERMISSION.payrollComponentManage,
 };
 

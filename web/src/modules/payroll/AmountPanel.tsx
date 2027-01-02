@@ -11,7 +11,7 @@ import { type ItemGroups, itemSums, linesOf } from './amountParts';
 import { CarriedForwardSection } from './CarriedForward';
 import { Lines, Section } from './EmployeePayPanel';
 import { payrollApi } from './payrollApi';
-import { carriedOf, itemKey, linesOfKind } from './payrollModel';
+import { comparedCode, carriedOf, itemKey, linesOfKind } from './payrollModel';
 import type { ComparisonItem, PayLine, PayrollRun, Payslip, RunComparison, RunEntry } from './payrollTypes';
 import { Sar } from './payrollUi';
 import { RiyalText } from './RiyalText';
@@ -206,7 +206,7 @@ export function AmountPanel({
 
 /** What one item was and is, from the two payslips; a deduction below zero. Null = it is not in that payslip. */
 function itemIn(payslip: Pick<Payslip, 'lines'>, code: string): number | null {
-  const lines = payslip.lines.filter((line) => line.code === code);
+  const lines = payslip.lines.filter((line) => comparedCode(line) === code);
   return lines.length === 0 ? null : lines.reduce((sum, line) => sum + (line.kind === 'DEDUCTION' ? -line.amount : line.amount), 0);
 }
 

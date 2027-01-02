@@ -78,7 +78,7 @@ describe('reopening a locked run (T-0244 S2)', () => {
     await user.type(dialog.getByRole('textbox', { name: REASON }), `  ${WHY} `);
     await user.click(dialog.getByRole('button', { name: CONFIRM }));
 
-    expect(await screen.findByText('أُعيد فتح المسير. احسبه من جديد ثم أرسله للاعتماد.')).toBeInTheDocument();
+    expect(await screen.findByText('أُعيد فتح المسير. احسبه من جديد ثم أرسله للموافقة.')).toBeInTheDocument();
     expect(api.payroll.reopen.sent).toEqual([{ reason: WHY, expected_reopen_count: 0 }]);
     expect(api.locked.status).toBe('CALCULATED');
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -135,7 +135,7 @@ describe('reopening a locked run (T-0244 S2)', () => {
   it.each([
     ['RUN_HAS_PAYMENTS', /سُجّل دفع راتب من هذا المسير/],
     ['RUN_HAS_CORRECTIONS', /صُحّحت قسيمة من هذا المسير من قبل/],
-    ['LATER_RUN_SENT', /أُرسل للاعتماد مسير شهر لاحق للمنشأة نفسها/],
+    ['LATER_RUN_SENT', /أُرسل للموافقة مسير شهر لاحق للمنشأة نفسها/],
     ['RUN_SETTLED_DEDUCTIONS', /لا يُعاد فتح شهر فيه مثل هذه البنود/],
   ])('409 run %s: a plain sentence, the way out through a payslip correction, and nothing more to send', async (code, sentence) => {
     const api = setup({ extra: [refusedWith('run', code)] });
@@ -150,6 +150,17 @@ describe('reopening a locked run (T-0244 S2)', () => {
     await waitFor(() => expect(dialog.getByRole('alert').closest('[tabindex="-1"]')).toHaveFocus());
     expect(dialog.queryByRole('button', { name: CONFIRM })).toBeNull();
     expect(dialog.queryByRole('textbox', { name: REASON })).toBeNull();
+  });
+
+  it('409 run RUN_PAID_BY_HAND: says what to take back first, with the way there, and nothing of a correction', async () => {
+    const api = setup({ extra: [refusedWith('run', 'RUN_PAID_BY_HAND')] });
+    const { user, dialog } = await openDialog(api);
+    await user.type(dialog.getByRole('textbox', { name: REASON }), WHY);
+    await user.click(dialog.getByRole('button', { name: CONFIRM }));
+    const alert = within(await dialog.findByRole('alert'));
+    expect(alert.getByText(/دُفع يدويًا\. ألغِ ذلك التسجيل أولًا/)).toBeInTheDocument();
+    expect(alert.getByRole('link', { name: 'سجل ما يُصرف يدويًا' })).toHaveAttribute('href', `/payroll/runs/${api.locked.id}/outside-payments`);
+    expect(alert.queryByText(/صحّح القسيمة الخاطئة/)).toBeNull();
   });
 
   it('the mock keeps a run locked as the server does: settled loan lines, a later run sent, a correction', () => {

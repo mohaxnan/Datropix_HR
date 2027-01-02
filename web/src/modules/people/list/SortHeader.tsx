@@ -1,6 +1,5 @@
 import { ArrowDownIcon, ArrowUpDownIcon, ArrowUpIcon, LockIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import type { ListOrder, SortCode } from '../listModel';
 import { thClasses } from '../peopleUi';
 import { usePeopleTranslation } from '../usePeopleTranslation';
 
@@ -8,7 +7,7 @@ import { usePeopleTranslation } from '../usePeopleTranslation';
  * A column header that sorts (W1 §5): a button inside the `<th>`; `aria-sort` only on the sorted column.
  * `code` null = a plain header (this column cannot sort). `locked` = a protected column (D5): a lock, heard as text.
  */
-export function SortHeader({
+export function SortHeader<S extends string>({
   label,
   code,
   order,
@@ -17,10 +16,10 @@ export function SortHeader({
   className,
 }: {
   label: string;
-  code: SortCode | null;
+  code: S | null;
   locked?: boolean;
-  order: ListOrder;
-  onSort: (code: SortCode) => void;
+  order: { sort: S; descending: boolean };
+  onSort: (code: S) => void;
   className?: string;
 }) {
   const { t } = usePeopleTranslation();

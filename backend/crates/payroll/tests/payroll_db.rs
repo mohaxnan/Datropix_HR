@@ -5276,7 +5276,11 @@ async fn absence_and_insurance_by_hand_stay_apart_from_the_ones_of_the_system() 
     assert_eq!(amount(&slip, "ABSENCE"), Some(43_333));
     assert_eq!(amount(&slip, &absence.code), Some(5_000));
     assert_eq!(
-        slip.social_insurance.unwrap().employee_share.halalas(),
+        slip.social_insurance
+            .clone()
+            .unwrap()
+            .employee_share
+            .halalas(),
         121_875
     );
     let columns = payroll::columns::run_columns(&w.module, &hr, run)
@@ -5287,7 +5291,7 @@ async fn absence_and_insurance_by_hand_stay_apart_from_the_ones_of_the_system() 
         let column = columns.iter().find(|column| column.code == code).unwrap();
         column.name_ar.clone()
     };
-    assert_eq!(name("ABSENCE"), "خصم الغياب");
+    assert_eq!(name("ABSENCE"), "غياب");
     assert_eq!(name(&absence.code), "الغياب (يدوي)");
     assert_eq!(name(&insurance.code), "التأمينات الاجتماعية (يدوي)");
 
@@ -5337,7 +5341,7 @@ async fn absence_and_insurance_by_hand_stay_apart_from_the_ones_of_the_system() 
         let line = figures.lines.iter().find(|line| line.code == code).unwrap();
         (line.name_ar.as_str(), line.difference.halalas())
     };
-    assert_eq!(line("ABSENCE"), ("خصم الغياب", 43_333));
+    assert_eq!(line("ABSENCE"), ("غياب", 43_333));
     assert_eq!(line(&absence.code), ("الغياب (يدوي)", 0));
     assert_eq!(line(&insurance.code), ("التأمينات الاجتماعية (يدوي)", 0));
     assert_eq!(figures.net_difference.halalas(), 43_333);
@@ -5428,10 +5432,7 @@ async fn the_salary_table_downloads_as_it_was_asked_for() {
     let above = format!("{:?}", &rows[..head]);
     assert!(above.contains(&format!("2 of {} in the run", slips.len())));
     assert!(above.contains("not approved yet"));
-    assert_eq!(
-        rows[head][4],
-        Data::String("Of deductions: =1+1".to_owned())
-    );
+    assert_eq!(rows[head][4], Data::String("=1+1".to_owned()));
     assert_eq!(rows[head + 1][0], Data::String("EGY01".to_owned()));
     assert_eq!(rows[head + 1][2], riyals(expat));
     assert_eq!(rows[head + 1][3], Data::String("Egypt".to_owned()));
@@ -5484,7 +5485,7 @@ async fn the_salary_table_downloads_as_it_was_asked_for() {
             text("Total fixed pay"),
             text("Total additions"),
             text("Gross pay"),
-            text("Of deductions: =1+1"),
+            text("=1+1"),
             text("Total deductions"),
         ]
     );

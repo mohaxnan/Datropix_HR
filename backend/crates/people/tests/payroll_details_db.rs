@@ -14,8 +14,10 @@ use people::contracts::{self, ContractInput, ContractType, EmploymentKind, Hours
 use people::employees::{self, EmployeeInput, Gender};
 use people::payroll::PayAccount;
 use people::payroll_details::{
-    self, PayrollDetailsInput, PayrollNumberField, PayrollNumberRevealInput, SalaryDestination,
+    self, GosiCase, GosiDatedFacts, GosiLaterFacts, PayrollDetailsInput, PayrollNumberField,
+    PayrollNumberRevealInput, SalaryDestination,
 };
+use people::service_dates::NothingFollows;
 use secrets::{Keyring, LocalKek};
 use uuid::Uuid;
 
@@ -161,6 +163,13 @@ fn details(destination: SalaryDestination) -> PayrollDetailsInput {
         gosi_registered_commission: None,
         gosi_registered_wage: None,
         gosi_registered_wage_on: None,
+        gosi_registered: None,
+        gosi_number: None,
+        gosi_registered_on: None,
+        gosi_case: None,
+        gosi_applies_from: None,
+        gosi_later_facts: None,
+        gosi_change_reason: None,
     }
 }
 
@@ -205,6 +214,7 @@ async fn the_salary_destination_is_sealed_checked_audited_and_read_by_payroll() 
     let card = PayrollDetailsInput {
         payroll_card_number: Some(Some("1234 5678 9012 3456 7890".into())),
         gosi_prior_periods: Some(true),
+        gosi_change_reason: Some("As GOSI shows it".into()),
         gosi_registered_basic: Some(Money::from_halalas(600_000)),
         gosi_registered_housing: Some(Money::from_halalas(100_000)),
         gosi_registered_wage_on: Some(date(2026, 1, 1)),
@@ -448,6 +458,8 @@ async fn the_salary_destination_is_sealed_checked_audited_and_read_by_payroll() 
     // A foreign account without its bank is incomplete: the bank file has no account for him.
     let foreign = PayrollDetailsInput {
         foreign_account: Some(Some("GB82WEST12345698765432".into())),
+        // Left out, his GOSI history is cleared: a change, so with a reason.
+        gosi_change_reason: Some("Entered for the wrong person".into()),
         ..details(SalaryDestination::ForeignBankAccount)
     };
     let saved = payroll_details::update(&ctx, &meta(), person.id, &foreign)
@@ -1082,11 +1094,492 @@ async fn the_gosi_wage_date_is_never_in_the_future() {
     tx.commit().await.unwrap();
     let kept = PayrollDetailsInput {
         gosi_prior_periods: Some(true),
+        gosi_change_reason: Some("As GOSI shows it".into()),
         ..on(tomorrow)
     };
     let saved = payroll_details::update(&ctx, &meta(), person.id, &kept)
         .await
         .unwrap();
     assert_eq!(saved.gosi_prior_periods, Some(true));
+    db.drop_database().await;
+}
+
+/// q1064-4: with another nationality the case goes, audited, and does not come back with the old nationality. Another field of
+/// the record leaves it alone.
+#[tokio::test]
+async fn another_nationality_clears_the_insurance_case() {
+    let db = TestDb::create().await;
+    let a = company(&db, "A", 8).await;
+    let keys = Keyring::new(Arc::new(LocalKek::for_tests(7)));
+    let caller = Caller {
+        principal: a.principal,
+        access: &AllowAll,
+    };
+    let ctx = ctx_of(&db, &keys, &caller);
+    let saudi = employee("E1", a.legal_entity);
+    assert_eq!(saudi.nationality, "SAU");
+    let person = employees::create(&ctx, &meta(), &saudi).await.unwrap();
+    let facts = PayrollDetailsInput {
+        gosi_registered: Some(Some(true)),
+        gosi_case: Some(Some(GosiCase::Pensioner)),
+        gosi_change_reason: Some("As GOSI shows it".into()),
+        ..details(SalaryDestination::BankAccountKsa)
+    };
+    payroll_details::update(&ctx, &meta(), person.id, &facts)
+        .await
+        .unwrap();
+
+    let moved = employees::EmployeeInput {
+        mobile: Some("+966500000077".into()),
+        ..saudi.clone()
+    };
+    let foreigner = employees::EmployeeInput {
+        nationality: "EGY".into(),
+        ..saudi.clone()
+    };
+    for (input, case) in [
+        (&moved, Some(GosiCase::Pensioner)),
+        (&foreigner, None),
+        (&saudi, None),
+    ] {
+        employees::update(&ctx, &meta(), person.id, input, &NothingFollows)
+            .await
+            .unwrap();
+        let now = payroll_details::get(&ctx, person.id).await.unwrap();
+        assert_eq!(now.gosi_case, case);
+        assert_eq!(now.gosi_registered, Some(true));
+        // q1064-9: the reason was that of the case.
+        assert_eq!(now.gosi_change_reason.is_some(), case.is_some());
+    }
+
+    let mut tx = db.app_user().begin_tenant(&a.tenant).await.unwrap();
+    let audited: Vec<(serde_json::Value, serde_json::Value)> = sqlx::query_as(
+        "SELECT before_data, after_data FROM audit_events \
+         WHERE entity_id = $1 AND action = 'people.employee.payroll_details.update' ORDER BY occurred_at, id",
+    )
+    .bind(person.id)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(audited.len(), 2);
+    let (before, after) = &audited[1];
+    assert_eq!(before["insurance"]["case"], "PENSIONER");
+    assert_eq!(after["insurance"]["case"], serde_json::Value::Null);
+    assert_eq!(after["insurance"]["reason"], "NATIONALITY_CHANGED");
+    assert_eq!(after["changed_fields"], serde_json::json!(["gosi_case"]));
+    tx.rollback().await.unwrap();
+    db.drop_database().await;
+}
+
+/// T-0291 (migration 0153): the facts of a person at GOSI. The number is sealed, shown masked, whole only through the reveal;
+/// the audit log has the facts before and after with the reason, never the number; nobody of another company reaches them.
+#[tokio::test]
+async fn the_insurance_facts_are_kept_sealed_audited_and_read_by_payroll() {
+    let db = TestDb::create().await;
+    let a = company(&db, "A", 8).await;
+    let keys = Keyring::new(Arc::new(LocalKek::for_tests(7)));
+    let caller = Caller {
+        principal: a.principal,
+        access: &AllowAll,
+    };
+    let ctx = ctx_of(&db, &keys, &caller);
+    let person = employees::create(&ctx, &meta(), &employee("E1", a.legal_entity))
+        .await
+        .unwrap();
+    let start = payroll_details::get(&ctx, person.id).await.unwrap();
+    assert_eq!(
+        (start.gosi_registered, start.gosi_case),
+        (None, None),
+        "nothing is recorded for anybody at first"
+    );
+
+    let facts = PayrollDetailsInput {
+        gosi_registered: Some(Some(true)),
+        gosi_number: Some(Some("123 456 789".into())),
+        gosi_registered_on: Some(Some(date(2025, 3, 1))),
+        gosi_case: Some(Some(GosiCase::Pensioner)),
+        gosi_change_reason: Some("As GOSI shows it".into()),
+        ..details(SalaryDestination::BankAccountKsa)
+    };
+    let saved = payroll_details::update(&ctx, &meta(), person.id, &facts)
+        .await
+        .unwrap();
+    assert_eq!(saved.gosi_registered, Some(true));
+    assert_eq!(saved.gosi_number_masked.as_deref(), Some("*****6789"));
+    assert_eq!(saved.gosi_registered_on, Some(date(2025, 3, 1)));
+    assert_eq!(saved.gosi_case, Some(GosiCase::Pensioner));
+    assert_eq!(
+        saved.gosi_change_reason.as_deref(),
+        Some("As GOSI shows it")
+    );
+
+    // A client that does not know these facts saves another field: they stay, and so does the reason.
+    let other = PayrollDetailsInput {
+        gosi_registered_wage: Some(Money::from_halalas(700_000)),
+        gosi_registered_wage_on: Some(date(2026, 1, 1)),
+        ..details(SalaryDestination::BankAccountKsa)
+    };
+    let kept = payroll_details::update(&ctx, &meta(), person.id, &other)
+        .await
+        .unwrap();
+    assert_eq!(kept.gosi_registered, Some(true));
+    assert_eq!(kept.gosi_number_masked, saved.gosi_number_masked);
+    assert_eq!(kept.gosi_case, saved.gosi_case);
+    assert_eq!(kept.gosi_change_reason, saved.gosi_change_reason);
+
+    // Without a reason nothing is stored.
+    let silent = PayrollDetailsInput {
+        gosi_registered: Some(Some(false)),
+        ..other.clone()
+    };
+    let error = payroll_details::update(&ctx, &meta(), person.id, &silent)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        field_code(&error),
+        ("gosi_change_reason".to_owned(), "REQUIRED".to_owned())
+    );
+
+    let whole = payroll_details::reveal(
+        &ctx,
+        &meta(),
+        person.id,
+        &reveal_of(PayrollNumberField::GosiNumber),
+    )
+    .await
+    .unwrap();
+    assert_eq!(whole.value.as_deref(), Some("123456789"));
+
+    let mut tx = db.app_user().begin_tenant(&a.tenant).await.unwrap();
+    let sealed: Vec<u8> = sqlx::query_scalar("SELECT gosi_number_enc FROM employees WHERE id = $1")
+        .bind(person.id)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    assert!(!sealed.windows(9).any(|part| part == b"123456789"));
+    let audited: Vec<(serde_json::Value, serde_json::Value)> = sqlx::query_as(
+        "SELECT before_data, after_data FROM audit_events \
+         WHERE entity_id = $1 AND action = 'people.employee.payroll_details.update' ORDER BY occurred_at, id",
+    )
+    .bind(person.id)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(audited.len(), 2);
+    let (before, after) = &audited[0];
+    assert_eq!(
+        after["changed_fields"],
+        serde_json::json!([
+            "gosi_registered",
+            "gosi_number",
+            "gosi_registered_on",
+            "gosi_case"
+        ])
+    );
+    assert_eq!(before["insurance"]["registered"], serde_json::Value::Null);
+    assert_eq!(
+        after["insurance"],
+        serde_json::json!({
+            "prior_periods": null, "registered": true, "number_recorded": true,
+            "registered_on": "2025-03-01", "case": "PENSIONER", "applies_from": null,
+            "earlier": [], "reason": "As GOSI shows it"
+        })
+    );
+    assert!(audited[1].1.get("insurance").is_none());
+    for (before, after) in &audited {
+        assert!(!format!("{before}{after}").contains("123456789"));
+    }
+    let month = people::payroll::employees_for_period(
+        &mut tx,
+        a.legal_entity,
+        date(2026, 11, 1).as_naive(),
+        date(2026, 11, 30).as_naive(),
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        (month[0].gosi_registered, month[0].gosi_case),
+        (Some(true), Some(GosiCase::Pensioner))
+    );
+    // The table takes no other case and no empty reason (23514).
+    for broken in [
+        "UPDATE employees SET gosi_case = 'RETIRED' WHERE id = $1",
+        "UPDATE employees SET gosi_change_reason = '' WHERE id = $1",
+        "UPDATE employees SET gosi_number_enc = '\\x00' WHERE id = $1",
+    ] {
+        sqlx::query("SAVEPOINT attempt")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        let refused = sqlx::query(broken)
+            .bind(person.id)
+            .execute(&mut *tx)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            check_violation(&refused).as_deref(),
+            Some("23514"),
+            "{broken}"
+        );
+        sqlx::query("ROLLBACK TO SAVEPOINT attempt")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    tx.rollback().await.unwrap();
+
+    // Another company: not through the api, and no row through the database.
+    let b = company(&db, "B", 8).await;
+    let stranger = Caller {
+        principal: b.principal,
+        access: &AllowAll,
+    };
+    let error = payroll_details::update(&ctx_of(&db, &keys, &stranger), &meta(), person.id, &facts)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::NotFound);
+    let mut tx = db.app_user().begin_tenant(&b.tenant).await.unwrap();
+    let touched =
+        sqlx::query("UPDATE employees SET gosi_registered = false, gosi_case = NULL WHERE id = $1")
+            .bind(person.id)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    assert_eq!(touched.rows_affected(), 0);
+    tx.rollback().await.unwrap();
+    db.drop_database().await;
+}
+
+/// T-0291 S-A2 (migration 0161, q1064-5): a fact holds from its month; the months before keep what was recorded for them, and payroll
+/// reads each month with its own facts.
+#[tokio::test]
+async fn an_insurance_fact_holds_from_its_month() {
+    let db = TestDb::create().await;
+    let a = company(&db, "A", 8).await;
+    let keys = Keyring::new(Arc::new(LocalKek::for_tests(7)));
+    let caller = Caller {
+        principal: a.principal,
+        access: &AllowAll,
+    };
+    let ctx = ctx_of(&db, &keys, &caller);
+    let saudi = employee("E1", a.legal_entity);
+    let person = employees::create(&ctx, &meta(), &saudi).await.unwrap();
+    let recorded = |registered, case, from: Option<Option<CivilDate>>| PayrollDetailsInput {
+        gosi_registered: Some(Some(registered)),
+        gosi_case: Some(case),
+        gosi_applies_from: from,
+        gosi_change_reason: Some("As GOSI shows it".into()),
+        ..details(SalaryDestination::BankAccountKsa)
+    };
+    let pensioner = Some(GosiCase::Pensioner);
+    for input in [
+        recorded(true, pensioner, None),
+        recorded(false, None, Some(Some(date(2026, 3, 1)))),
+    ] {
+        payroll_details::update(&ctx, &meta(), person.id, &input)
+            .await
+            .unwrap();
+    }
+    let now = payroll_details::get(&ctx, person.id).await.unwrap();
+    assert_eq!(now.gosi_applies_from, Some(date(2026, 3, 1)));
+    let months = async || {
+        let mut tx = db.app_user().begin_tenant(&a.tenant).await.unwrap();
+        let mut facts = Vec::new();
+        for month in [1, 2, 3, 4] {
+            let (from, to) = (date(2026, month, 1), date(2026, month, 28));
+            let read = people::payroll::employees_for_period(
+                &mut tx,
+                a.legal_entity,
+                from.as_naive(),
+                to.as_naive(),
+                None,
+            );
+            let people = read.await.unwrap();
+            facts.push((people[0].gosi_registered, people[0].gosi_case));
+        }
+        tx.rollback().await.unwrap();
+        facts
+    };
+    let (before, after) = ((Some(true), pensioner), (Some(false), None));
+    assert_eq!(months().await, [before, before, after, after]);
+
+    // The same facts a month earlier: only the date was wrong. It needs a reason as every change.
+    let silent = PayrollDetailsInput {
+        gosi_change_reason: None,
+        ..recorded(false, None, Some(Some(date(2026, 2, 1))))
+    };
+    let error = payroll_details::update(&ctx, &meta(), person.id, &silent)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        field_code(&error),
+        ("gosi_change_reason".to_owned(), "REQUIRED".to_owned())
+    );
+    let earlier = recorded(false, None, Some(Some(date(2026, 2, 1))));
+    payroll_details::update(&ctx, &meta(), person.id, &earlier)
+        .await
+        .unwrap();
+    assert_eq!(months().await, [before, after, after, after]);
+
+    // Another nationality takes the case out of the earlier months too; the rest of them stays.
+    let foreigner = EmployeeInput {
+        nationality: "EGY".into(),
+        ..saudi.clone()
+    };
+    employees::update(&ctx, &meta(), person.id, &foreigner, &NothingFollows)
+        .await
+        .unwrap();
+    assert_eq!(months().await, [(Some(true), None), after, after, after]);
+
+    // Without a date the facts hold for every month.
+    let always = recorded(false, None, Some(None));
+    let saved = payroll_details::update(&ctx, &meta(), person.id, &always)
+        .await
+        .unwrap();
+    assert_eq!(saved.gosi_applies_from, None);
+    assert_eq!(months().await, [after; 4]);
+    db.drop_database().await;
+}
+
+/// q1078-1, -2, -3: registered from May 2099, then not registered from January 2026. May is asked about, kept or dropped as told, and the
+/// record shows every entry with its month and the one of today.
+#[tokio::test]
+async fn facts_that_begin_later_are_never_lost_in_silence() {
+    let db = TestDb::create().await;
+    let a = company(&db, "A", 8).await;
+    let keys = Keyring::new(Arc::new(LocalKek::for_tests(7)));
+    let caller = Caller {
+        principal: a.principal,
+        access: &AllowAll,
+    };
+    let ctx = ctx_of(&db, &keys, &caller);
+    let person = employees::create(&ctx, &meta(), &employee("E1", a.legal_entity))
+        .await
+        .unwrap();
+    let recorded = |registered, from: Option<CivilDate>, later| PayrollDetailsInput {
+        gosi_registered: Some(Some(registered)),
+        gosi_applies_from: from.map(Some),
+        gosi_later_facts: later,
+        gosi_change_reason: Some("As GOSI shows it".into()),
+        ..details(SalaryDestination::BankAccountKsa)
+    };
+    let save = async |input: PayrollDetailsInput| {
+        payroll_details::update(&ctx, &meta(), person.id, &input).await
+    };
+    let (past, ahead) = (date(2026, 1, 1), date(2099, 5, 1));
+    let entry = |registered, from, holds_today| GosiDatedFacts {
+        applies_from: Some(from),
+        gosi_registered: Some(registered),
+        gosi_case: None,
+        holds_today,
+    };
+    let first = save(recorded(true, Some(ahead), None)).await.unwrap();
+    assert_eq!(first.gosi_timeline, [entry(true, ahead, false)]);
+
+    let asked = save(recorded(false, Some(past), None)).await.unwrap_err();
+    assert_eq!(asked.code, ErrorCode::Conflict);
+    let named: Vec<(&str, &str)> = asked
+        .details
+        .iter()
+        .map(|d| (d.field.as_str(), d.code.as_str()))
+        .collect();
+    assert_eq!(
+        named,
+        [
+            ("gosi_later_facts", "LATER_FACTS"),
+            ("gosi_timeline:2099-05-01", "LATER_FACTS"),
+        ]
+    );
+    let silent = save(recorded(false, None, None)).await.unwrap_err();
+    assert_eq!(
+        field_code(&silent),
+        ("gosi_applies_from".to_owned(), "REQUIRED".to_owned())
+    );
+    let still = payroll_details::get(&ctx, person.id).await.unwrap();
+    assert_eq!(still.gosi_timeline, first.gosi_timeline, "nothing was kept");
+
+    let kept = save(recorded(false, Some(past), Some(GosiLaterFacts::Keep)))
+        .await
+        .unwrap();
+    assert_eq!(
+        kept.gosi_timeline,
+        [entry(false, past, true), entry(true, ahead, false)]
+    );
+    assert_eq!(
+        (kept.gosi_registered, kept.gosi_applies_from),
+        (Some(true), Some(ahead)),
+        "the latest recorded"
+    );
+    let dropped = save(recorded(
+        false,
+        Some(date(2026, 2, 1)),
+        Some(GosiLaterFacts::Drop),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(
+        dropped.gosi_timeline,
+        [
+            entry(false, past, false),
+            entry(false, date(2026, 2, 1), true)
+        ]
+    );
+
+    let mut tx = db.app_user().begin_tenant(&a.tenant).await.unwrap();
+    let audited: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_events WHERE entity_id = $1 AND after_data->'insurance' IS NOT NULL",
+    )
+    .bind(person.id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(
+        audited, 3,
+        "each of the three saves, also the one that only added an earlier month"
+    );
+    tx.rollback().await.unwrap();
+    db.drop_database().await;
+}
+
+/// q0162-3: the record holds 100 earlier entries; the next one is a refusal of the field, never a failed statement.
+#[tokio::test]
+async fn more_changes_than_the_record_holds_are_refused() {
+    let db = TestDb::create().await;
+    let a = company(&db, "A", 8).await;
+    let keys = Keyring::new(Arc::new(LocalKek::for_tests(7)));
+    let caller = Caller {
+        principal: a.principal,
+        access: &AllowAll,
+    };
+    let ctx = ctx_of(&db, &keys, &caller);
+    let person = employees::create(&ctx, &meta(), &employee("E1", a.legal_entity))
+        .await
+        .unwrap();
+    let mut tx = db.app_user().begin_tenant(&a.tenant).await.unwrap();
+    sqlx::query(
+        "UPDATE employees SET gosi_registered = true, gosi_applies_from = DATE '2026-01-01', gosi_earlier = \
+         (SELECT jsonb_agg(jsonb_build_object('from', (DATE '2010-01-01' + make_interval(months => n))::date, \
+                 'registered', n % 2 = 0, 'case', NULL) ORDER BY n) FROM generate_series(0, 99) n) WHERE id = $1",
+    )
+    .bind(person.id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let next = PayrollDetailsInput {
+        gosi_registered: Some(Some(false)),
+        gosi_applies_from: Some(Some(date(2026, 2, 1))),
+        gosi_change_reason: Some("As GOSI shows it".into()),
+        ..details(SalaryDestination::BankAccountKsa)
+    };
+    let error = payroll_details::update(&ctx, &meta(), person.id, &next)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::ValidationFailed);
+    assert_eq!(
+        field_code(&error),
+        ("gosi_applies_from".to_owned(), "TOO_MANY".to_owned())
+    );
     db.drop_database().await;
 }

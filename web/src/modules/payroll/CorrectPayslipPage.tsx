@@ -23,6 +23,7 @@ import {
   type TypedValue,
   type ValueUnit,
   addable,
+  allByHand,
   inputOf,
   isChangedLine,
   isUnsure,
@@ -41,6 +42,7 @@ import {
 import { DifferenceSentence, Quantity } from './correctionUi';
 import { PAYROLL_PATHS } from './paths';
 import { payrollApi } from './payrollApi';
+import { formatHours, formatSar } from './payrollModel';
 import type { PayrollRun, PayslipCorrection, PayslipCorrectionLine, PayslipCorrectionPreview } from './payrollTypes';
 import { Sar, moneyClasses, tdClasses, thClasses, useLineLabel } from './payrollUi';
 import { RiyalText } from './RiyalText';
@@ -170,7 +172,7 @@ function CorrectionForm({ run, employeeId, before }: { run: PayrollRun; employee
   }
 
   const fromSheet = shown?.attendance.from_sheet ?? false;
-  const around = { start: draft.start, fromSheet };
+  const around = { start: draft.start, fromSheet, overtimeByHand: shown ? allByHand(shown) : false };
   const more = shown ? addable(shown.figures.lines, around) : [];
 
   return (
@@ -228,6 +230,7 @@ function CorrectionForm({ run, employeeId, before }: { run: PayrollRun; employee
               </Link>
             </p>
             <SheetNote preview={shown} run={run} />
+            <ByHandNote preview={shown} />
             {shown.late_minutes_changed ? <InlineMessage tone="warning">{t('fix.lateChanged')}</InlineMessage> : null}
             <Values
               preview={shown}
@@ -360,6 +363,20 @@ function SheetNote({ preview: { attendance }, run }: { preview: PayslipCorrectio
   );
 }
 
+/** Overtime paid by hand outside the run: shown, and never part of a correction (T-0280 S3o). */
+function ByHandNote({ preview }: { preview: PayslipCorrectionPreview }) {
+  const { t } = usePayrollTranslation();
+  const { overtime_by_hand: one, overtime_by_hand_changed: changed } = preview;
+  if (!one && !changed) return null;
+  return (
+    <InlineMessage tone={changed ? 'warning' : 'info'}>
+      <p>{one ? <RiyalText>{t('fix.byHand.text', { hours: t('payslip.hours', { h: formatHours(one.minutes ?? 0) }), amount: formatSar(one.amount) })}</RiyalText> : t('fix.byHand.none')}</p>
+      {one && !allByHand(preview) && !preview.attendance.from_sheet ? <p className="mt-1">{t('fix.byHand.typeRest')}</p> : null}
+      {changed ? <p className="mt-1">{t('fix.byHand.changed')}</p> : null}
+    </InlineMessage>
+  );
+}
+
 /** Paid, right and difference of every line; the changed ones first, the others folded. */
 function Values({
   preview,
@@ -379,7 +396,7 @@ function Values({
   const { t } = usePayrollTranslation();
   const lineLabel = useLineLabel();
   const wide = useIsWide();
-  const around = { start: draft.start, fromSheet: preview.attendance.from_sheet };
+  const around = { start: draft.start, fromSheet: preview.attendance.from_sheet, overtimeByHand: allByHand(preview) };
   const typed = new Set(draft.typed.map(({ code }) => code));
   const kept = new Set(draft.keep);
   // A line HR touched stays in view, also when it is as it was paid.

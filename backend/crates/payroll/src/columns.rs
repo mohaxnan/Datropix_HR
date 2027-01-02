@@ -16,8 +16,12 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use crate::Payroll;
-use crate::calc::{JOINER_DIFFERENCE_BASIC, LineKind, LineUnit, PayLine, is_joiner_difference};
+use crate::calc::{
+    JOINER_DIFFERENCE_BASIC, LineKind, LineUnit, PAID_LEAVE_BASIC, PayLine, SALARY_CHANGE_BASIC,
+    is_joiner_difference, is_part_of_component, is_salary_change,
+};
 use crate::entry_names::{is_remembered, is_reserved_code};
+use crate::entry_ways::OutsideRunAmount;
 use crate::exclusions::PayrollExclusionReason;
 use crate::group_rights::{GroupRight, on_run};
 use crate::one_calculation::Calculation;
@@ -33,7 +37,8 @@ use crate::reporting::printed_names;
 pub enum RunColumnGroup {
     /// An earning of the contract (BASIC, HOUSING, OTHER) or of a recurring pay component of the employee, and what a
     /// joiner is not paid of them for the days before (JOINER_DIFFERENCE_BASIC, JOINER_DIFFERENCE_ALLOWANCE, below zero;
-    /// T-0278 S7): the total is what is paid.
+    /// T-0278 S7), and the days of annual leave shown apart from them (PAID_LEAVE_BASIC, PAID_LEAVE_ALLOWANCE; T-0280 S7): the
+    /// total is what is paid.
     FixedPay,
     /// Any other earning: overtime, entries of the month, days added, differences of earlier months,
     /// corrections, refunds.
@@ -63,7 +68,8 @@ pub struct RunColumn {
     pub name_ar: String,
     /// As `name_ar`, in English (the Arabic name when there is no English one).
     pub name_en: String,
-    /// The sum over the run; below zero for JOINER_DIFFERENCE_BASIC and JOINER_DIFFERENCE_ALLOWANCE.
+    /// The sum over the run; below zero for JOINER_DIFFERENCE_BASIC and JOINER_DIFFERENCE_ALLOWANCE, and it can be for
+    /// SALARY_CHANGE_BASIC and SALARY_CHANGE_ALLOWANCE.
     pub amount: Money,
     /// Payslips with this item.
     pub employee_count: i64,
@@ -85,7 +91,7 @@ pub struct RunGroupTotals {
     pub net: Money,
     /// The employer's share: the payslip's `employer_contribution`.
     pub employer: Money,
-    /// `fixed_pay` without the basic wage (BASIC, JOINER_DIFFERENCE_BASIC): the total allowances (T-0278 S10). Always sent.
+    /// `fixed_pay` without the basic wage (BASIC, PAID_LEAVE_BASIC, JOINER_DIFFERENCE_BASIC, SALARY_CHANGE_BASIC): the total allowances (T-0278 S10). Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub allowances: Money,
     /// What the month costs the company (T-0278 S10, T-0280 s3w-12): earnings + additions without `loan_payouts` − deductions
@@ -105,7 +111,12 @@ pub struct RunGroupTotals {
 }
 
 /// The fixed pay that is no allowance.
-const BASIC_CODES: [&str; 2] = ["BASIC", JOINER_DIFFERENCE_BASIC];
+const BASIC_CODES: [&str; 4] = [
+    "BASIC",
+    PAID_LEAVE_BASIC,
+    JOINER_DIFFERENCE_BASIC,
+    SALARY_CHANGE_BASIC,
+];
 
 impl RunGroupTotals {
     /// The cost, see [`RunGroupTotals::cost`]. The one place it is calculated.
@@ -128,9 +139,13 @@ pub struct RunRowTotals {
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub left_out: Option<PayrollExclusionReason>,
     pub totals: RunGroupTotals,
-    /// His additions paid by hand outside the run (T-0280): in none of `totals`. Always sent.
+    /// What he gets by hand outside the run (T-0280), the amounts above zero: in none of `totals`. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub outside_run: Money,
+    /// What was recorded too much for him by hand (T-0280), never below zero: not taken off `outside_run`, and nothing takes it
+    /// back by itself. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub outside_run_excess: Money,
     /// The notes of the payroll team on him in this run (T-0280 S5); 0 on the caller's own row. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub note_count: i64,
@@ -145,10 +160,17 @@ pub struct RunOutsideItem {
     pub name_ar: String,
     /// The Arabic name when there is no English one.
     pub name_en: String,
-    /// Below zero when a later change took more overtime back than it gave (T-0280).
+    /// What is to be paid by hand: the amounts above zero, one per person.
     pub amount: Money,
-    /// The people who have it.
+    /// The people `amount` is for.
     pub employee_count: i64,
+    /// What was recorded too much by hand, when a later change took more overtime back than it gave: the amounts below zero,
+    /// without their sign. Not taken off `amount`, and nothing takes it back by itself. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub excess: Money,
+    /// The people `excess` is of. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub excess_employee_count: i64,
 }
 
 /// The named items of a run (T-0180). The amounts of kind EARNING add up exactly to the run's
@@ -182,12 +204,16 @@ pub struct RunColumns {
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub rows: Vec<RunRowTotals>,
     /// What was recorded in the run and is paid by hand outside it (T-0280), by code: shown beside the run, in none of its
-    /// figures. Nothing says that it was handed over. Empty when there is none. Always sent.
+    /// figures. Whether it was handed over is in the outside payments of the run. Empty when there is none. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub outside_run: Vec<RunOutsideItem>,
-    /// The sum of `outside_run`. Always sent.
+    /// What is to be paid by hand: the sum of `amount` of `outside_run`. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub outside_run_total: Money,
+    /// What was recorded too much by hand: the sum of `excess` of `outside_run`, never below zero. It is not taken off
+    /// `outside_run_total`, and nothing takes it back by itself. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub outside_run_excess: Money,
     /// Of `outside_run_total`, what belongs to the people the run leaves out (the `rows` with `left_out`). Leaving somebody out
     /// stops his salary only: these amounts are outside the run, so nothing here holds them back. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
@@ -306,7 +332,10 @@ pub(crate) async fn columns_with(
         totals: sum_of_rows(&rows),
         totals_in_run: sum_of_rows(rows.iter().filter(|row| calculation.pays(row))),
         outside_run: outside_items(payslips),
-        outside_run_total: Money::from_halalas(payslips.iter().map(outside_run_of).sum()),
+        outside_run_total: Money::from_halalas(rows.iter().map(|r| r.outside_run.halalas()).sum()),
+        outside_run_excess: Money::from_halalas(
+            rows.iter().map(|r| r.outside_run_excess.halalas()).sum(),
+        ),
         outside_run_left_out: Money::from_halalas(
             rows.iter()
                 .filter(|row| !calculation.pays(row))
@@ -335,46 +364,78 @@ fn rows_of(calculation: &Calculation, groups: &Groups) -> Vec<RunRowTotals> {
     calculation
         .payslips
         .iter()
-        .map(|slip| RunRowTotals {
-            employee_id: slip.employee_id,
-            left_out: calculation.left_out.get(&slip.employee_id).copied(),
-            totals: groups.totals_of(slip),
-            outside_run: Money::from_halalas(outside_run_of(slip)),
-            note_count: 0,
+        .map(|slip| {
+            let outside = OutsideSum::of(&slip.facts.outside_run);
+            RunRowTotals {
+                employee_id: slip.employee_id,
+                left_out: calculation.left_out.get(&slip.employee_id).copied(),
+                totals: groups.totals_of(slip),
+                outside_run: Money::from_halalas(outside.due),
+                outside_run_excess: Money::from_halalas(outside.excess),
+                note_count: 0,
+            }
         })
         .collect()
 }
 
-/// What one person gets outside the run, in halalas.
-pub(crate) fn outside_run_of(slip: &Payslip) -> i64 {
-    slip.facts.outside_run.iter().map(|one| one.amount).sum()
+/// What one person gets outside the run and what was recorded too much for him, in halalas. An amount is the sum of one code, as in
+/// the outside payments. The two are never set off: nobody takes the excess back from what is handed over (s3m4-1).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct OutsideSum {
+    pub due: i64,
+    /// Never below zero.
+    pub excess: i64,
 }
 
+impl OutsideSum {
+    /// `outside` = of one person in one run.
+    pub(crate) fn of(outside: &[OutsideRunAmount]) -> Self {
+        let mut sum = Self::default();
+        for amount in by_code(outside).into_values() {
+            sum.due += amount.max(0);
+            sum.excess += (-amount).max(0);
+        }
+        sum
+    }
+}
+
+fn by_code(outside: &[OutsideRunAmount]) -> BTreeMap<&str, i64> {
+    let mut amounts = BTreeMap::new();
+    for one in outside {
+        *amounts.entry(one.code.as_str()).or_default() += one.amount;
+    }
+    amounts
+}
+
+/// One payslip per person, as a calculation has them.
 fn outside_items(payslips: &[Payslip]) -> Vec<RunOutsideItem> {
-    let mut items: BTreeMap<&str, (RunOutsideItem, BTreeSet<Uuid>)> = BTreeMap::new();
+    let mut items: BTreeMap<&str, RunOutsideItem> = BTreeMap::new();
     for slip in payslips {
         for one in &slip.facts.outside_run {
-            let (item, people) = items.entry(&one.code).or_insert_with(|| {
-                let item = RunOutsideItem {
-                    code: one.code.clone(),
-                    name_ar: one.name_ar.clone(),
-                    name_en: one.name_en.clone(),
-                    amount: Money::from_halalas(0),
-                    employee_count: 0,
-                };
-                (item, BTreeSet::new())
+            items.entry(&one.code).or_insert_with(|| RunOutsideItem {
+                code: one.code.clone(),
+                name_ar: one.name_ar.clone(),
+                name_en: one.name_en.clone(),
+                amount: Money::from_halalas(0),
+                employee_count: 0,
+                excess: Money::from_halalas(0),
+                excess_employee_count: 0,
             });
-            item.amount = Money::from_halalas(item.amount.halalas() + one.amount);
-            people.insert(slip.employee_id);
+        }
+        for (code, amount) in by_code(&slip.facts.outside_run) {
+            let Some(item) = items.get_mut(code) else {
+                continue;
+            };
+            if amount > 0 {
+                item.amount = Money::from_halalas(item.amount.halalas() + amount);
+                item.employee_count += 1;
+            } else if amount < 0 {
+                item.excess = Money::from_halalas(item.excess.halalas() - amount);
+                item.excess_employee_count += 1;
+            }
         }
     }
-    items
-        .into_values()
-        .map(|(item, people)| RunOutsideItem {
-            employee_count: i64::try_from(people.len()).unwrap_or(i64::MAX),
-            ..item
-        })
-        .collect()
+    items.into_values().collect()
 }
 
 /// The group of every item (code and kind) of some payslips.
@@ -491,7 +552,7 @@ fn group_of(
     match kind {
         LineKind::Employer => RunColumnGroup::Employer,
         LineKind::Deduction => RunColumnGroup::Deduction,
-        LineKind::Earning if CONTRACT_CODES.contains(&code) || is_joiner_difference(code) => {
+        LineKind::Earning if CONTRACT_CODES.contains(&code) || is_part_of_component(code) => {
             RunColumnGroup::FixedPay
         }
         LineKind::Earning
@@ -559,12 +620,15 @@ fn columns_of(payslips: &[Payslip], groups: &Groups) -> Vec<RunColumn> {
             .position(|(c, _, _)| *c == code)
             .unwrap_or(usize::MAX)
     };
-    // Stable: what has no place of its own keeps the payslip order. The days before joining close the fixed pay.
+    // Stable: what has no place of its own keeps the payslip order. The days of annual leave and, last, the days
+    // before joining close the fixed pay.
     columns.sort_by_key(|c| {
         (
             c.kind,
             c.group,
+            is_part_of_component(&c.code),
             is_joiner_difference(&c.code),
+            is_salary_change(&c.code),
             system(&c.code),
         )
     });
@@ -655,6 +719,9 @@ mod tests {
                 component_names: Vec::new(),
                 formula_stops: Vec::new(),
                 insurable_wage: None,
+                gosi_basis: None,
+                gosi_reduction: None,
+                gosi_branches: Vec::new(),
                 outside_run: Vec::new(),
                 words: 1,
             },
@@ -770,6 +837,7 @@ mod tests {
                 left_out: None,
                 totals: groups.totals_of(slip),
                 outside_run: Money::from_halalas(0),
+                outside_run_excess: Money::from_halalas(0),
                 note_count: 0,
             })
             .collect();
@@ -826,6 +894,68 @@ mod tests {
         );
     }
 
+    /// s3m4-1: 300.00 to hand over and 50.00 recorded too much are two figures, on one person and on two.
+    #[test]
+    fn what_was_recorded_too_much_is_not_taken_off_what_is_to_be_paid() {
+        let amount = |code: &str, amount: i64| OutsideRunAmount {
+            code: code.to_owned(),
+            name_ar: "بند تجريبي".to_owned(),
+            name_en: "Synthetic item".to_owned(),
+            amount,
+            correction: None,
+            minutes: None,
+            overtime: None,
+            formula: None,
+        };
+        let person = |amounts: Vec<OutsideRunAmount>| {
+            let mut slip = payslip(&[]);
+            slip.facts.outside_run = amounts;
+            slip
+        };
+        let of = |slip: &Payslip| {
+            let sum = OutsideSum::of(&slip.facts.outside_run);
+            (sum.due, sum.excess)
+        };
+        let shown = |slips: &[Payslip]| -> Vec<(String, i64, i64, i64, i64)> {
+            outside_items(slips)
+                .into_iter()
+                .map(|item| {
+                    (
+                        item.code,
+                        item.amount.halalas(),
+                        item.employee_count,
+                        item.excess.halalas(),
+                        item.excess_employee_count,
+                    )
+                })
+                .collect()
+        };
+        let one = person(vec![amount("BONUS", 30_000), amount("DIFFERENCE", -5_000)]);
+        assert_eq!(of(&one), (30_000, 5_000));
+        assert_eq!(
+            shown(&[one]),
+            [
+                ("BONUS".to_owned(), 30_000, 1, 0, 0),
+                ("DIFFERENCE".to_owned(), 0, 0, 5_000, 1)
+            ]
+        );
+        // The same item, of two people.
+        let two = [
+            person(vec![amount("DIFFERENCE", 30_000)]),
+            person(vec![amount("DIFFERENCE", -5_000)]),
+        ];
+        assert_eq!(two.each_ref().map(of), [(30_000, 0), (0, 5_000)]);
+        assert_eq!(
+            shown(&two),
+            [("DIFFERENCE".to_owned(), 30_000, 1, 5_000, 1)]
+        );
+        // Entries of one item of one person are one amount, as where its payment is recorded.
+        let same = person(vec![amount("BONUS", 30_000), amount("BONUS", -5_000)]);
+        assert_eq!(of(&same), (25_000, 0));
+        assert_eq!(shown(&[same]), [("BONUS".to_owned(), 25_000, 1, 0, 0)]);
+        assert_eq!(of(&person(Vec::new())), (0, 0));
+    }
+
     /// s3w-12: 10,000 + a loan of 3,000 paid out − 500 and 200 taken back − 100 absence + 1,175 of the employer.
     #[test]
     fn money_lent_and_returned_is_no_cost() {
@@ -856,6 +986,7 @@ mod tests {
         );
         let row = RunRowTotals {
             outside_run: Money::from_halalas(0),
+            outside_run_excess: Money::from_halalas(0),
             employee_id: slips[0].employee_id,
             left_out: None,
             totals: t,
@@ -957,6 +1088,41 @@ mod tests {
         assert_eq!(own.fixed_pay.halalas(), 516_129 + 129_032 + 30_968);
         assert_eq!(own.additions.halalas(), 10_000);
         let in_pay = [slip(JoinerDifference::InPay)];
+        let groups = Groups::of(&in_pay, &HashSet::new());
+        assert_eq!(groups.totals_of(&in_pay[0]), own);
+    }
+
+    /// T-0280 S7: two columns for the days of annual leave, in the fixed pay after its components.
+    #[test]
+    fn annual_leave_is_two_columns_of_the_fixed_pay() {
+        use crate::calc::{PaidLeaveDifference, leave_lines};
+        let slip = |difference| {
+            let mut slip = stored(&[("BASIC", LineKind::Earning, 1_310_000)], &[]);
+            slip.lines = leave_lines(difference);
+            slip
+        };
+        let slips = [slip(PaidLeaveDifference::OwnLines)];
+        let groups = Groups::of(&slips, &HashSet::new());
+        let columns = columns_of(&slips, &groups);
+        let found: Vec<_> = columns
+            .iter()
+            .map(|c| (c.code.as_str(), c.group, c.amount.halalas()))
+            .collect();
+        let fixed = RunColumnGroup::FixedPay;
+        assert_eq!(
+            found,
+            [
+                ("BASIC", fixed, 666_667),
+                ("HOUSING", fixed, 166_667),
+                ("TRANSPORT", fixed, 40_000),
+                ("PAID_LEAVE_BASIC", fixed, 333_333),
+                ("PAID_LEAVE_ALLOWANCE", fixed, 83_333 + 20_000),
+                ("BONUS", RunColumnGroup::Addition, 10_000),
+            ]
+        );
+        let own = groups.totals_of(&slips[0]);
+        assert_eq!(own.allowances.halalas(), 310_000);
+        let in_pay = [slip(PaidLeaveDifference::InPay)];
         let groups = Groups::of(&in_pay, &HashSet::new());
         assert_eq!(groups.totals_of(&in_pay[0]), own);
     }

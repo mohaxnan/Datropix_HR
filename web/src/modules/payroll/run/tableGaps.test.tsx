@@ -1,9 +1,10 @@
 import { todayCivilDate } from '@datropix/date-utils';
 import { render, screen, waitFor, within } from '@testing-library/react';
+import { HttpResponse, type RequestHandler, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { createMockApiClient } from '@/mocks/mockApiClient';
-import { calculate, createPayrollDb, createPayrollHandlers, runSummaryOf } from '@/mocks/payrollHandlers';
+import { calculate, createPayrollDb, createPayrollHandlers, runSummaryOf, sendRun } from '@/mocks/payrollHandlers';
 import { createPeopleDb } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
 import { leaveOut } from '@/mocks/salaryHoldsMock';
@@ -26,13 +27,13 @@ vi.mock('@/modules/auth/session', async (original) => ({
 
 const HR = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts]);
 
-function setup({ count = 6, previous = true }: { count?: number; previous?: boolean } = {}) {
+function setup({ count = 6, previous = true, extra = [] }: { count?: number; previous?: boolean; extra?: RequestHandler[] } = {}) {
   const people = createPeopleDb({ count });
   const db = createPayrollDb({ people });
   const run = db.runs.find((one) => one.month === monthOf(todayCivilDate()))!;
   if (!previous) db.runs.splice(0, db.runs.length, run);
   calculate(db, run);
-  const client = createMockApiClient([...createPeopleHandlers(people), ...createPayrollHandlers(db)]);
+  const client = createMockApiClient([...extra, ...createPeopleHandlers(people), ...createPayrollHandlers(db)]);
   const slips = () => db.payslips.get(run.id)!;
   return {
     db, run, slips,
@@ -89,6 +90,67 @@ describe('who is shown', () => {
     expect(shownPeople().at(-1)).toBe(out);
   });
 
+  const askToSend = async (user: ReturnType<ReturnType<typeof setup>['show']>['user']) => {
+    await user.click(await screen.findByRole('button', { name: 'إرسال المسير للموافقة' }));
+    return within(await screen.findByRole('dialog', { name: 'إرسال المسير للموافقة' }));
+  };
+  const submit = 'نعم، أرسل للموافقة';
+
+  it('sending says whom the run pays and the net they get, without the left-out person (q1084-1)', async () => {
+    const api = setup();
+    const out = api.slips()[1]!;
+    leaveOut(api.db, api.run.id, out.employee_id, 'NO_CONTRACT');
+    expect(out.net_amount).toBeGreaterThan(0);
+    const { user } = api.show();
+    await table();
+    const dialog = await askToSend(user);
+    const valueOf = async (label: string) => (await dialog.findByText(label)).nextElementSibling;
+    expect(await valueOf('موظفون يُصرف لهم')).toHaveTextContent(new RegExp(`^${api.slips().length - 1}$`));
+    expect(await valueOf('صافي الرواتب')).toHaveTextContent(formatSar(api.slips().reduce((sum, one) => sum + one.net_amount, 0) - out.net_amount));
+    expect(await valueOf('المستبعدون')).toHaveTextContent(/^1$/);
+    await waitFor(() => expect(dialog.getByRole('button', { name: submit })).toBeEnabled());
+  });
+
+  it('nobody sends while who is left out cannot be read: it says so and asks again (q1084-2)', async () => {
+    let broken = true;
+    const api = setup({ extra: [http.get('*/v1/payroll/runs/:runId/summary', () => (broken ? HttpResponse.json({ error: { code: 'INTERNAL', message: 'x', request_id: 'r', details: [] } }, { status: 500 }) : undefined))] });
+    const { user } = api.show();
+    await table();
+    const dialog = await askToSend(user);
+    const warning = (await dialog.findByText(/^تعذّر التحقق ممن استُبعد من المسير/)).closest<HTMLElement>('[role=alert]')!;
+    expect(dialog.queryByText('المستبعدون')).toBeNull();
+    expect(dialog.queryByText('صافي الرواتب')).toBeNull();
+    expect(dialog.getByRole('button', { name: submit })).toBeDisabled();
+    broken = false;
+    await user.click(within(warning).getByRole('button'));
+    expect((await dialog.findByText('المستبعدون')).nextElementSibling).toHaveTextContent(/^0$/);
+    await waitFor(() => expect(dialog.getByRole('button', { name: submit })).toBeEnabled());
+  });
+
+  it('a sending whose answer was lost is found out, not sent or refused again (q1098-6); the drawer names the run (q1098-7)', async () => {
+    let posts = 0;
+    const holder: { api?: ReturnType<typeof setup> } = {};
+    const api = setup({
+      extra: [
+        http.post('*/v1/payroll/runs/:runId/review', () => {
+          posts += 1;
+          sendRun(holder.api!.db, holder.api!.run);
+          return HttpResponse.error();
+        }),
+      ],
+    });
+    holder.api = api;
+    const { user } = api.show();
+    await table();
+    const dialog = await askToSend(user);
+    expect(document.querySelector('[data-which-run]')).toHaveTextContent(/ · .*\d{4}/);
+    await waitFor(() => expect(dialog.getByRole('button', { name: submit })).toBeEnabled());
+    await user.click(dialog.getByRole('button', { name: submit }));
+    expect(await screen.findByText('أُرسل المسير للموافقة.')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(posts).toBe(1);
+  });
+
   it('a dash stands for all his amounts and days, while his calculated pay stays in the totals', async () => {
     const api = setup();
     const slip = api.slips()[1]!;
@@ -115,7 +177,7 @@ describe('who is shown', () => {
     for (const which of [0, 2]) {
       await user.click(tabs()[which]!);
       const row = await last();
-      expect(row).toHaveTextContent('موظف واحد • إجمالي الظاهرين');
+      expect(row).toHaveTextContent('إجمالي الظاهرين موظف واحد');
       expect(row).toHaveTextContent('منها المبالغ المحسوبة لمستبعد واحد');
       expect(row).not.toHaveTextContent('للمسير كله');
       expect(row).toHaveTextContent(formatSar(out.net_amount));
@@ -177,6 +239,46 @@ describe('the figures against the last run', () => {
     const net = await change('net');
     expect(net).toHaveTextContent('— لا يوجد مسير سابق مقفل للمقارنة.');
     expect(net.querySelector('[aria-hidden]')!.textContent).toBe('—');
+  });
+});
+
+describe('what the table says beside its figures', () => {
+  const LINE = { quantity: null, unit: null, rate_bp: null };
+
+  it('the sign of more stands beside an amount and not beside 0.00, which opens all the same', async () => {
+    const api = setup();
+    api.slips()[0]!.lines.push({ ...LINE, code: 'OVERTIME', kind: 'EARNING', amount: 12_500 });
+    const { user } = api.show();
+    await table();
+    const [paid, ...rest] = api.slips().map((slip) => cellOf(slip.employee_id, 'EARNING:OVERTIME').querySelector<HTMLElement>('button[data-amount]')!);
+    expect(paid).toHaveTextContent('125.00');
+    expect(paid!.querySelector('svg')).not.toBeNull();
+    for (const zero of rest) {
+      expect(zero).toHaveTextContent('0.00');
+      expect(zero.querySelector('svg')).toBeNull();
+    }
+    await user.click(rest[0]!);
+    expect(await screen.findByRole('dialog')).toBeVisible();
+  });
+
+  it('a loan paid out stands with the loans, and the total that holds it says so', async () => {
+    const api = setup();
+    api.slips()[0]!.lines.push({ ...LINE, code: 'LOAN_PAYOUT', kind: 'EARNING', amount: 300_000 }, { ...LINE, code: 'LOAN_INSTALLMENT', kind: 'DEDUCTION', amount: 10_000 });
+    api.show();
+    await table();
+    const columns = [...document.querySelectorAll('[data-column]')].map((head) => head.getAttribute('data-column'));
+    expect(columns.indexOf('DEDUCTION:LOAN_INSTALLMENT') - columns.indexOf('EARNING:LOAN_PAYOUT')).toBe(1);
+    expect(columns.indexOf('EARNING:LOAN_PAYOUT')).toBeGreaterThan(columns.indexOf('deductionTotal'));
+    expect(document.querySelector('[data-column="additionTotal"]')).toHaveTextContent('مع صرف السلف');
+  });
+
+  it('the paid days are a number alone; the last row names the total and then how many people', async () => {
+    const api = setup();
+    api.show();
+    await table();
+    const slip = api.slips()[0]!;
+    expect(cellOf(slip.employee_id, 'workDays')).toHaveTextContent(new RegExp(`^${slip.work_days!.days_paid}$`));
+    expect(within(await table()).getAllByRole('row').at(-1)!).toHaveTextContent(/^الإجمالي \d+ موظف/);
   });
 });
 

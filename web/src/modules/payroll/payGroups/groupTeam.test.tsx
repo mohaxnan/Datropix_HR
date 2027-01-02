@@ -330,7 +330,7 @@ describe('the payroll managers of a pay group', () => {
     const dialog = within(await screen.findByRole('dialog', { name: 'عن الأدوار' }));
     expect(dialog.getAllByRole('heading', { level: 3 })).toHaveLength(5);
     const payer = within(dialog.getByRole('region', { name: 'المسؤول عن الدفع' }));
-    expect(payer.getAllByRole('listitem').map((one) => one.textContent)).toEqual(['عرض المسير وقسائم الرواتب والمدفوعات', 'تسجيل صرف الرواتب واستلامها، والتراجع عنه']);
+    expect(payer.getAllByRole('listitem').map((one) => one.textContent)).toEqual(['عرض المسير وقسائم الرواتب والمدفوعات', 'تسجيل صرف الرواتب واستلامها، والتراجع عنه', 'تسجيل ما صُرف يدويًا خارج مسير مقفل، والتراجع عنه']);
   });
 });
 

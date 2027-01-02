@@ -595,13 +595,13 @@
   },
   "pay": {
     "truth": {
-      "CONFIRMED_SHEET": "The pay run takes its attendance numbers from this sheet once it is confirmed: an excused absence is not deducted, and accepted overtime is paid by itself.",
+      "CONFIRMED_SHEET": "The pay run takes its attendance numbers from this sheet once it is confirmed: an excused absence is not deducted, and accepted overtime is counted by itself.",
       "LIVE": "The company chose that a pay run uses attendance as it is at calculation time, so it does not take its numbers from this sheet. A difference of an earlier month that you record for a salary still enters it.",
       "NONE": "The company chose that attendance does not affect pay, so your decisions on the days of this sheet change no pay. A difference of an earlier month that you record for a salary still enters it.",
       "SENT": "The pay run of this month was already sent, so nothing on this sheet changes its numbers. The page of the run says where it took attendance from."
     },
     "do": {
-      "CONFIRMED_SHEET": "Do not enter overtime you accept here in the pay run too, or it is paid twice.",
+      "CONFIRMED_SHEET": "Do not enter overtime you accept here in the pay run too, or it is counted twice.",
       "LIVE": "Add the overtime you accept to the pay run yourself. An absence you excuse is still deducted there, unless you record a leave or complete the time.",
       "NONE": "Add overtime you want to pay to the pay run yourself."
     },

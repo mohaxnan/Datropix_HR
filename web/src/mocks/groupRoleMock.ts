@@ -15,7 +15,7 @@ type Role = Schemas['GroupRole'];
 /** Of one run: method, what follows the run in the address, the right. */
 const OF_RUN: ReadonlyArray<readonly [method: string, rest: RegExp, right: Right]> = [
   ['GET', /^$/, 'VIEW'],
-  ['GET', /^\/(columns|comparison|entries|payslips|exclusions|attendance|sending-stops|mudad-check|summary|payments|carried-salaries|reopened-payslips)$/, 'VIEW'],
+  ['GET', /^\/(columns|comparison|entries|payslips|exclusions|attendance|sending-stops|mudad-check|summary|payments|outside-payments|carried-salaries|reopened-payslips)$/, 'VIEW'],
   ['GET', /^\/payslips\/[^/]+(\/pdf)?$/, 'VIEW'],
   ['POST', /^\/(payslips\/pdf|table\/xlsx)$/, 'VIEW'],
   ['POST', /^\/(calculate|review|attendance\/remind)$/, 'PREPARE'],
@@ -29,6 +29,7 @@ const OF_RUN: ReadonlyArray<readonly [method: string, rest: RegExp, right: Right
   ['GET', /^\/summary\/pdf$/, 'EXPORT'],
   ['POST', /^\/wps-file$/, 'EXPORT'],
   ['POST', /^\/payments\/(record|undo|received|received\/undo)$/, 'RECORD_PAYMENTS'],
+  ['POST', /^\/outside-payments\/(record|take-back)$/, 'PAY_OUTSIDE'],
 ];
 
 const OF_GROUP: ReadonlyArray<readonly [method: string, rest: RegExp, right: Right]> = [
@@ -120,6 +121,12 @@ export function asGroupManager(db: PayrollDb, manager: GroupManagerMock, behind:
       const body = (await answer.json()) as Schemas['RunPayments'];
       const own = (item: Schemas['RunPayments']['items'][number]) => itemFor(item, groupId);
       return HttpResponse.json({ ...body, items: body.items.map(own), earlier: (body.earlier ?? []).map(own) });
+    }
+    if (kind === 'runs' && rest.startsWith('/outside-payments')) {
+      const answer = await getResponse(behind(), request);
+      if (!answer?.ok || has('PAY_OUTSIDE', groupId)) return answer;
+      const body = (await answer.json()) as Schemas['OutsidePayments'];
+      return HttpResponse.json({ ...body, items: body.items.map((item) => ({ ...item, allowed_actions: [] })) });
     }
     if (kind === 'pay-groups' && rest === '/people') {
       // Who approves and who works on the runs is changed with the company's rights only.

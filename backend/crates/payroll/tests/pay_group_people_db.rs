@@ -947,6 +947,12 @@ async fn each_role_gives_what_its_table_says_and_no_more() {
                 .is_none_or(|error| error.code != ErrorCode::Forbidden)
         };
         let pay = payment(Vec::new());
+        let by_hand = payroll::outside_payments::OutsidePaymentInput {
+            items: Vec::new(),
+            paid_on: kernel::CivilDate::from_ymd(2027, 1, 30).unwrap(),
+            reference: None,
+            idempotency_key: Uuid::now_v7(),
+        };
         let asked = [
             (
                 GroupRight::View,
@@ -981,6 +987,14 @@ async fn each_role_gives_what_its_table_says_and_no_more() {
                 may(payroll::payments::record(m, &me, &meta(), run, &pay)
                     .await
                     .map(|_| ())),
+            ),
+            (
+                GroupRight::PayOutside,
+                may(
+                    payroll::outside_payments::record(m, &me, &meta(), run, &by_hand)
+                        .await
+                        .map(|_| ()),
+                ),
             ),
             (
                 GroupRight::ChangeSettings,

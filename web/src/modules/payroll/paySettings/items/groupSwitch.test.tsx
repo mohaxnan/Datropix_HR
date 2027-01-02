@@ -6,6 +6,8 @@ import { createMockApiClient } from '@/mocks/mockApiClient';
 import { addPayGroup } from '@/mocks/payGroupsMock';
 import { createPayrollDb, createPayrollHandlers } from '@/mocks/payrollHandlers';
 import { MOCK_LEGAL_ENTITIES, createPeopleDb } from '@/mocks/peopleData';
+// Loaded with the file: the page loads it late, and the wait of the first test would pay for that.
+import '@/modules/payroll/paySettings/PaySections';
 import { SettingsRoutePage } from '@/modules/settings/SettingsRoutePage';
 import { renderScreen } from '@/test/fakeApi';
 import { payrollApi } from '../../payrollApi';
@@ -36,7 +38,7 @@ function open(api: Api, tab: 'additions' | 'deductions' = 'additions', { change 
   return renderScreen(<SettingsRoutePage />, { client: api.client, permissions: grantedPermissions(['payroll.run.read', 'payroll.run.manage', ...(change ? ['payroll.component.manage'] : [])]), ...(locale ? { locale } : {}) });
 }
 const row = (code: string) => within(document.querySelector<HTMLElement>(`[data-item="${code}"]`)!);
-const shown = (code: string) => waitFor(() => expect(row(code).getAllByText(/^(مثل الشركة|التفعيل خاص بهذه المجموعة)$/).length).toBeGreaterThan(0));
+const shown = (code: string) => waitFor(() => expect(row(code).getByText(/^(نشطة|غير نشط)$/)).toBeInTheDocument());
 const dialog = async () => within(await screen.findByRole('dialog'));
 
 afterEach(() => window.history.replaceState(null, '', '/'));
@@ -48,23 +50,24 @@ describe('the switch of an entered item for a pay group', () => {
     api.puts.length = 0;
     const { user } = open(api);
     await shown('BONUS');
-    expect(screen.getByText('القائمة واحدة لكل مجموعات الرواتب. التفعيل والإيقاف هنا لهذه المجموعة وحدها.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'معلومات عن «إضافات متغيرة»' }));
+    expect(await screen.findByText('القائمة واحدة لكل مجموعات الرواتب. التفعيل والإيقاف هنا لهذه المجموعة وحدها.')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
     expect(row('BONUS').getByText('نشطة')).toBeInTheDocument();
     expect(row('BONUS').queryByRole('button', { name: new RegExp(FOLLOW) })).toBeNull();
     await user.click(row('BONUS').getByRole('switch'));
-    const off = await dialog();
-    expect(off.getByText(/يسري على مجموعة الرواتب «الفروع» وحدها/)).toBeInTheDocument();
-    await user.click(off.getByRole('button', { name: 'إيقاف' }));
     expect(await screen.findByText('أُوقف «مكافأة» لمجموعة الرواتب «الفروع».')).toBeInTheDocument();
     await waitFor(() => expect(row('BONUS').getByText('غير نشط')).toBeInTheDocument());
-    expect(row('BONUS').getAllByText('التفعيل خاص بهذه المجموعة').length).toBeGreaterThan(0);
+    // Nobody has it: it is saved without a question, and the focus stays where it was.
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(row('BONUS').getByRole('switch')).toHaveFocus();
+    await user.click(row('BONUS').getByRole('button', { name: 'معلومات عن «مكافأة»' }));
+    expect(await screen.findByText('التفعيل خاص بهذه المجموعة')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
     expect(row('COMMISSION').getByText('نشطة')).toBeInTheDocument();
     expect(api.puts).toEqual([{ code: 'BONUS', group: api.shops.id, body: expect.objectContaining({ expected_version: 1, enabled: false, payment_way: 'OUTSIDE_RUN', default_payment_way: 'OUTSIDE_RUN' }) }]);
 
     await user.click(row('BONUS').getByRole('button', { name: new RegExp(FOLLOW) }));
-    const back = await dialog();
-    expect(back.getByText(/تتبع مجموعة الرواتب «الفروع» إعداد الشركة، وهو الآن مفعّل/)).toBeInTheDocument();
-    await user.click(back.getByRole('button', { name: FOLLOW }));
     expect(await screen.findByText('«مكافأة» يتبع الآن إعداد الشركة في مجموعة الرواتب «الفروع»، وهو مفعّل.')).toBeInTheDocument();
     expect(api.puts[1]!.body).toHaveProperty('enabled', null);
     expect(await api.state('ADDITION', 'BONUS')).toMatchObject({ enabled: true, enabled_inherited: true, payment_way: 'OUTSIDE_RUN' });
@@ -77,9 +80,24 @@ describe('the switch of an entered item for a pay group', () => {
     await shown('TRAFFIC_FINE');
     expect(row('TRAFFIC_FINE').getByText('غير نشط')).toBeInTheDocument();
     await user.click(row('TRAFFIC_FINE').getByRole('switch'));
-    await user.click((await dialog()).getByRole('button', { name: 'تفعيل' }));
     await waitFor(() => expect(row('TRAFFIC_FINE').getByText('نشطة')).toBeInTheDocument());
     expect(await api.state('DEDUCTION', 'TRAFFIC_FINE')).toMatchObject({ enabled: true, enabled_inherited: false });
+  });
+
+  it('an addition no page fills yet is locked by how it stands in the group, not in the company (q1102-2)', async () => {
+    const api = setup();
+    const [on, off] = ['ADD_READY_EXPENSE_CLAIM', 'ADD_READY_BUSINESS_TRIP'] as const;
+    // Off for the company and on for the group alone; the other one is off in the group alone.
+    api.db.payItems.ready.set(on, { description: null, stopped_at: '2026-12-01T00:00:00Z', version: 1 });
+    await payrollApi.setPayItemSetting(api.client, 'ADDITION', on, api.shops.id, { expected_version: 0, enabled: true });
+    api.puts.length = 0;
+    open(api);
+    await shown(on);
+    expect(row(on).getByRole('switch')).toBeChecked();
+    expect(row(on).getByRole('switch')).toBeDisabled();
+    // Following the company would turn it off.
+    expect(row(on).queryByRole('button', { name: new RegExp(FOLLOW) })).toBeNull();
+    expect(row(off).getByRole('switch')).toBeDisabled();
   });
 
   it('names the runs that stand in the way, and tries again when asked', async () => {
@@ -88,8 +106,8 @@ describe('the switch of an entered item for a pay group', () => {
     const { user } = open(api);
     await shown('BONUS');
     await user.click(row('BONUS').getByRole('switch'));
+    // A change that did not end well shows its question.
     const form = await dialog();
-    await user.click(form.getByRole('button', { name: 'إيقاف' }));
     expect(await form.findByText('لا يمكن إيقافه الآن، لأن له مبالغ في مسيرات لم تُرسل بعد:')).toBeInTheDocument();
     expect(form.getByRole('link')).toHaveAttribute('href', '/payroll/runs/run-1');
     held = false;
@@ -103,8 +121,8 @@ describe('the switch of an entered item for a pay group', () => {
     await shown('BONUS');
     await payrollApi.setPayItemSetting(api.client, 'ADDITION', 'BONUS', api.shops.id, { expected_version: 0, enabled: null, payment_way: 'OUTSIDE_RUN', default_payment_way: 'OUTSIDE_RUN' });
     await user.click(row('BONUS').getByRole('switch'));
+    // A change that did not end well shows its question.
     const form = await dialog();
-    await user.click(form.getByRole('button', { name: 'إيقاف' }));
     expect(await form.findByText(/^لم يُحفظ شيء، لأن شخصًا آخر غيّر هذا البند قبلك/)).toBeInTheDocument();
     await user.click(form.getByRole('button', { name: 'إيقاف' }));
     await screen.findByText('أُوقف «مكافأة» لمجموعة الرواتب «الفروع».');
@@ -128,8 +146,6 @@ describe('the switch of an entered item for a pay group', () => {
     await shown('BONUS');
     await user.click(row('BONUS').getByRole('button', { name: new RegExp(FOLLOW) }));
     const form = await dialog();
-    expect(form.getByText(/وهو الآن مفعّل/)).toBeInTheDocument();
-    await user.click(form.getByRole('button', { name: FOLLOW }));
     expect(await form.findByText(/وهو الآن موقوف/)).toBeInTheDocument();
     await user.click(form.getByRole('button', { name: FOLLOW }));
     expect(await screen.findByText('«مكافأة» يتبع الآن إعداد الشركة في مجموعة الرواتب «الفروع»، وهو موقوف.')).toBeInTheDocument();
@@ -166,8 +182,8 @@ describe('the switch of an entered item for a pay group', () => {
     const { user } = open(api);
     await shown('BONUS');
     await user.click(row('BONUS').getByRole('switch'));
+    // A change that did not end well shows its question.
     const form = await dialog();
-    await user.click(form.getByRole('button', { name: 'إيقاف' }));
     expect(await form.findByText(/لم يُحفظ/)).toBeInTheDocument();
     expect(api.puts).toEqual([]);
     down = false;
@@ -216,12 +232,9 @@ describe('the switch of an entered item for a pay group', () => {
     await payrollApi.setPayItemSetting(api.client, 'ADDITION', 'COMMISSION', plant.id, { expected_version: 0, enabled: false });
     const { user } = open(api);
     await shown('BONUS');
-    await user.click(row('BONUS').getByRole('switch'));
-    const form = await dialog();
     hold = true;
-    await user.click(form.getByRole('button', { name: 'إيقاف' }));
+    await user.click(row('BONUS').getByRole('switch'));
     if (late === 'read again') await screen.findByText('أُوقف «مكافأة» لمجموعة الرواتب «الفروع».');
-    // The question is open while it is saved, so then only "Back" leaves the group.
     const url = `/admin/settings/pay-components?tab=additions&group=${plant.id}`;
     act(() => {
       window.history.pushState(null, '', url);
@@ -241,11 +254,31 @@ describe('the switch of an entered item for a pay group', () => {
     expect(await api.state('ADDITION', 'BONUS')).toMatchObject({ enabled: false });
   });
 
+  it('who has the item is asked about before it goes off', async () => {
+    const api = setup([
+      http.get('*/v1/payroll/pay-items', async ({ request }) => {
+        const inner = createMockApiClient(createPayrollHandlers(api.db));
+        const list = (await payrollApi.payItems(inner, 'ADDITION', new URL(request.url).searchParams.get('pay_group_id') ?? undefined)).data!;
+        return HttpResponse.json({ ...list, items: list.items.map((item) => (item.code === 'BONUS' ? { ...item, use_count: 2 } : item)) });
+      }),
+    ]);
+    const { user } = open(api);
+    await shown('BONUS');
+    await user.click(row('BONUS').getByRole('switch'));
+    const form = await dialog();
+    expect(form.getByText(/يسري على مجموعة الرواتب «الفروع» وحدها/)).toBeInTheDocument();
+    expect(api.puts).toEqual([]);
+    await user.click(form.getByRole('button', { name: 'إيقاف' }));
+    expect(await screen.findByText('أُوقف «مكافأة» لمجموعة الرواتب «الفروع».')).toBeInTheDocument();
+  });
+
   it('reads in English', async () => {
     const api = setup();
     const { user } = open(api, 'additions', { locale: 'en' });
-    await waitFor(() => expect(row('BONUS').getAllByText('As the company').length).toBeGreaterThan(0));
+    await waitFor(() => expect(row('BONUS').getByText('Active')).toBeInTheDocument());
     await user.click(row('BONUS').getByRole('switch'));
-    expect((await dialog()).getByText('It is no longer offered when you add an entry for somebody in this group, and not accepted in an Excel file. Correcting an earlier payslip is not affected.')).toBeInTheDocument();
+    expect(await screen.findByText('“Bonus” is off for the pay group “Shops”.')).toBeInTheDocument();
+    await user.click(row('BONUS').getByRole('button', { name: 'About “Bonus”' }));
+    expect(await screen.findByText('Turned on or off for this group')).toBeInTheDocument();
   });
 });

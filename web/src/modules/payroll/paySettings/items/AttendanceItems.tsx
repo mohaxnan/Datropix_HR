@@ -4,6 +4,7 @@ import { Link } from '@/app/router';
 import { ApiFailureState, LoadingSpinner } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
+import { InfoMark } from '@/components/ui/info-mark';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { ATTENDANCE_SOURCE_KEY, OVERTIME_DAY_KEY, type SettingView } from '@/modules/settings/settingsModel';
 import { sectionDef } from '@/modules/settings/settingsSections';
@@ -18,7 +19,7 @@ import { useAttendanceItems, useGroupSource } from './attendanceItemChanges';
 import { SWITCHED, type Switched, deductsOf, isSwitched, ruleKeyOf } from './attendanceRules';
 import { reachesNot, switchEffects } from './attendanceEffects';
 import { mayReadSettings, useCompanySettings } from './companySettings';
-import { type AttendanceCode, type AttendanceKind, attendanceItemHref } from './itemPaths';
+import { type AttendanceCode, type AttendanceKind, attendanceItemHref, hasLongRule } from './itemPaths';
 import { ItemsTable, type ItemState, type ItemRow, RowSwitch } from './itemsUi';
 import { lineNames } from './lineNames';
 import { SettingSwitchDialog } from './SettingSwitchDialog';
@@ -57,18 +58,6 @@ function EditLink({ href, name, label: own, formOf }: { href: string; name: stri
   );
 }
 
-/** The amount comes from a formula that can be changed here. `from`: whose it is. */
-function Formula({ words, from }: { words: string; from?: string }) {
-  const { t } = usePayrollTranslation();
-  return (
-    <>
-      <span className="block">{t('paySettings.items.basis.FORMULA')}</span>
-      <span className="block text-muted-foreground">{words}</span>
-      {from ? <span className="block font-medium">{from}</span> : null}
-    </>
-  );
-}
-
 /** It always counts: the law or the contract gives it, or a page of its own says when. Who turns nothing on or off here sees no switch. */
 function LockedSwitch({ name }: { name: string }) {
   const { t } = usePayrollTranslation();
@@ -76,6 +65,15 @@ function LockedSwitch({ name }: { name: string }) {
   if (!can(PERMISSION.settingsUpdate) && !can(PERMISSION.payrollComponentManage)) return null;
   return <RowSwitch on label={t('paySettings.items.useLocked', { name })} />;
 }
+
+/** A deduction that was turned on is to be checked: there was no question before it. */
+const turnedText = (t: ReturnType<typeof usePayrollTranslation>['t'], on: boolean, name: string, group?: string) =>
+  [
+    group ? t(on ? 'paySettings.items.groupSwitch.onDone' : 'paySettings.items.groupSwitch.offDone', { name, group }) : t(on ? 'paySettings.items.turn.onDone' : 'paySettings.items.turn.offDone', { name }),
+    on ? t('paySettings.items.turn.checkAfter') : null,
+  ]
+    .filter(Boolean)
+    .join(' ');
 
 interface Scope {
   /** The pay group whose items are shown, and its name; empty: the company. */
@@ -101,8 +99,8 @@ export function AttendanceAdditions(props: Scope) {
       kind="ADDITION"
       settings={[]}
       below={
-        <>
-          {can(PERMISSION.timeAttendanceRead) ? null : <p className="text-sm text-muted-foreground">{t('paySettings.items.policyBy')}</p>}
+        can(PERMISSION.timeAttendanceRead) && !payroll?.readCodes.some(can) ? undefined : <>
+          {can(PERMISSION.timeAttendanceRead) ? null : <p>{t('paySettings.items.policyBy')}</p>}
           {payroll?.readCodes.some(can) ? (
             <Link href={`${payroll.href}?focus=${OVERTIME_DAY_KEY}`} className="inline-flex items-center self-start text-sm underline underline-offset-4 hover:no-underline max-md:min-h-11">
               {t('paySettings.items.hours')}
@@ -122,7 +120,7 @@ export function AttendanceDeductions(props: Scope) {
 function WithSettings(props: Scope) {
   const { t } = usePayrollTranslation();
   const { state, reload, setData } = useCompanySettings();
-  const [asked, setAsked] = useState<{ kind: Switched; on: boolean } | null>(null);
+  const [asked, setAsked] = useState<{ kind: Switched; on: boolean; idle: boolean } | null>(null);
   if (state.status !== 'ready') {
     return (
       <Frame {...props} kind="DEDUCTION" settings={null}>
@@ -138,13 +136,17 @@ function WithSettings(props: Scope) {
         {...props}
         kind="DEDUCTION"
         settings={settings}
-        onSwitch={(kind, on) => {
+        turning={asked?.kind}
+        onSwitch={(kind, on, idle) => {
+          if (asked) return;
           props.onSaid(null);
-          setAsked({ kind, on });
+          setAsked({ kind, on, idle });
         }}
       />
       {asked ? (
         <SettingSwitchDialog
+          // Turned off, it is missing for everybody it is taken from: that is asked first.
+          atOnce={asked.on || asked.idle}
           title={t(asked.on ? 'paySettings.items.turn.on' : 'paySettings.items.turn.off', { name: t(`line.${asked.kind}`) })}
           warning={asked.on ? t('paySettings.items.turn.check') : undefined}
           effects={effectsOf(t, asked.kind, asked.on, source)}
@@ -156,7 +158,7 @@ function WithSettings(props: Scope) {
           onSaved={(fresh) => {
             setData({ ...state.data, settings: fresh });
             setAsked(null);
-            props.onSaid({ tone: 'success', text: t(asked.on ? 'paySettings.items.turn.onDone' : 'paySettings.items.turn.offDone', { name: t(`line.${asked.kind}`) }) });
+            props.onSaid({ tone: 'success', text: turnedText(t, asked.on, t(`line.${asked.kind}`)), stay: asked.on || asked.idle });
           }}
         />
       ) : null}
@@ -174,6 +176,7 @@ function Frame({
   onGone,
   settings,
   onSwitch,
+  turning,
   below,
   children,
 }: Scope & {
@@ -181,8 +184,10 @@ function Frame({
   /** null = not read yet: only the frame; a setting that is missing in it is not for this reader. */
   settings: readonly SettingView[] | null;
   /** The company's switch of a deduction that is a company setting. */
-  onSwitch?: (kind: Switched, on: boolean) => void;
-  /** Under the list. */
+  onSwitch?: (kind: Switched, on: boolean, /** On, it does nothing today. */ idle: boolean) => void;
+  /** The one whose switch is on its way. */
+  turning?: Switched;
+  /** Behind the mark beside the title. */
   below?: ReactNode;
   children?: ReactNode;
 }) {
@@ -215,21 +220,25 @@ function Frame({
   };
   const basisOf = (code: AttendanceCode) => {
     const item = itemOf(code);
-    return item ? <Formula words={sentenceOf(item)} from={group && !item.base_inherited ? t('paySettings.items.amount.own') : undefined} /> : t(`paySettings.items.basis.${code}`);
+    // The formula stands on the form of the item.
+    return t(item ? 'paySettings.items.basis.FORMULA' : `paySettings.items.basis.${code}`);
   };
-  const row = (code: AttendanceCode, state: ItemState, actions?: ReactNode, notes: ReadonlyArray<string | false | undefined> = []): ItemRow => ({
-    key: code,
-    ...lineNames(code),
-    state,
-    basis: basisOf(code),
-    about: (
-      <>
-        <bdi className="block wrap-anywhere whitespace-pre-line">{itemOf(code)?.description ?? t(`paySettings.items.what.${code}`)}</bdi>
-        {notes.map((note) => (note ? <span key={note} className="mt-1 block font-medium">{note}</span> : null))}
-      </>
-    ),
-    actions,
-  });
+  /** `notes`: why it does not do what its switch says. */
+  const row = (code: AttendanceCode, state: ItemState, actions?: ReactNode, notes: ReadonlyArray<string | false | undefined> = []): ItemRow => {
+    const item = itemOf(code);
+    const own = group !== '' && item ? [item.enabled_inherited === false && t('paySettings.items.amount.ownSwitch'), !item.base_inherited && t('paySettings.items.amount.own')] : [];
+    // Who can open the form reads the formula and the whole rule there.
+    const ofForm = mayChange ? [] : [item && sentenceOf(item), hasLongRule(code) && t(`paySettings.items.amount.rulesAbout.${code}`)];
+    return {
+      key: code,
+      ...lineNames(code),
+      state,
+      basis: basisOf(code),
+      about: <bdi className="block wrap-anywhere whitespace-pre-line">{item?.description ?? t(`paySettings.items.what.${code}`)}</bdi>,
+      more: { tone: notes.some(Boolean) ? 'warning' : 'info', lines: [...notes, ...own, ...ofForm].filter(Boolean) },
+      actions,
+    };
+  };
 
   function switched(code: Switched | 'ABSENCE'): ItemRow {
     const item = itemOf(code);
@@ -247,22 +256,24 @@ function Frame({
         {item?.may_switch && mayChange ? (
           <RowSwitch
             on={item.enabled}
+            busy={asked?.code === code}
             label={label}
             onPress={() => {
+              if (asked) return;
               onSaid(null);
               setAsked(item);
             }}
           />
         ) : isSwitched(code) && setting?.can_change && onSwitch ? (
-          <RowSwitch on={on === true} label={label} onPress={() => onSwitch(code, !on)} />
+          <RowSwitch on={on === true} busy={turning === code} label={label} onPress={() => onSwitch(code, !on, idle)} />
         ) : null}
       </>,
-      [group !== '' && item?.enabled_inherited === false && t('paySettings.items.amount.ownSwitch'), on === true && idle && t(reachesNot(code)), on === true && idle && !group && t('paySettings.items.waits.groups')],
+      [on === true && idle && t(reachesNot(code)), on === true && idle && !group && t('paySettings.items.waits.groups')],
     );
   }
 
   return (
-    <SettingsCard id={kind === 'ADDITION' ? 'pay-attendance-additions' : 'pay-attendance-deductions'} title={t('paySettings.items.fromAttendance')} about={t(kind === 'ADDITION' ? 'paySettings.items.fromAttendanceAdds' : 'paySettings.items.fromAttendanceTakes')}>
+    <SettingsCard id={kind === 'ADDITION' ? 'pay-attendance-additions' : 'pay-attendance-deductions'} title={t('paySettings.items.fromAttendance')} mark={shown && below ? <InfoMark label={t('paySettings.items.more.info', { name: t('paySettings.items.fromAttendance') })}>{below}</InfoMark> : undefined} about={t(kind === 'ADDITION' ? 'paySettings.items.fromAttendanceAdds' : 'paySettings.items.fromAttendanceTakes')}>
       <SaidMessage said={said} />
       {children ?? (shown ? null : <LoadingSpinner />)}
       {shown && list.state.status === 'failed' ? (
@@ -276,6 +287,7 @@ function Frame({
       {shown ? (
         <ItemsTable
           label={t('paySettings.items.fromAttendance')}
+          height={kind === 'DEDUCTION' ? 'short' : 'normal'}
           basis
           // Overtime is always on.
           state={kind === 'DEDUCTION'}
@@ -312,10 +324,10 @@ function Frame({
           }
         />
       ) : null}
-      {shown ? below : null}
       {asked && (asked.pay_group_id ?? '') === group ? (
         <AttendanceSwitchDialog
           item={asked}
+          atOnce={!asked.enabled || asked.has_effect === false}
           name={t(`line.${asked.code as Switched}`)}
           effects={switchEffects(t, { code: asked.code as Switched | 'ABSENCE', was: asked.enabled, on: !asked.enabled, group: group ? groupName : null, hasEffect: asked.has_effect, source })}
           formHref={attendanceItemHref(asked.code as AttendanceCode, group)}
@@ -329,12 +341,7 @@ function Frame({
             setAsked(null);
             if (list.state.status === 'ready') list.setData({ ...list.state.data, items: list.state.data.items.map((one) => (one.code === item.code ? item : one)) });
             const name = t(`line.${item.code as Switched}`);
-            onSaid({
-              tone: 'success',
-              text: group
-                ? t(item.enabled ? 'paySettings.items.groupSwitch.onDone' : 'paySettings.items.groupSwitch.offDone', { name, group: groupName })
-                : t(item.enabled ? 'paySettings.items.turn.onDone' : 'paySettings.items.turn.offDone', { name }),
-            });
+            onSaid({ tone: 'success', text: turnedText(t, item.enabled, name, group ? groupName : undefined), stay: !asked.enabled || asked.has_effect === false });
           }}
         />
       ) : null}

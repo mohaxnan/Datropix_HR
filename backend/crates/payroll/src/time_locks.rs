@@ -7,6 +7,7 @@ use chrono::{Datelike, NaiveDate};
 use db::TenantTx;
 use kernel::{AppError, CivilDate};
 use leave::cancel::{LeaveDays, LeavePayRun, LeavePayRunStatus, PayRuns, PayRunsFuture};
+use people::service_dates::{DatesFuture, ServiceDates, ServiceDaysChanged};
 use tenancy::settings::SheetAttendanceSource;
 use uuid::Uuid;
 
@@ -37,7 +38,8 @@ impl PayrollLocks for LockedMonths {
             }
             sqlx::query_scalar(
                 "SELECT EXISTS (SELECT 1 FROM payroll_runs WHERE tenant_id = $1 AND status = 'LOCKED' \
-                 AND legal_entity_id = ANY($2) AND period_start <= $4 AND period_end >= $3)",
+                 AND legal_entity_id = ANY($2) AND COALESCE(counted_from, window_from, period_start) <= $4 \
+                 AND COALESCE(window_to, period_end) >= $3)",
             )
             .bind(tx.tenant().tenant_id.as_uuid())
             .bind(legal_entities)
@@ -164,50 +166,129 @@ impl PayrollLocks for LockedMonths {
         from: NaiveDate,
         to: Option<NaiveDate>,
     ) -> CalendarFuture<'a, ()> {
+        Box::pin(mark_recalculation(tx, employee, from, to))
+    }
+}
+
+/// T-0291. As a change of attendance, over every open month the facts apply to.
+impl people::payroll_details::OpenPayRuns for LockedMonths {
+    fn insurance_changed<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        employee: Uuid,
+        from: Option<NaiveDate>,
+    ) -> people::payroll_details::OpenPayRunsFuture<'a> {
+        let always = NaiveDate::from_ymd_opt(1900, 1, 1).unwrap_or_default();
+        Box::pin(mark_recalculation(
+            tx,
+            employee,
+            from.unwrap_or(always),
+            None,
+        ))
+    }
+
+    fn locked_months<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        employee: Uuid,
+        from: Option<NaiveDate>,
+    ) -> people::payroll_details::LockedMonthsFuture<'a> {
         Box::pin(async move {
-            let month = from.with_day(1).unwrap_or(from);
-            let open: Vec<Uuid> = runs_of_person(tx, false, employee, month, &[])
-                .await?
-                .into_iter()
-                .filter(|(_, start, status, ..)| {
-                    to.is_none_or(|to| *start <= to)
-                        && matches!(status.as_str(), "DRAFT" | "CALCULATED")
-                })
-                .map(|(id, ..)| id)
-                .collect();
-            let tenant = *tx.tenant().tenant_id.as_uuid();
-            let held: Vec<Uuid> = sqlx::query_scalar(
-                "SELECT id FROM payroll_runs WHERE tenant_id = $1 AND id = ANY($2) ORDER BY id FOR UPDATE SKIP LOCKED",
+            let months: Vec<(Uuid, NaiveDate)> = sqlx::query_as(
+                "SELECT r.id, r.period_start FROM payroll_payslips p \
+                 JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
+                 WHERE p.tenant_id = $1 AND p.employee_id = $2 AND r.status = 'LOCKED' AND NOT r.is_trial \
+                   AND ($3::date IS NULL OR r.period_start >= $3) ORDER BY r.period_start, r.id",
             )
-            .bind(tenant)
-            .bind(&open)
-            .fetch_all(&mut **tx)
-            .await
-            .map_err(query_failed("hold the payroll runs of a changed day"))?;
-            if held.len() < open.len() {
-                return Err(busy());
-            }
-            sqlx::query(
-                "UPDATE payroll_runs SET needs_recalculation = true \
-                 WHERE tenant_id = $1 AND status = 'CALCULATED' AND NOT needs_recalculation \
-                   AND (id = ANY($2) OR id IN ( \
-                        SELECT r.id FROM payroll_runs r WHERE r.tenant_id = $1 AND r.is_trial AND r.period_end >= $4 \
-                          AND ($5::date IS NULL OR r.period_start <= $5) \
-                          AND EXISTS (SELECT 1 FROM payroll_payslips p WHERE p.tenant_id = r.tenant_id \
-                                      AND p.run_id = r.id AND p.employee_id = $3) \
-                        FOR UPDATE OF r SKIP LOCKED))",
-            )
-            .bind(tenant)
-            .bind(&held)
+            .bind(tx.tenant().tenant_id.as_uuid())
             .bind(employee)
             .bind(from)
-            .bind(to)
-            .execute(&mut **tx)
+            .fetch_all(&mut **tx)
             .await
-            .map_err(query_failed("mark the runs of a changed day"))?;
-            Ok(())
+            .map_err(query_failed("read the locked months of a person"))?;
+            let named = months.into_iter().map(|(run_id, start)| {
+                people::payroll_details::GosiLockedMonth {
+                    run_id,
+                    month: start.format("%Y-%m").to_string(),
+                }
+            });
+            Ok(named.collect())
         })
     }
+}
+
+/// What follows from a changed record of an employee (T-0291, q1064-10): the sheets follow the dates of his service, the open runs
+/// his nationality and his birth date.
+#[derive(Clone)]
+pub struct RecordFollows {
+    pub dates: attendance::sheet::SheetDates,
+}
+
+impl ServiceDates for RecordFollows {
+    fn before_change<'a>(&'a self, tx: &'a mut TenantTx) -> DatesFuture<'a> {
+        self.dates.before_change(tx)
+    }
+
+    fn changed<'a>(&'a self, tx: &'a mut TenantTx, days: ServiceDaysChanged) -> DatesFuture<'a> {
+        self.dates.changed(tx, days)
+    }
+
+    fn insurance_changed<'a>(&'a self, tx: &'a mut TenantTx, employee: Uuid) -> DatesFuture<'a> {
+        people::payroll_details::OpenPayRuns::insurance_changed(&LockedMonths, tx, employee, None)
+    }
+}
+
+/// Marks the calculated open runs that pay `employee` in the months from that of `from` to that of `to`, and the trial runs
+/// with his payslip that nobody works on. Holds his open runs until the transaction ends; 409 PAYROLL_BUSY, never waits.
+async fn mark_recalculation(
+    tx: &mut TenantTx,
+    employee: Uuid,
+    from: NaiveDate,
+    to: Option<NaiveDate>,
+) -> Result<(), AppError> {
+    let month = from.with_day(1).unwrap_or(from);
+    let open: Vec<Uuid> = runs_of_person(tx, false, employee, month, &[])
+        .await?
+        .into_iter()
+        .filter(|(.., status, _, _, first, last)| {
+            to.is_none_or(|to| *first <= to)
+                && *last >= from
+                && matches!(status.as_str(), "DRAFT" | "CALCULATED")
+        })
+        .map(|(id, ..)| id)
+        .collect();
+    let tenant = *tx.tenant().tenant_id.as_uuid();
+    let held: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM payroll_runs WHERE tenant_id = $1 AND id = ANY($2) ORDER BY id FOR UPDATE SKIP LOCKED",
+    )
+    .bind(tenant)
+    .bind(&open)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("hold the payroll runs of a changed day"))?;
+    if held.len() < open.len() {
+        return Err(busy());
+    }
+    sqlx::query(
+        "UPDATE payroll_runs SET needs_recalculation = true \
+         WHERE tenant_id = $1 AND status = 'CALCULATED' AND NOT needs_recalculation \
+           AND (id = ANY($2) OR id IN ( \
+                SELECT r.id FROM payroll_runs r WHERE r.tenant_id = $1 AND r.is_trial \
+                  AND COALESCE(r.window_to, r.period_end) >= $4 \
+                  AND ($5::date IS NULL OR COALESCE(r.counted_from, r.window_from, r.period_start) <= $5) \
+                  AND EXISTS (SELECT 1 FROM payroll_payslips p WHERE p.tenant_id = r.tenant_id \
+                              AND p.run_id = r.id AND p.employee_id = $3) \
+                FOR UPDATE OF r SKIP LOCKED))",
+    )
+    .bind(tenant)
+    .bind(&held)
+    .bind(employee)
+    .bind(from)
+    .bind(to)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("mark the runs of a changed day"))?;
+    Ok(())
 }
 
 /// The status of every run whose payslip of `$2` settles the difference `$3`, or holds it back (T-0229) while the run
@@ -308,7 +389,8 @@ impl loans::PayrollMonths for LockedMonths {
 macro_rules! runs_of_person {
     () => {
         concat!(
-            "SELECT r.id, r.period_start, r.status, r.is_trial, r.wps_exported_at IS NOT NULL FROM payroll_runs r \
+            "SELECT r.id, r.period_start, r.status, r.is_trial, r.wps_exported_at IS NOT NULL, \
+               COALESCE(r.counted_from, r.window_from, r.period_start), COALESCE(r.window_to, r.period_end) FROM payroll_runs r \
                WHERE r.tenant_id = $1 \
                AND (r.id = ANY($4) OR (r.period_start >= $3 AND NOT r.is_trial AND ( \
                     EXISTS (SELECT 1 FROM payroll_payslips p WHERE p.tenant_id = r.tenant_id AND p.run_id = r.id \
@@ -353,20 +435,23 @@ async fn runs_of_loan(
     let rows = runs_of_person(tx, hold, employee, from, holders).await?;
     Ok(rows
         .into_iter()
-        .map(|(id, month, status, trial, bank_file)| {
+        .map(|(id, month, status, trial, bank_file, ..)| {
             loan_run(id, month, &status, (trial, bank_file))
         })
         .collect())
 }
 
-/// (id, first day of the month, status, trial, bank file exported) of [`RUNS_OF_PERSON`].
+/// (id, first day of the month, status, trial, bank file exported, first and last day whose attendance it counts) of
+/// [`RUNS_OF_PERSON`].
+type RunOfPerson = (Uuid, NaiveDate, String, bool, bool, NaiveDate, NaiveDate);
+
 async fn runs_of_person(
     tx: &mut TenantTx,
     hold: bool,
     employee: Uuid,
     from: NaiveDate,
     holders: &[Uuid],
-) -> Result<Vec<(Uuid, NaiveDate, String, bool, bool)>, AppError> {
+) -> Result<Vec<RunOfPerson>, AppError> {
     let read = if hold {
         sqlx::query_as(HOLD_RUNS_OF_PERSON)
     } else {
@@ -404,12 +489,13 @@ fn loan_run(
     }
 }
 
-/// The runs with a day of somebody's leave: those that hold a payslip of his, and those of the legal
+/// The runs that count a day of somebody's leave (T-0288: from one cut-off day to the next), with their month: those that hold a payslip of his, and those of the legal
 /// entities ($3) he belonged to on these days, also before they are calculated.
 macro_rules! runs_of_leave {
     () => {
         "SELECT r.id, r.legal_entity_id, r.period_start, r.period_end, r.status FROM payroll_runs r \
-         WHERE r.tenant_id = $1 AND r.period_start <= $5 AND r.period_end >= $4 \
+         WHERE r.tenant_id = $1 AND COALESCE(r.counted_from, r.window_from, r.period_start) <= $5 \
+           AND COALESCE(r.window_to, r.period_end) >= $4 \
            AND (r.legal_entity_id = ANY($3) OR EXISTS (SELECT 1 FROM payroll_payslips p \
                 WHERE p.tenant_id = r.tenant_id AND p.run_id = r.id AND p.employee_id = $2)) \
          ORDER BY r.period_start, r.id"

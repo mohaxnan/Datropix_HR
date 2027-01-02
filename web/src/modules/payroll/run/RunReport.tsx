@@ -294,8 +294,10 @@ function Headline({ summary }: { summary: RunSummaryData }) {
   return (
     <div className="flex flex-col gap-3">
       {list}
+      {/* His net is that of the whole run, while the head counts those who are paid. */}
+      {!cost && summary.counts.left_out > 0 ? <p className="text-sm text-muted-foreground">{t('runPage.figures.withLeftOut', { count: summary.counts.left_out })}</p> : null}
       {cost ? <LoansApart loans={cost.loans} /> : null}
-      <OutsideApart total={summary.outside_run} items={summary.outside_run_items} leftOut={summary.outside_run_left_out} />
+      <OutsideApart total={summary.outside_run} excess={summary.outside_run_excess} items={summary.outside_run_items} leftOut={summary.outside_run_left_out} />
     </div>
   );
 }

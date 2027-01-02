@@ -1,10 +1,10 @@
 import { http, HttpResponse } from 'msw';
 import { allowanceKey } from '@/modules/payroll/entryName';
 import { ENTRY_TYPES } from '@/modules/payroll/payrollModel';
-import type { PayItem, PayItemInput, PayItemKind, PayItemPatch, RunColumn } from '@/modules/payroll/payrollTypes';
+import type { PayItem, PayItemInput, PayItemKind, PayItemPatch, RemovedPayItem, RunColumn } from '@/modules/payroll/payrollTypes';
 import { type AttendanceItemsMock, attendanceItemHandlers } from './attendanceItemsMock';
 import type { MockEntryName } from './companyNameHandlers';
-import { type ItemSettingsMock, bumpSetting, calculationOf, formulaHandlers, usersOf } from './formulaMock';
+import { type ItemSettingsMock, bumpSetting, calculationOf, formulaHandlers, lockOf, usersOf } from './formulaMock';
 import { listedName, matchKey, nameRefusal, printedName, takenBySystem } from './entryNames';
 import { groupIdOfRun, payGroupsOf } from './payGroupsMock';
 import type { PayrollDb } from './payrollHandlers';
@@ -17,6 +17,8 @@ type MockAllowance = Kept & { code: string; name_ar: string; name_en: string | n
 export interface PayItemsMock {
   /** The company's allowances and the ready ones it changed, by code. */
   allowances: Map<string, MockAllowance>;
+  /** The ready items the company took off its list, by `KIND CODE`; their description is kept. */
+  removed: Set<string>;
   /** What the company changed about a ready addition or deduction, by code. */
   ready: Map<string, Kept>;
   settings: ItemSettingsMock;
@@ -26,7 +28,7 @@ export interface PayItemsMock {
   /** `payroll.overtime_whole_formula`; the settings mock tells it here. */
   wholeFormula: boolean;
 }
-export const createPayItemsMock = (): PayItemsMock => ({ allowances: new Map(), ready: new Map(), settings: new Map(), attendance: new Map(), minutes: new Map([['LATE', true]]), wholeFormula: false });
+export const createPayItemsMock = (): PayItemsMock => ({ allowances: new Map(), removed: new Set(), ready: new Map(), settings: new Map(), attendance: new Map(), minutes: new Map([['LATE', true]]), wholeFormula: false });
 
 /** As the server: what a ready allowance or housing is for. */
 const ABOUT: Record<string, readonly [ar: string, en: string]> = {
@@ -52,16 +54,18 @@ const ABOUT_TYPE: Record<string, readonly [ar: string, en: string]> = {
   ADD_READY_RAMADAN: ['مكافأة بمناسبة شهر رمضان', 'A bonus for the month of Ramadan'],
   ADD_READY_EID: ['مكافأة بمناسبة العيد', 'A bonus for Eid'],
   ADD_READY_TRIP_EXPENSES: ['تعويض ما صرفه الموظف في رحلة عمل', 'Money back for what the employee spent on a business trip'],
+  ADD_READY_BUSINESS_TRIP: ['ما يستحقه الموظف عن رحلة عمل كلفه بها صاحب العمل', 'What the employee is due for a business trip he was sent on'],
+  ADD_READY_EXPENSE_CLAIM: ['مبلغ دفعه الموظف عن العمل ويُعاد إليه', 'Money the employee paid for work and gets back'],
   ALLOWANCE_DIFFERENCE: ['فرق في بدل لم يُصرف كاملًا', 'The missing part of an allowance that was not paid in full'],
   PRIOR_UNDERPAYMENT: ['مبلغ مستحق للموظف من شهر سابق ولم يُصرف فيه', 'An amount the employee was due in an earlier month and did not get'],
-  DED_READY_PENALTY: [
-    'جزاء يُكتب باليد ولم يُسجَّل في المخالفات. المخالفة المسجّلة يخصمها المسير تلقائيًا في بند «جزاء تأديبي»، فلا تُكتب هنا مرة ثانية',
-    'A penalty typed by hand that was not recorded as a violation. The run takes a recorded one by itself on the line "Disciplinary deduction": do not enter it here again',
-  ],
-  DED_READY_ADJUSTMENT: [
-    'خصم لتصحيح مبلغ في هذا الشهر لا يناسبه نوع آخر، مثل فرق في الحساب. لا يُستخدم لمبلغ صُرف بالزيادة في شهر سابق، فله نوع خاص: «استرداد مبلغ صُرف بالزيادة سابقًا»',
-    'A deduction that corrects an amount of this month and fits no other type, such as a difference in the calculation. Not for an amount overpaid in an earlier month: use the type "Overpaid in an earlier month"',
-  ],
+  DED_READY_PENALTY: ['خصم عن مخالفة غير مسجّلة في المخالفات، فالمسجّلة يخصمها المسير تلقائيًا', 'A deduction for a violation that was not recorded: the run takes a recorded one by itself'],
+  DED_READY_ADJUSTMENT: ['خصم لمرة واحدة يصحح مبلغًا في راتب هذا الشهر', 'A single deduction that corrects an amount in the pay of this month'],
+  ADVANCE_RECOVERY: ['استرداد سلفة على الراتب صُرفت للموظف ولم تُسجَّل في السلف', 'Takes back a salary advance that was paid to the employee and not recorded as a loan'],
+  DAMAGE_OR_LOSS: ['قيمة ضرر أو فقد تسبب به الموظف في ممتلكات الشركة', 'The value of company property the employee damaged or lost'],
+  TRAFFIC_FINE: ['مخالفة مرورية على مركبة الشركة يتحملها الموظف', 'A traffic fine on a company vehicle that the employee bears'],
+  PHONE_BILL: ['ما زاد من فاتورة هاتف العمل ويتحمله الموظف', 'The part of the work phone bill that the employee bears'],
+  PRIOR_OVERPAYMENT: ['استرداد مبلغ صُرف للموظف بالزيادة في شهر سابق', 'Takes back an amount the employee was paid too much in an earlier month'],
+  OTHER_DEDUCTION: ['خصم لا تناسبه الأنواع الأخرى، وتُكتب معه ملاحظة توضحه', 'A deduction that fits no other type; a note says what it is'],
   OTHER_ADDITION: ['إضافة لا تناسبها الأنواع الأخرى، وتُكتب معها ملاحظة توضحها', 'An addition that fits no other type; a note says what it is'],
 };
 const aboutOf = (code: string) => (ABOUT[code] ? { ready_description_ar: ABOUT[code][0], ready_description_en: ABOUT[code][1] } : {});
@@ -71,9 +75,9 @@ const READY_ALLOWANCES: Record<string, { name_ar: string; name_en: string; fixed
   TRANSPORT: { name_ar: 'بدل مواصلات', name_en: 'Transportation', fixed: true, older: ['بدل النقل'] },
   COMMISSION_ALLOWANCE: { name_ar: 'عمولة', name_en: 'Commission', fixed: true, off: true },
   PAY_READY_REMOTE_WORK: { name_ar: 'بدل العمل عن بعد', name_en: 'Remote work allowance', own: ['REMOTE_WORK'] },
-  PAY_READY_MOBILE: { name_ar: 'بدل الهاتف', name_en: 'Mobile allowance', own: ['PHONE', 'MOBILE'] },
+  PAY_READY_MOBILE: { name_ar: 'بدل هاتف', name_en: 'Mobile allowance', own: ['PHONE', 'MOBILE'] },
   PAY_READY_FOOD: { name_ar: 'بدل الطعام', name_en: 'Food allowance', own: ['FOOD'] },
-  PAY_READY_EDUCATION: { name_ar: 'بدل التعليم', name_en: 'Education allowance', own: ['EDUCATION', 'EDUCATIONAL'] },
+  PAY_READY_EDUCATION: { name_ar: 'بدل تعليم', name_en: 'Education allowance', own: ['EDUCATION', 'EDUCATIONAL'] },
   PAY_READY_COST_OF_LIVING: { name_ar: 'بدل غلاء المعيشة', name_en: 'Cost of living allowance', own: ['COST_OF_LIVING'] },
 };
 /** The items of the first card, in its order. */
@@ -118,11 +122,17 @@ export function allowanceNamed(db: PayrollDb, name: string): MockAllowance | und
 
 const blank = { calculation: 'FIXED_AMOUNT', use_count: 0, employee_count: null, last_month: null, open_runs: [], joined_into: null, legal_basis: null, legal_basis_note: null } as const;
 
+/** Ready items that stay on the list. */
+const KEPT_READY = ['TRANSPORT', 'COMMISSION_ALLOWANCE'];
+const takenOff = (db: PayrollDb, kind: PayItemKind, code: string) => db.payItems.removed.has(`${kind} ${code}`);
+/** Everybody whose contract has housing. */
+const withHousing = (db: PayrollDb) => [...db.people.contracts.values()].filter((contracts) => (contracts.at(-1)?.housing_allowance ?? 0) > 0).length;
+
 /** What the company can describe of the contract; the description and the version stand on the setting. */
 const DESCRIBED = ['HOUSING', 'OTHER'];
 function contractKept(db: PayrollDb, code: string) {
   const setting = db.payItems.settings.get(code)?.get('');
-  return { description: setting?.description ?? null, version: setting?.version ?? 0 };
+  return { description: setting?.description ?? null, stopped_at: setting?.stopped_at ?? null, version: setting?.version ?? 0 };
 }
 
 function ofRun(db: PayrollDb, run: PayrollDb['runs'][number]) {
@@ -221,10 +231,17 @@ export function itemsNobodyHas(db: PayrollDb, columns: ReadonlyArray<Pick<RunCol
   );
 }
 
-const itemsOf = (db: PayrollDb, kind: PayItemKind) => (kind === 'ALLOWANCE' ? allowances(db) : variable(db, kind));
+const listOf = (db: PayrollDb, kind: PayItemKind): PayItem[] => (kind === 'ALLOWANCE' ? allowances(db) : variable(db, kind)).map((item) => ({ ...item, switch_lock: lockOf(item.code, !item.stopped_at) }));
+const itemsOf = (db: PayrollDb, kind: PayItemKind) => listOf(db, kind).filter(({ code }) => !takenOff(db, kind, code));
+const removedOf = (db: PayrollDb, kind: PayItemKind): RemovedPayItem[] =>
+  listOf(db, kind)
+    .filter(({ code }) => takenOff(db, kind, code))
+    .map(({ code, name_ar, name_en, ready_description_ar, ready_description_en }) => ({ kind, code, name_ar, name_en, description_ar: ready_description_ar ?? null, description_en: ready_description_en ?? null }));
 
 /** What is wrong with the names, by the rules of the kind. `own` = the code of the item that is renamed. */
 function nameProblem(db: PayrollDb, kind: PayItemKind, name_ar: string, name_en: string, own: string | null) {
+  const removed = removedOf(db, kind).find((item) => matchKey(item.name_ar) === matchKey(name_ar));
+  if (removed) return refused(409, { field: 'name_ar', code: 'LISTED_NAME' }, { field: 'removed_item', code: removed.code });
   if (kind !== 'ALLOWANCE' && listedName(kind, name_ar)) return refused(409, { field: 'name_ar', code: 'LISTED_NAME' });
   const most = kind === 'ALLOWANCE' ? 100 : 60;
   const problems = (['name_ar', 'name_en'] as const).flatMap((field): Detail[] => {
@@ -259,7 +276,8 @@ export function payItemHandlers(db: PayrollDb) {
       const [kind, group] = [query.get('kind') as PayItemKind | null, query.get('pay_group_id')];
       if (group && !payGroupsOf(db).groups.some(({ id }) => id === group)) return refused(404);
       const items = (['ALLOWANCE', 'ADDITION', 'DEDUCTION'] as const).filter((one) => !kind || one === kind).flatMap((one) => itemsOf(db, one));
-      return HttpResponse.json({ items: group ? items.map((item) => inGroup(db, item, group)) : items, may_change: true });
+      const removed_items = (['ALLOWANCE', 'ADDITION', 'DEDUCTION'] as const).filter((one) => !kind || one === kind).flatMap((one) => removedOf(db, one));
+      return HttpResponse.json({ removed_items, items: group ? items.map((item) => inGroup(db, item, group)) : items, may_change: true });
     }),
     http.post('*/v1/payroll/pay-items', async ({ request }) => {
       const input = (await request.json()) as PayItemInput;
@@ -282,16 +300,20 @@ export function payItemHandlers(db: PayrollDb) {
       const { kind, code } = params(raw);
       const patch = (await request.json()) as PayItemPatch;
       // Of housing and the other allowances only the description is changed here; the rest is the contract's.
-      const describes = patch.name_ar == null && patch.name_en == null && patch.stopped !== true && patch.legal_basis == null && patch.legal_basis_note == null;
+      const describes = patch.name_ar == null && patch.name_en == null && (patch.stopped !== true || code === 'HOUSING') && patch.legal_basis == null && patch.legal_basis_note == null;
       const before = held(db, kind, code, patch.expected_version, describes);
       if (before instanceof Response) return before;
       const description = patch.description == null ? before.description : patch.description.trim() || null;
       if (description && [...description].length > 500) return refused(400, { field: 'description', code: 'TOO_LONG' });
       if (before.source === 'CONTRACT') {
-        if (description !== before.description) bumpSetting(db, code, { description });
+        const off = patch.stopped ?? before.stopped_at !== null;
+        const people = off && !before.stopped_at ? withHousing(db) : 0;
+        if (people > 0) return refused(409, { field: 'stopped', code: 'IN_CONTRACTS' }, { field: 'employee_count', code: String(people) });
+        if (description !== before.description || off !== (before.stopped_at !== null)) bumpSetting(db, code, { description, stopped_at: off ? (before.stopped_at ?? new Date().toISOString()) : null });
         return HttpResponse.json(itemsOf(db, kind).find((item) => item.code === code));
       }
       const stopped = patch.stopped ?? before.stopped_at !== null;
+      if (stopped && !before.stopped_at && before.switch_lock) return refused(409, { field: 'stopped', code: 'SWITCH_LOCKED' });
       if (stopped && !before.stopped_at && before.open_runs.length > 0) {
         return refused(409, { field: 'stopped', code: 'IN_OPEN_RUN' }, ...before.open_runs.map((run) => ({ field: `open_run:${run.run_id}`, code: run.month })));
       }
@@ -334,15 +356,37 @@ export function payItemHandlers(db: PayrollDb) {
       const { kind, code } = params(raw);
       const item = held(db, kind, code, Number(new URL(request.url).searchParams.get('expected_version')));
       if (item instanceof Response) return item;
-      if (item.source === 'READY') return refused(409, { field: 'code', code: 'READY_ITEM' });
+      if (KEPT_READY.includes(code)) return refused(409, { field: 'code', code: 'READY_ITEM' });
+      if (item.switch_lock) return refused(409, { field: 'code', code: 'SWITCH_LOCKED' });
       const onPayslip = kind === 'ALLOWANCE' && [...db.payslips.values()].some((slips) => slips.some((slip) => slip.lines.some((line) => line.code === code)));
       const joinedHere = db.entryNames.some((name) => name.joined_into === code);
-      if (item.use_count > 0 || onPayslip || joinedHere) return refused(409, { field: 'code', code: 'ITEM_USED' });
+      if (item.use_count > 0 || onPayslip || joinedHere) {
+        const entries = db.entries.filter((entry) => entry.kind === kind && entry.code === code);
+        const people = new Set((kind === 'ALLOWANCE' ? db.components.filter((row) => row.code === code) : entries).map(({ employee_id }) => employee_id)).size;
+        const runs = new Set(entries.map(({ run_id }) => run_id)).size;
+        return refused(
+          409,
+          { field: 'code', code: 'ITEM_USED' },
+          ...(people > 0 ? [{ field: 'employee_count', code: String(people) }] : []),
+          ...(runs > 0 ? [{ field: 'run_count', code: String(runs) }] : []),
+          ...(item.stopped_at ? [] : [{ field: 'instead', code: 'SWITCH_OFF' }]),
+        );
+      }
       const users = usersOf(db, code);
       if (users.length > 0) return refused(409, { field: 'code', code: 'IN_FORMULA' }, ...users);
-      if (kind === 'ALLOWANCE') db.payItems.allowances.delete(code);
+      if (item.source === 'READY') db.payItems.removed.add(`${kind} ${code}`);
+      else if (kind === 'ALLOWANCE') db.payItems.allowances.delete(code);
       else db.entryNames.splice(db.entryNames.findIndex((name) => name.code === code), 1);
       return new HttpResponse(null, { status: 204 });
+    }),
+    http.post('*/v1/payroll/pay-items/:kind/:code/restore', ({ params: raw }) => {
+      const { kind, code } = params(raw);
+      if (!db.payItems.removed.delete(`${kind} ${code}`)) return refused(404);
+      const item = itemsOf(db, kind).find((one) => one.code === code)!;
+      const kept: Kept = { description: item.description, stopped_at: null, version: item.version + 1 };
+      if (kind === 'ALLOWANCE') db.payItems.allowances.set(code, { ...kept, code, name_ar: item.name_ar, name_en: item.name_en });
+      else db.payItems.ready.set(code, kept);
+      return HttpResponse.json(itemsOf(db, kind).find((one) => one.code === code));
     }),
   ];
 }

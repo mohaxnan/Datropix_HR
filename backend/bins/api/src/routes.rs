@@ -35,10 +35,12 @@ pub mod payroll_attendance_items;
 pub mod payroll_calculation_settings;
 pub mod payroll_corrections;
 pub mod payroll_holds;
+pub mod payroll_hour_policies;
 pub mod payroll_limits;
 pub mod payroll_month;
 pub mod payroll_month_order;
 pub mod payroll_open;
+pub mod payroll_outside_payments;
 pub mod payroll_pay_groups;
 pub mod payroll_pay_items;
 pub mod payroll_payments;
@@ -628,6 +630,7 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(payroll::get_employee_pay_history))
         .routes(routes!(payroll_salary::get_employee_salary))
         .routes(routes!(payroll_salary::change_employee_salary))
+        .routes(routes!(payroll_salary::preview_employee_salary_change))
         .routes(routes!(payroll::delete_pay_component))
         .routes(routes!(payroll::suggest_payroll_entry_names))
         .routes(routes!(payroll::list_company_entry_names))
@@ -640,6 +643,7 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             payroll_pay_items::update_pay_item,
             payroll_pay_items::delete_pay_item
         ))
+        .routes(routes!(payroll_pay_items::restore_pay_item))
         .routes(routes!(
             payroll_ticket_policy::get_ticket_policy,
             payroll_ticket_policy::set_ticket_policy
@@ -650,6 +654,15 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             payroll_trip_policies::create_trip_policy
         ))
         .routes(routes!(payroll_trip_policies::list_trip_policy_candidates))
+        .routes(routes!(
+            payroll_hour_policies::list_hour_policies,
+            payroll_hour_policies::create_hour_policy
+        ))
+        .routes(routes!(payroll_hour_policies::list_hour_policy_employees))
+        .routes(routes!(
+            payroll_hour_policies::replace_hour_policy,
+            payroll_hour_policies::delete_hour_policy
+        ))
         .routes(routes!(
             payroll_trip_policies::get_trip_policy,
             payroll_trip_policies::replace_trip_policy,
@@ -694,6 +707,8 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             payroll_pay_groups::get_pay_group_settings,
             payroll_pay_groups::set_pay_group_settings
         ))
+        .routes(routes!(payroll_pay_groups::preview_pay_group_cutoff))
+        .routes(routes!(payroll_pay_groups::set_pay_group_window))
         .routes(routes!(payroll_pay_groups::create_pay_group_run))
         .routes(routes!(payroll_pay_groups::get_pay_group_people))
         .routes(routes!(payroll_pay_groups::set_pay_group_approval))
@@ -797,6 +812,11 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(payroll_payments::undo_carried_run_salaries))
         .routes(routes!(payroll_payments::list_carried_salaries))
         .routes(routes!(payroll_payments::get_payslip_payment_history))
+        .routes(routes!(payroll_outside_payments::list_outside_payments))
+        .routes(routes!(payroll_outside_payments::record_outside_payments))
+        .routes(routes!(
+            payroll_outside_payments::take_back_outside_payments
+        ))
         .routes(routes!(payroll_open::list_open_attendance_differences))
         .routes(routes!(payroll_open::list_open_salaries))
         .routes(routes!(payroll_holds::list_payroll_run_exclusions))
@@ -856,10 +876,32 @@ fn benefit_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             eos::list_eos_settlements,
             eos::create_eos_settlement
         ))
+        .routes(routes!(eos::export_eos_settlements))
         .routes(routes!(eos::get_eos_settlement))
+        .routes(routes!(
+            eos::get_settlement_settings,
+            eos::set_settlement_settings
+        ))
+        .routes(routes!(eos::set_group_leave_pay))
         .routes(routes!(eos::recalculate_eos_settlement))
         .routes(routes!(eos::resolve_eos_settlement_custody))
         .routes(routes!(eos::resolve_eos_settlement_exit_lines))
+        // T-0290 S-G: what somebody puts into a draft by hand.
+        .routes(routes!(eos::list_eos_settlement_items))
+        .routes(routes!(eos::add_eos_settlement_entry))
+        .routes(routes!(
+            eos::change_eos_settlement_entry,
+            eos::delete_eos_settlement_entry
+        ))
+        .routes(routes!(
+            eos::get_eos_settlement_amount_history,
+            eos::set_eos_settlement_amount
+        ))
+        .routes(routes!(eos::add_eos_settlement_remark))
+        .routes(routes!(
+            eos::change_eos_settlement_remark,
+            eos::delete_eos_settlement_remark
+        ))
         .routes(routes!(eos::record_eos_settlement_payment))
         .routes(routes!(eos::reverse_eos_settlement_payment))
         .routes(routes!(eos::submit_eos_settlement))
@@ -870,6 +912,7 @@ fn benefit_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(eos::get_exit_case, eos::update_exit_case))
         .routes(routes!(eos::confirm_exit_case))
         .routes(routes!(eos::cancel_exit_case))
+        .routes(routes!(eos::close_exit_case))
         .routes(routes!(eos::get_employee_exit_case))
         // T-0257 slice 1: resignation requests.
         .routes(routes!(

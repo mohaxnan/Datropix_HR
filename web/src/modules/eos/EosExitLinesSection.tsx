@@ -10,6 +10,7 @@ import {
   type ExitLinesErrors,
   type ExitLinesValues,
   confirmedOtherAmounts,
+  exitAmountsChanged,
   exitLinesDirty,
   exitLinesFormOf,
   exitLinesOf,
@@ -54,6 +55,7 @@ export function EosExitLinesSection({
   const [errors, setErrors] = useState<ExitLinesErrors>({});
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
+  const [changed, setChanged] = useState(false);
   const s = settlement;
   const { owed, pay, compensation, unlawful, both } = exitLinesOf(s);
   const line = s.lines.find((candidate) => candidate.code === 'ART_77_COMPENSATION');
@@ -80,6 +82,7 @@ export function EosExitLinesSection({
     setErrors({});
     setSaving(true);
     setFailure(null);
+    setChanged(false);
     const outcome = await callApi(() => eosApi.resolveExitLines(client, s.id, body));
     if (outcome.ok) {
       setSaving(false);
@@ -90,6 +93,7 @@ export function EosExitLinesSection({
     setSaving(false);
     const fields = exitLinesServerErrors(outcome.failure.details);
     if (fields) showErrors(fields);
+    else if (exitAmountsChanged(outcome.failure)) setChanged(true);
     else if (!isNotDraft(outcome.failure)) setFailure(outcome.failure);
   }
 
@@ -184,6 +188,11 @@ export function EosExitLinesSection({
               disabled={saving}
               onChange={(next) => setValues({ ...values, both: next })}
             />
+          ) : null}
+          {changed ? (
+            <InlineMessage tone="warning" role="alert">
+              {t('exitLines.amountsChanged')}
+            </InlineMessage>
           ) : null}
           {failure ? <SaveFailureMessage failure={failure} /> : null}
           <div>

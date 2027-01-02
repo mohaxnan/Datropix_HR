@@ -32,6 +32,8 @@ export interface FieldControlProps {
 
 interface FieldProps {
   label: ReactNode;
+  /** Beside the label, outside of it, e.g. an `InfoMark`. */
+  mark?: ReactNode;
   /** Help text under the control. */
   hint?: ReactNode;
   /** Error text under the control (also marks the control invalid). */
@@ -43,21 +45,24 @@ interface FieldProps {
 }
 
 /** A labelled control with optional help and error text, all linked for assistive tech. */
-export function Field({ label, hint, error, required, children, className }: FieldProps) {
+export function Field({ label, mark, hint, error, required, children, className }: FieldProps) {
   const id = useId();
   const hintId = `${id}-hint`;
   const errorId = `${id}-error`;
   const describedBy = [hint ? hintId : null, error ? errorId : null].filter(Boolean).join(' ') || undefined;
   return (
     <div className={cn('flex flex-col gap-1.5', className)}>
-      <label htmlFor={id} className="text-sm font-medium">
-        {label}
-        {required ? (
-          <span aria-hidden="true" className="text-danger-fg">
-            {' '}*
-          </span>
-        ) : null}
-      </label>
+      <div className="flex items-center gap-1">
+        <label htmlFor={id} className="text-sm font-medium">
+          {label}
+          {required ? (
+            <span aria-hidden="true" className="text-danger-fg">
+              {' '}*
+            </span>
+          ) : null}
+        </label>
+        {mark}
+      </div>
       {children({
         id,
         'aria-describedby': describedBy,

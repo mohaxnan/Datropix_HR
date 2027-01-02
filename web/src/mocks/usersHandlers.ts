@@ -258,7 +258,7 @@ export function createUsersDb(overrides: Partial<UsersDb> = {}): UsersDb {
       role('hr_admin', 'مدير الموارد البشرية', 'HR admin', ['platform.role.assign', 'platform.user.read', 'people.employee.read']),
       role('hr_officer', 'أخصائي الموارد البشرية', 'HR officer', ['people.employee.read']),
       role('employee', 'موظف', 'Employee', ['leave.request.submit']),
-      role('payroll_maker', 'معدّ الرواتب', 'Payroll maker', ['payroll.run.manage', 'payroll.run.edit_amounts']),
+      role('payroll_maker', 'معدّ الرواتب', 'Payroll maker', ['payroll.run.manage', 'payroll.run.edit_amounts', 'payroll.run.pay_outside']),
     ],
     invites: [
       {

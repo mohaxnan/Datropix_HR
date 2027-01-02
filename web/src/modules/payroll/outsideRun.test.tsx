@@ -12,6 +12,7 @@ import type { ApprovalRequest } from '@/modules/approvals/approvalsTypes';
 import { monthOf } from '@/modules/leave/leaveModel';
 import { renderScreen } from '@/test/fakeApi';
 import { fileColumns } from './amountParts';
+import { totalAmount } from './groupedTable';
 import { PayrollApprovalDetails } from './PayrollApprovalDetails';
 import { OutsideApart } from './OutsideRun';
 import { PayTab } from './PayTab';
@@ -140,12 +141,34 @@ describe('the way in the form of an entry', () => {
     expect(form.queryByText(/^هذه الإضافة تُصرف يدويًا/)).toBeNull();
   });
 
+  // q1047-4: nobody is surprised after the save by where the amount went.
+  it.each(['رحلة عمل', 'مطالبه ماليه'])('a name typed in full that is paid by hand from the start says so before it is saved: %s', async (name) => {
+    const api = setup();
+    const { user } = api.show();
+    const form = await openAdd(api, user, name);
+    expect(await form.findByText(/^هذه الإضافة تُصرف يدويًا خارج المسير/)).toBeInTheDocument();
+    expect(form.getByText(/للصرف يدويًا خارج المسير\. لا يدخل في صافي الراتب/)).toBeInTheDocument();
+    await submit(user, form);
+    await waitFor(() => expect(api.sent[0]?.body).toMatchObject({ payment_way: 'OUTSIDE_RUN' }));
+  });
+
+  it("the company's own item of that name is paid as it says", async () => {
+    const api = setup();
+    api.db.entryNames.push({ code: 'NAME_TRIP', kind: 'ADDITION', name_ar: 'رحلة عمل', name_en: null, listed: false });
+    const { user } = api.show();
+    const form = await openAdd(api, user, 'رحلة عمل');
+    expect(await form.findByText(/سيُضاف 500\.00 .* إلى راتب/)).toBeInTheDocument();
+    expect(form.queryByText(/^هذه الإضافة تُصرف يدويًا/)).toBeNull();
+  });
+
   it('a way the item lost meanwhile is refused at the choice, which then shows the ways of now', async () => {
     const api = setup();
     await api.ways({ payment_way: 'BOTH', default_payment_way: 'OUTSIDE_RUN' });
     const { user } = api.show();
     const form = await openAdd(api, user);
     await form.findByRole('radio', { name: OUT });
+    // The names of the whole word are read a moment after the typing: the item loses the way after that, not before.
+    await waitFor(() => expect(api.asked.at(-1)).toContain(encodeURIComponent('مكافأة')));
     await api.ways({ payment_way: 'IN_RUN' });
     await submit(user, form);
     expect(await form.findByText(/^لم تعد طريقة الدفع هذه متاحة لهذا البند/)).toBeInTheDocument();
@@ -345,10 +368,15 @@ describe('what is paid outside, beside the run', () => {
     const request = { id: 'q', entity_ref: api.run.id, request_type_code: 'payroll_run', status: 'PENDING', facts: { month, employee_count, net_total, outside_run_people: 1, outside_run_total: 50_000 } } as unknown as ApprovalRequest;
     for (const permissions of [HR, grantedPermissions([])]) {
       const { unmount } = renderScreen(<PayrollApprovalDetails request={request} />, { client: api.client, permissions });
-      expect((await screen.findByText('مجموع الإضافات خارج المسير، وليس ضمن الصافي')).nextElementSibling).toHaveTextContent(/500\.00/);
-      expect(screen.getByText('لهم إضافات تُصرف يدويًا خارج المسير').nextElementSibling).toHaveTextContent('1');
+      expect((await screen.findByText('مجموع ما يُصرف خارج المسير، وليس ضمن الصافي')).nextElementSibling).toHaveTextContent(/500\.00/);
+      expect(screen.getByText('لهم مبالغ تُصرف يدويًا خارج المسير').nextElementSibling).toHaveTextContent('1');
+      expect(screen.queryByText(/أكثر من المستحق/)).toBeNull();
       unmount();
     }
+    const over = renderScreen(<PayrollApprovalDetails request={{ ...request, facts: { ...request.facts, outside_run_excess_people: 2, outside_run_excess: 5_000 } } as unknown as ApprovalRequest} />, { client: api.client, permissions: HR });
+    expect((await screen.findByText('سُجّل لهم يدويًا أكثر من المستحق')).nextElementSibling).toHaveTextContent('2');
+    expect(screen.getByText(/^مجموع الزيادة المسجلة يدويًا/).nextElementSibling).toHaveTextContent('50.00');
+    over.unmount();
     const none = renderScreen(<PayrollApprovalDetails request={{ ...request, facts: { month, employee_count, net_total } } as unknown as ApprovalRequest} />, { client: api.client, permissions: HR });
     await screen.findByText('صافي الرواتب');
     expect(screen.queryByText(/خارج المسير/)).toBeNull();
@@ -360,12 +388,28 @@ describe('what is paid outside, beside the run', () => {
     const columns = (await api.client.GET('/v1/payroll/runs/{run_id}/columns', { params: { path: { run_id: api.run.id } } })).data!;
     expect(columns.outside_run_left_out).toBe(0);
     expect(columns.items_nobody_has!.map(({ code }) => code)).not.toContain('BONUS');
-    const { unmount } = renderScreen(<OutsideApart total={50_000} items={columns.outside_run} leftOut={0} />, { client: api.client });
+    const { unmount } = renderScreen(<OutsideApart total={50_000} excess={0} items={columns.outside_run} leftOut={0} />, { client: api.client });
     expect(document.querySelector('[data-outside-apart]')).toHaveTextContent(/500\.00/);
     expect(screen.queryByText(/استُبعد/)).toBeNull();
     unmount();
-    renderScreen(<OutsideApart total={50_000} items={columns.outside_run} leftOut={20_000} />, { client: api.client });
+    renderScreen(<OutsideApart total={50_000} excess={0} items={columns.outside_run} leftOut={20_000} />, { client: api.client });
     expect(screen.getByText(/^منها 200\.00 ر\.س لمن استُبعد من المسير/)).toBeInTheDocument();
+  });
+
+  it('two people with one item, one of them with too much: the run owes the whole of the other (s3m4-1)', async () => {
+    const api = await calculated();
+    const slips = api.db.payslips.get(api.run.id)!;
+    const item = { code: 'ATTENDANCE_DIFFERENCE_2026_11', name_ar: 'فرق حضور', name_en: 'Difference' };
+    slips.forEach((slip) => delete slip.facts.outside_run);
+    slips[0]!.facts.outside_run = [{ ...item, amount: 30_000 }];
+    slips[1]!.facts.outside_run = [{ ...item, amount: -5_000 }];
+    const columns = (await api.client.GET('/v1/payroll/runs/{run_id}/columns', { params: { path: { run_id: api.run.id } } })).data!;
+    expect(columns).toMatchObject({ outside_run_total: 30_000, outside_run_excess: 5_000 });
+    expect(columns.outside_run).toEqual([{ ...item, amount: 30_000, employee_count: 1, excess: 5_000, excess_employee_count: 1 }]);
+    expect(totalAmount('outsideRun', slips[1]!, undefined)).toBe(0);
+    api.show();
+    await waitFor(() => expect(document.querySelector('[data-outside-apart]')).toHaveTextContent(/300\.00.*زيادة على المستحق: 50\.00/));
+    expect(document.body.textContent).not.toContain('250.00');
   });
 
   it('no column and no line in a run without any', async () => {
@@ -388,7 +432,7 @@ describe('what is paid outside, beside the run', () => {
     const section = within(drawer.getByRole('region', { name: 'يُصرف يدويًا خارج المسير' }));
     expect(section.getByText('مكافأة')).toBeInTheDocument();
     expect(section.getByText(/500\.00/)).toBeInTheDocument();
-    expect(section.getByText('مُسجَّل للعلم ولا يدخل في الصافي. لا يُسجَّل هنا هل دُفع.')).toBeInTheDocument();
+    expect(section.getByText('لا يدخل في صافي الراتب. يُسجَّل دفعه بعد قفل المسير.')).toBeInTheDocument();
   });
 
   it('the payslip page has it under the net, also on paper', async () => {
@@ -432,6 +476,18 @@ describe('the file of entries', () => {
     expect(dialog.getAllByText('خارج المسير')).toHaveLength(1);
     await user.click(dialog.getByRole('button', { name: /^احفظ/ }));
     await waitFor(() => expect(api.db.entries.map(({ code, payment_way }) => [code, payment_way])).toEqual([['BONUS', 'OUTSIDE_RUN'], ['COMMISSION', 'IN_RUN']]));
+  });
+
+  it('marks a trip and an expense claim before the save, which are paid by hand from the start (q1047-4)', async () => {
+    const api = setup();
+    const { user } = api.show();
+    await openUpload(user);
+    const dialog = within(screen.getByRole('dialog'));
+    const lines = [`${api.paid[0]!.employee_code},,إضافة,رحلة عمل,500,,,`, `${api.paid[1]!.employee_code},,إضافة,مطالبة مالية,300,,,`, `${api.paid[1]!.employee_code},,إضافة,مكافأة,100,,,`];
+    await user.upload(screen.getByRole('dialog').querySelector<HTMLInputElement>('input[type="file"]')!, new File([[MOCK_FILE_HEADER, ...lines].join('\n')], 'items.xlsx'));
+    expect(await dialog.findByText(/^يُصرف منها يدويًا خارج المسير/)).toHaveTextContent(/800\.00/);
+    expect(dialog.getAllByText('خارج المسير')).toHaveLength(2);
+    expect(api.db.entries).toHaveLength(0);
   });
 });
 

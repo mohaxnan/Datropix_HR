@@ -1962,6 +1962,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/eos/exit-cases/{case_id}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["closeExitCase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/eos/exit-cases/{case_id}/confirm": {
         parameters: {
             query?: never;
@@ -2035,7 +2051,56 @@ export interface paths {
         };
         get: operations["listEosRules"];
         put?: never;
+        /**
+         * @description A version may give more than the Saudi Labour Law, never less: each value below it is refused with 400
+         *     BELOW_LEGAL_MINIMUM at its field, and the message names the article. The limits: `days_per_year` 365 at most; the award,
+         *     compared after any number of days with the law's year of 365 (a shorter year of the company counts in its favour),
+         *     half a month for each of the first five years and a month for each later one at least (Art. 84), on a wage with every
+         *     part of the contract; on resignation nothing / 1/3 / 2/3 / all from 0 / 2 / over 5 / 10 years at least (Art. 85); no
+         *     other reason is reduced, and only ART_80_DISMISSAL and PROBATION may have no award; the leave balance at the full wage,
+         *     a day = a month / 30 at most (Art. 111).
+         *
+         *     One version starts on a day (409 `effective_from` DUPLICATE). With `replaces_id` and `correction_reason` a version is
+         *     corrected for its own day, whatever is wrong with it: send the whole rules and the same `effective_from`. The correction
+         *     is in force at once; what it replaces stays readable. A settlement that is a draft takes it at its next calculation;
+         *     one that waits for a decision, is confirmed or is paid keeps its version and its amounts (`used_by` counts them, to say
+         *     so before saving). 400 `correction_reason` REQUIRED / LENGTH / NOT_ALLOWED (without `replaces_id`), `replaces_id`
+         *     NOT_FOUND, `effective_from` DAY_MISMATCH; 409 `replaces_id` REPLACED: it was corrected already, read the rules again.
+         *     Needs `eos.rule.manage`. Audited, without the reason.
+         */
         post: operations["createEosRulesVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/eos/settlement-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getSettlementSettings"];
+        put: operations["setSettlementSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/eos/settlement-settings/groups/{pay_group_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["setGroupLeavePay"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2067,6 +2132,22 @@ export interface paths {
         };
         get: operations["getEosSettlement"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/eos/settlements/{settlement_id}/amounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getEosSettlementAmountHistory"];
+        put: operations["setEosSettlementAmount"];
         post?: never;
         delete?: never;
         options?: never;
@@ -2122,6 +2203,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/eos/settlements/{settlement_id}/entries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["addEosSettlementEntry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/eos/settlements/{settlement_id}/entries/{entry_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["changeEosSettlementEntry"];
+        post?: never;
+        delete: operations["deleteEosSettlementEntry"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/eos/settlements/{settlement_id}/exit-lines": {
         parameters: {
             query?: never;
@@ -2131,6 +2244,22 @@ export interface paths {
         };
         get?: never;
         put: operations["resolveEosSettlementExitLines"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/eos/settlements/{settlement_id}/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listEosSettlementItems"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -2186,6 +2315,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/eos/settlements/{settlement_id}/remarks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["addEosSettlementRemark"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/eos/settlements/{settlement_id}/remarks/{remark_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["changeEosSettlementRemark"];
+        post?: never;
+        delete: operations["deleteEosSettlementRemark"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/eos/settlements/{settlement_id}/submit": {
         parameters: {
             query?: never;
@@ -2196,6 +2357,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["submitEosSettlement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/eos/settlements/xlsx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["exportEosSettlements"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4126,8 +4303,11 @@ export interface paths {
         put?: never;
         /**
          * @description Looks at a base, or at a whole formula of overtime, without saving it: every problem with its place in what was sent, and the
-         *     whole formula in words. Needs `payroll.component.manage`. 404 unknown item. 400 `base` REQUIRED; `formula` NOT_ALLOWED or
-         *     NOT_OFFERED.
+         *     whole formula in words. With `sample` also the line of an employee with these amounts, as a run would work it out: no
+         *     employee is read and nothing is saved. Needs `payroll.component.manage`. 404 unknown item. 400 `base` REQUIRED;
+         *     `formula` NOT_ALLOWED or NOT_OFFERED; `sample.basic_salary`, `sample.quantity`, `sample.items[i].amount` OUT_OF_RANGE;
+         *     `sample.items` TOO_MANY; `sample.items[i].code` REPEATED, or INVALID_VALUE for an allowance that is not in use: HOUSING too
+         *     while it is switched off for the company, so leave it out then.
          */
         post: operations["checkAttendanceItemBase"];
         delete?: never;
@@ -4328,6 +4508,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/employees/{employee_id}/salary-changes/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["previewEmployeeSalaryChange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/employees/{employee_id}/salary-holds": {
         parameters: {
             query?: never;
@@ -4402,6 +4598,54 @@ export interface paths {
         get: operations["listGosiRates"];
         put?: never;
         post: operations["createGosiRate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/hour-policies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listHourPolicies"];
+        put?: never;
+        post: operations["createHourPolicy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/hour-policies/{policy_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["replaceHourPolicy"];
+        post?: never;
+        delete: operations["deleteHourPolicy"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/hour-policies/employees": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listHourPolicyEmployees"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4680,6 +4924,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/pay-groups/{pay_group_id}/settings/cutoff-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["previewPayGroupCutoff"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/pay-groups/{pay_group_id}/windows/{month}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["setPayGroupWindow"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/pay-items": {
         parameters: {
             query?: never;
@@ -4690,7 +4966,7 @@ export interface paths {
         /**
          * @description The pay items of the company in one list (T-0280 S2): allowances, then additions, then deductions; in each
          *     those of the contract, the ready ones every company has, then the company's own by Arabic name. The ones
-         *     that are off and joined ones are in it too. Needs `payroll.run.read`; `may_change` says whether the caller
+         *     that are off and joined ones are in it too; the ready ones the company took off are in `removed_items`. Needs `payroll.run.read`; `may_change` says whether the caller
          *     may change them (`payroll.component.manage`). 404 for a pay group the company does not have.
          */
         get: operations["listPayItems"];
@@ -4701,7 +4977,8 @@ export interface paths {
          *     (a line the calculation writes; a DEDUCTION may be called absence or social insurance, and its answer has
          *     `also_taken_by_system`); `description`, `legal_basis_note` TOO_LONG; `legal_basis` REQUIRED for a
          *     DEDUCTION, NOT_ALLOWED for the others. 409 `name_ar` NAME_TAKEN (the company has the name in this kind, in any
-         *     spelling, maybe switched off) or LISTED_NAME (a ready type has it). Audited.
+         *     spelling, maybe switched off) or LISTED_NAME (a ready type has it; when the company took that one off its list there is
+         *     one more detail, field `removed_item`, code = its `code`: restorePayItem puts it back). Audited.
          */
         post: operations["createPayItem"];
         delete?: never;
@@ -4721,9 +4998,14 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * @description Deletes an item of the company that nobody ever used. Needs `payroll.component.manage`. 404 unknown item;
-         *     409 `code` ITEM_USED (an entry, an employee or a payslip had it: switch it off instead), READY_ITEM,
-         *     CONTRACT_ITEM or NAME_JOINED; 409 `expected_version` STALE_VERSION. Audited.
+         * @description Deletes an item that nobody ever used. A READY one is taken off the company's list, with what was set about it, and waits in
+         *     `removed_items` of listPayItems to be put back (restorePayItem). Needs `payroll.component.manage`. 404 unknown item.
+         *
+         *     409 `code` ITEM_USED when an entry of any run, an employee's salary (an ended or a later amount too), a salary change or a
+         *     payslip has it. More details: `employee_count` and `run_count` with the number as code, each only when it is above 0,
+         *     and `instead` with SWITCH_OFF while it can be switched off. 409 `code` IN_FORMULA (see updatePayItem), SWITCH_LOCKED
+         *     (`switch_lock`), READY_ITEM (TRANSPORT and COMMISSION_ALLOWANCE stay), CONTRACT_ITEM or NAME_JOINED; 409
+         *     `expected_version` STALE_VERSION. Audited.
          */
         delete: operations["deletePayItem"];
         options?: never;
@@ -4738,11 +5020,16 @@ export interface paths {
          *     refused while a run that was not sent has an amount of the item: 409 `stopped` IN_OPEN_RUN, with one more
          *     detail for each such run (field `open_run:<run id>`, code = its month `YYYY-MM`). It is refused too while the
          *     formula of another item names the allowance: 409 `stopped` IN_FORMULA (deletePayItem: `code` IN_FORMULA), with one
-         *     more detail for each (field `formula_of:<code of that item>`, code = COMPANY or the id of the pay group).
+         *     more detail for each (field `formula_of:<code of that item>`, code = COMPANY or the id of the pay group). 409 `stopped`
+         *     SWITCH_LOCKED for an item nothing fills yet (`switch_lock`).
+         *
+         *     HOUSING stands in the contracts: it is switched off only while nobody has it there, today or from a later day on. Else 409
+         *     `stopped` IN_CONTRACTS with one more detail, field `employee_count`, code = the number of people. While it is off, a
+         *     contract or a salary change with a housing amount above 0 is 409 `housing_allowance` ITEM_OFF.
          *
          *     404 unknown item; 400 as createPayItem, `name_ar` NOT_ALLOWED for a new name of a READY item and
          *     `legal_basis` NOT_ALLOWED for a ready type of addition or deduction; 409 `code` CONTRACT_ITEM (changed in the
-         *     contract; of HOUSING and OTHER the description can be changed here) or NAME_JOINED, `expected_version` STALE_VERSION, `name_ar` NAME_TAKEN or LISTED_NAME. Audited.
+         *     contract; of HOUSING and OTHER the description can be changed here, and the switch of HOUSING) or NAME_JOINED, `expected_version` STALE_VERSION, `name_ar` NAME_TAKEN or LISTED_NAME. Audited.
          */
         patch: operations["updatePayItem"];
         trace?: never;
@@ -4789,6 +5076,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/pay-items/{kind}/{code}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Puts a ready item back that deletePayItem took off the list (`removed_items` of listPayItems): it is in the list again and
+         *     switched on, with the description the company gave it. Needs `payroll.component.manage`. 404 when the item is not one of
+         *     them. Audited.
+         */
+        post: operations["restorePayItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/pay-items/{kind}/{code}/setting": {
         parameters: {
             query?: never;
@@ -4799,7 +5107,7 @@ export interface paths {
         /**
          * @description How the item is set for the company, or for one pay group (T-0280 S3a): switch, payment way, way of working out and
          *     formula, one setting with one version. What the pay group does not state it takes from the company, and the company
-         *     from the built-in values: on, IN_RUN, FIXED_AMOUNT. `offered_...` and `may_switch` say what can be chosen here
+         *     from the built-in values: on, IN_RUN (the ready business trip and expense claim: OUTSIDE_RUN), FIXED_AMOUNT. `offered_...` and `may_switch` say what can be chosen here
          *     today. Needs `payroll.run.read`. 404 unknown item or pay group.
          */
         get: operations["getPayItemSetting"];
@@ -4820,9 +5128,9 @@ export interface paths {
          *     404 unknown item or pay group. 400 `enabled` REQUIRED or NOT_OFFERED (see there); `payment_way`,
          *     `calculation` NOT_OFFERED; `formula` REQUIRED or NOT_ALLOWED. 400 `formula` or `formula.<place of the part, from 0>`
          *     with a code of FormulaProblemCode; for CIRCLE also `circle:<code>` for each item of it, and `pay_group:<id>` when it
-         *     would arise in a pay group that follows the company. 409 `code` CONTRACT_ITEM (BASIC and OTHER, and HOUSING when it
-         *     is switched off: it has no switch, send true) or NAME_JOINED, `expected_version`
-         *     STALE_VERSION, `stopped` IN_OPEN_RUN or IN_FORMULA (see updatePayItem). Audited.
+         *     would arise in a pay group that follows the company. 409 `code` CONTRACT_ITEM (BASIC and OTHER) or NAME_JOINED,
+         *     `expected_version` STALE_VERSION, `stopped` IN_OPEN_RUN, IN_FORMULA, IN_CONTRACTS or SWITCH_LOCKED (see updatePayItem).
+         *     Audited.
          */
         put: operations["setPayItemSetting"];
         post?: never;
@@ -5379,6 +5687,54 @@ export interface paths {
         get: operations["downloadPayrollRunNotes"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/runs/{run_id}/outside-payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listOutsidePayments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/runs/{run_id}/outside-payments/record": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["recordOutsidePayments"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/runs/{run_id}/outside-payments/take-back": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["takeBackOutsidePayments"];
         delete?: never;
         options?: never;
         head?: never;
@@ -10945,16 +11301,39 @@ export interface components {
              */
             whole_formula?: boolean;
         };
+        /** @description What checkAttendanceItemBase says. */
+        AttendanceItemCheck: {
+            example?: components["schemas"]["AttendanceItemExample"] | null;
+            /** @description In the order of the parts. */
+            problems: components["schemas"]["FormulaProblem"][];
+            /** @description What stands there, in words; also for a formula that is not valid. */
+            sentence: components["schemas"]["FormulaSentence"];
+            /** @description It can be saved: `problems` is empty. */
+            valid: boolean;
+        };
         /** @description A base, or a whole formula, to look at without saving it: one of the two. */
         AttendanceItemCheckInput: {
             /** @description REQUIRED without `formula`. */
             base?: components["schemas"]["FormulaPart"][] | null;
             /** @description NOT_OFFERED where `may_write_formula` is false, NOT_ALLOWED together with `base`. */
             formula?: components["schemas"]["FormulaPart"][] | null;
+            sample?: components["schemas"]["AttendanceItemSample"] | null;
         };
+        /** @description What the line of the sample employee would be. */
+        AttendanceItemExample: {
+            /** @description Taken off; of OVERTIME paid. */
+            amount: components["schemas"]["Money"];
+            /** @description The law changed what the base gives: a deduction was lowered to the full wage, overtime raised to its floor. */
+            limited: boolean;
+            /** Format: int32 */
+            quantity: number;
+            unit: components["schemas"]["AttendanceItemExampleUnit"];
+        };
+        /** @enum {string} */
+        AttendanceItemExampleUnit: "DAYS" | "HOURS";
         /**
-         * @description What the company or the pay group states about the item from now on. It replaces what was stated; only `payment_way` stays as it
-         *     is when it is left out.
+         * @description What the company or the pay group states about the item from now on. It replaces what was stated; only `payment_way` and `description` stay as they
+         *     are when they are left out.
          */
         AttendanceItemInput: {
             /** @description At most 60 parts. Null or left out: not stated here, so the base of the company, or the built-in one, is in force. */
@@ -10993,15 +11372,46 @@ export interface components {
             /** @description Always all of them, in the order to show them. */
             items: components["schemas"]["AttendanceItem"][];
         };
+        /**
+         * @description The employee of an example: 30 days worked, 48 hours in 6 days a week. His full wage is the sum of the amounts. Sick days are of
+         *     the tier paid at 75 %.
+         */
+        AttendanceItemSample: {
+            basic_salary: components["schemas"]["Money"];
+            /** @description His allowances, each code once: HOUSING (not while it is switched off) and OTHER of the contract, and allowances in use. At most 50. */
+            items?: components["schemas"]["AttendanceItemSampleAmount"][];
+            /**
+             * Format: int32
+             * @description Days, at most 30; for LATE, EARLY_LEAVE, SHORT_HOURS and OVERTIME hours, at most 31.
+             */
+            quantity: number;
+        };
+        /** @description What an allowance pays him. */
+        AttendanceItemSampleAmount: {
+            /** @description For a full month. */
+            amount: components["schemas"]["Money"];
+            code: string;
+        };
         /** @description The wages of a full month and the length of the day, as the calculation used them. */
         AttendanceRates: {
-            /** @description What a day or an hour of an item is priced from when it is not `days_wage` or `monthly_wage`, by the code of its line: ABSENCE, UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, EARLY_LEAVE, SHORT_HOURS, MISSING_PUNCH (T-0280). Not sent when there is none. */
+            /**
+             * @description What a day or an hour of an item is priced from when it is not `days_wage` or `monthly_wage`, by the code of its line:
+             *     ABSENCE, UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, EARLY_LEAVE, SHORT_HOURS, MISSING_PUNCH (T-0280). Not sent when there is none.
+             */
             bases?: {
                 [key: string]: components["schemas"]["ItemBase"];
             };
             /**
              * Format: int64
-             * @description Halalas: the monthly wage a day or a minute taken off this month is priced from, when it is less than `monthly_wage`: in a month worked in part in which the formula of an allowance pays less for a day than in a full month (T-0280). Not sent otherwise.
+             * @description With `stretches`, days without pay that the attendance sheet does not count, taken off by hand or sick without pay. They took the lower pay first too, so a day that changes later is priced beside them. Not sent when there are none.
+             */
+            days_beside?: number;
+            /**
+             * Format: int64
+             * @description Halalas: the monthly wage a day or a minute taken off this month is priced from, when it is not `monthly_wage`: in a
+             *     month worked in part in which the formula of an allowance pays less for a day than in a full month (T-0280), and in a
+             *     month whose pay changed inside it, where the days taken off are laid on the days of the lower pay first and this is their
+             *     average. Not sent otherwise.
              */
             days_wage?: number | null;
             /**
@@ -11019,10 +11429,22 @@ export interface components {
             overtime_day: components["schemas"]["OvertimeDayRule"];
             /**
              * Format: int32
-             * @description The part of the hourly basic wage paid on top for overtime, from his overtime policy (T-0237); 5000 = 50 %, also for payslips calculated before policies existed.
+             * @description The part of the hourly basic wage paid on top for overtime, from his overtime policy (T-0237); 5000 = 50 %,
+             *     also for payslips calculated before policies existed.
              */
             overtime_premium_bp?: number;
-            /** @description ABSENCE, LATE, EARLY_LEAVE, SHORT_HOURS or MISSING_PUNCH → taken or not, where payroll states it over the policy of the attendance sheet (T-0280). Of a sheet that kept what his pay group stated, that. Not sent when it states nothing. */
+            /**
+             * Format: int64
+             * @description Hours of a day of his hour policy (T-0285): a later difference and a correction of the month price with them. Not sent when
+             *     he had none.
+             */
+            policy_hours?: number | null;
+            /** @description The days of the month with the pay in force on them, in their order, when the run paid a change of pay from its day (T-0280 S7). A day that changes later is taken from the lower pay first, as the month itself did. Not sent without one. */
+            stretches?: components["schemas"]["WageStretch"][];
+            /**
+             * @description ABSENCE, LATE, EARLY_LEAVE, SHORT_HOURS or MISSING_PUNCH → taken or not, where payroll states it over the policy of the attendance sheet
+             *     (T-0280). Of a sheet that kept what his pay group stated, that. Not sent when it states nothing.
+             */
             switches?: {
                 [key: string]: boolean;
             };
@@ -11118,6 +11540,11 @@ export interface components {
             weekend_days: number;
             /** Format: int64 */
             worked_minutes: number;
+        };
+        /** @description A first and a last day, both counted. */
+        AttendanceWindow: {
+            from: components["schemas"]["CivilDate"];
+            to: components["schemas"]["CivilDate"];
         };
         /**
          * @description Who may submit (D5): every non-empty rule must hold (AND), then `include` adds and `exclude` removes people.
@@ -11337,8 +11764,16 @@ export interface components {
             offered_day_bases: components["schemas"]["DayBasis"][];
             /** @description The values of `joiner_difference` that can be chosen; every other value is refused (400 `joiner_difference` NOT_OFFERED). Always sent. */
             offered_joiner_differences?: components["schemas"]["JoinerDifference"][];
+            /** @description The values of `paid_leave_difference` that can be chosen; every other value is refused (400 `paid_leave_difference` NOT_OFFERED). Always sent. */
+            offered_paid_leave_differences?: components["schemas"]["PaidLeaveDifference"][];
             /** @description The prorations that can be chosen; every other value is refused (400 `proration` NOT_OFFERED). */
             offered_prorations: components["schemas"]["Proration"][];
+            /** @description The values of `salary_change_in_month` that can be chosen; every other value is refused (400 `salary_change_in_month` NOT_OFFERED). Always sent. */
+            offered_salary_changes_in_month?: components["schemas"]["SalaryChangeInMonth"][];
+            /** @description How the payslips of the runs opened from now on show the days of annual leave (T-0280 S7). It changes no net. Always sent. */
+            paid_leave_difference?: components["schemas"]["PaidLeaveDifference"];
+            /** @description `paid_leave_difference` is not stated here, as `proration_inherited`. Always sent. */
+            paid_leave_difference_inherited?: boolean;
             /**
              * Format: uuid
              * @description The pay group these are the settings of; null = the company default.
@@ -11349,6 +11784,10 @@ export interface components {
             proration_choices?: components["schemas"]["ProrationChoice"][];
             /** @description `proration` is not stated here: a pay group follows the company default, the company the built-in value. */
             proration_inherited: boolean;
+            /** @description What the runs opened from now on pay for the days before a salary change inside the month (T-0280 S7). Always sent. */
+            salary_change_in_month?: components["schemas"]["SalaryChangeInMonth"];
+            /** @description `salary_change_in_month` is not stated here, as `proration_inherited`. Always sent. */
+            salary_change_in_month_inherited?: boolean;
         };
         /**
          * @description What the company or a pay group states from now on. It replaces what was stated: a value that is null or left
@@ -11359,8 +11798,12 @@ export interface components {
             day_basis?: null | components["schemas"]["DayBasis"];
             /** @description One of `offered_joiner_differences`, or null (T-0278 S7). */
             joiner_difference?: null | components["schemas"]["JoinerDifference"];
+            /** @description One of `offered_paid_leave_differences`, or null (T-0280 S7). */
+            paid_leave_difference?: null | components["schemas"]["PaidLeaveDifference"];
             /** @description One of `offered_prorations`, or null. */
             proration?: null | components["schemas"]["Proration"];
+            /** @description One of `offered_salary_changes_in_month`, or null (T-0280 S7). */
+            salary_change_in_month?: null | components["schemas"]["SalaryChangeInMonth"];
         };
         /**
          * @description Which calendar the source document used.
@@ -11631,7 +12074,8 @@ export interface components {
             change: components["schemas"]["ComparisonChange"];
             /**
              * @description The line codes whose amount differs, sorted. A name that was joined into another one counts as that one, also
-             *     in a month that still carries it.
+             *     in a month that still carries it. PAID_LEAVE_BASIC and PAID_LEAVE_ALLOWANCE count as the component they are a part
+             *     of, so leave shown apart changes nothing (T-0280 S7). SALARY_CHANGE_BASIC and SALARY_CHANGE_ALLOWANCE too.
              */
             changed_codes: string[];
             current_gross: components["schemas"]["Money"] | null;
@@ -11923,6 +12367,8 @@ export interface components {
             id: string;
             /** @description `YYYY-MM`: the month the money belongs to. */
             month: string;
+            /** @description Only when a salary change dated in that closed month left the difference, which is then paid by part (T-0280 S7): the code of the basic salary or of the allowance, or DAYS_AND_HOURS for overtime, added days and whatever else is priced from the wage. Not sent for a correction by hand. */
+            salary_part?: string | null;
         };
         /** @description A new correction. */
         CorrectionInput: {
@@ -12636,7 +13082,11 @@ export interface components {
             day_basis: components["schemas"]["DayBasis"];
             /** @description How the payslips of the run show the days before joining (T-0278 S7). Always sent. */
             joiner_difference?: components["schemas"]["JoinerDifference"];
+            /** @description How the payslips of the run show the days of annual leave (T-0280 S7). Always sent. */
+            paid_leave_difference?: components["schemas"]["PaidLeaveDifference"];
             proration: components["schemas"]["Proration"];
+            /** @description What the run pays for the days before a salary change inside the month (T-0280 S7). Always sent. */
+            salary_change_in_month?: components["schemas"]["SalaryChangeInMonth"];
         };
         /** @description A month worked in part counted as 30 days (T-0278 S7); the three add up to 30. */
         DaysOfThirty: {
@@ -13965,6 +14415,8 @@ export interface components {
         };
         /** @description A recorded salary change. */
         EmployeeSalaryChange: {
+            /** @description What closed months owe him, by month; the next run that pays him pays it. Always sent; empty when nothing is owed. */
+            differences?: components["schemas"]["RecordedSalaryDifference"][];
             /**
              * Format: uuid
              * @description Its line in the employment history. The paper of the decision belongs to it (`/v1/files`, owner type `employment_event_paper`).
@@ -13985,6 +14437,8 @@ export interface components {
             allowances: components["schemas"]["SalaryAllowanceInput"][];
             /** @description Halalas a month, 0 or more. */
             basic_salary: components["schemas"]["Money"];
+            /** @description Only for a date in a closed month. It is `check` of `…/salary-changes/preview`; saving then also records what the closed months owe him, as it was shown, for the next run to pay. Without it a closed month is refused (MONTH_CLOSED). The preview does not read it. */
+            check?: string | null;
             /** @description The first day of the new pay. The month it falls in is paid whole by it. */
             effective_from: components["schemas"]["CivilDate"];
             /** @description `version` of the pay read for the day `effective_from`. */
@@ -13995,6 +14449,18 @@ export interface components {
             other_allowances: components["schemas"]["Money"];
             /** @description 3-300 characters; kept in the employment history and the audit. */
             reason: string;
+        };
+        /** @description What a salary change would owe for closed months. Nothing is stored. */
+        EmployeeSalaryChangePreview: {
+            /** @description Send it back as `check` when the change is saved. What is saved is what is shown here. */
+            check: string;
+            effective_from: components["schemas"]["CivilDate"];
+            /** @description By month; empty when the date is after his last closed month. */
+            months: components["schemas"]["SalaryDifferenceMonth"][];
+            /** @description The months from the date on, up to his last closed one, that are not worked out. */
+            not_calculated: components["schemas"]["NotCalculatedMonth"][];
+            /** @description The differences of `months` together. */
+            total: components["schemas"]["Money"];
         };
         /**
          * @description Which employees an EMPLOYEE field accepts.
@@ -14138,7 +14604,7 @@ export interface components {
             days_of_thirty?: components["schemas"]["DaysOfThirty"] | null;
             /**
              * Format: int64
-             * @description Halalas: the monthly wage a day or a minute taken off this month is priced from, when it is less than `monthly_wage`: in a month worked in part in which the formula of an allowance pays less for a day than in a full month (T-0280). Not sent otherwise.
+             * @description Halalas: the monthly wage a day or a minute taken off this month is priced from, when it is not `monthly_wage`: in a month worked in part in which the formula of an allowance pays less for a day than in a full month (T-0280), and in a month whose pay changed inside it, where the days taken off are laid on the days of the lower pay first and this is their average. Not sent otherwise.
              */
             days_wage?: number | null;
             /** @description First day of the month inside the employment. */
@@ -14542,6 +15008,11 @@ export interface components {
              */
             items: components["schemas"]["EntryName"][];
             other_kind: components["schemas"]["EntryName"] | null;
+            /**
+             * @description How overtime is paid, in the pay group that was asked for, else as the company states it: for the form that enters hours, also
+             *     by somebody with rights in one pay group only. The same for every `kind`. Always sent.
+             */
+            overtime_ways?: components["schemas"]["EntryWays"];
         };
         /** @description What was joined. */
         EntryNamesJoined: {
@@ -14593,9 +15064,17 @@ export interface components {
             /** @description OUTSIDE_RUN: paid by hand (T-0280). Always sent. */
             payment_way?: components["schemas"]["EntryPaymentWay"];
         };
+        /** @description The ways an entry can take. */
+        EntryWays: {
+            /** @description The way it takes when none is sent. */
+            default_payment_way: components["schemas"]["EntryPaymentWay"];
+            payment_way: components["schemas"]["PaymentWay"];
+        };
         EosLiabilityReport: {
             as_of: components["schemas"]["CivilDate"];
             award_total: components["schemas"]["Money"];
+            /** @description The values in that version below the legal minimum, each with its article (T-0290). Always sent; empty = none. */
+            below_law?: components["schemas"]["EosRuleBelowLaw"][];
             /**
              * Format: int64
              * @description Rows with FORMULA_STOPPED: in the totals with the amount entered. Always sent.
@@ -14611,10 +15090,17 @@ export interface components {
              * @description Rows whose wage is missing (NO_CONTRACT); the totals leave them out.
              */
             missing_wage_count: number;
+            /** @description `rules_version_id` is a correction. Always sent. */
+            rules_corrected?: boolean;
             /** @description The EOS rules version used. */
             rules_effective_from: components["schemas"]["CivilDate"];
             /** @description The rules are seeded values not yet verified against the law. */
             rules_need_verification: boolean;
+            /**
+             * Format: uuid
+             * @description That version in `GET /v1/eos/rules`, or the correction of it that is in force. Always sent.
+             */
+            rules_version_id?: string;
             total: components["schemas"]["Money"];
         };
         EosLiabilityRow: {
@@ -14670,6 +15156,13 @@ export interface components {
          * @enum {string}
          */
         EosLineKind: "EARNING" | "DEDUCTION";
+        /** @description One value of a rules version that gives the employee less than the Labour Law (T-0290). */
+        EosRuleBelowLaw: {
+            /** @description The article of the Labour Law it goes below, e.g. "84". */
+            article: string;
+            /** @description The value inside `rules`: `first_rate_bp`, `resignation_tiers`, `awards.RETIREMENT` … */
+            field: string;
+        };
         /** @description The rules (one version). */
         EosRules: {
             /**
@@ -14683,7 +15176,7 @@ export interface components {
             };
             /**
              * Format: int64
-             * @description Days of a service year (pro rata of partial years), 360–366.
+             * @description Days of a service year (pro rata of partial years), 360–366; a new version 365 at most.
              */
             days_per_year: number;
             /**
@@ -14698,40 +15191,97 @@ export interface components {
             first_years: number;
             /**
              * Format: int64
-             * @description The day wage of the leave encashment = monthly wage / this (default 30).
+             * @description The day wage of the leave encashment = monthly wage / this (default 30, the most a new version may have).
              */
             leave_days_per_month: number;
             /**
-             * @description The wage the unused annual leave is paid at (default basic + housing + other). Recurring allowances beyond
+             * @description The wage the unused annual leave is paid at (default basic + housing + other; a new version names all three). Recurring allowances beyond
              *     the contract always count as well.
              */
             leave_wage_components: components["schemas"]["WageComponent"][];
             /** @description Art. 85, ascending by `min_years`; the first tier must start at 0. */
             resignation_tiers: components["schemas"]["ResignationTier"][];
             /**
-             * @description The wage base of the award (default the last actual wage: basic + housing + other). Recurring allowances beyond the
+             * @description The wage base of the award (default the last actual wage: basic + housing + other; a new version names all three). Recurring allowances beyond the
              *     contract always count as well.
              */
             wage_components: components["schemas"]["WageComponent"][];
         };
-        /** @description A new rules version. */
+        /** @description A new rules version, or with `replaces_id` a correction of one. */
         EosRulesInput: {
+            /** @description 10 to 500 characters; required with `replaces_id` and only then. */
+            correction_reason?: string | null;
+            /** @description For a correction the day of the version it corrects. */
             effective_from: components["schemas"]["CivilDate"];
+            /**
+             * Format: uuid
+             * @description The version or correction this one replaces, the newest of its day.
+             */
+            replaces_id?: string | null;
+            /** @description The whole rules, for a correction too. */
             rules: components["schemas"]["EosRules"];
         };
         EosRulesList: {
-            /** @description Oldest first. */
+            /** @description By day, oldest first; corrections follow the version of their day in the order they were written. */
             items: components["schemas"]["EosRulesVersion"][];
         };
-        /** @description One rules version. */
+        /** @description The settlements calculated with one version, by what a correction does to them. Cancelled ones are not counted. */
+        EosRulesUse: {
+            /**
+             * Format: int64
+             * @description Confirmed and not paid: they keep their amounts.
+             */
+            confirmed: number;
+            /**
+             * Format: int64
+             * @description Take the newest correction at their next calculation, the one at the sending included.
+             */
+            drafts: number;
+            /**
+             * Format: int64
+             * @description Paid: they keep their amounts.
+             */
+            paid: number;
+            /**
+             * Format: int64
+             * @description Wait for a decision: they keep their amounts and say RULES_CORRECTED.
+             */
+            sent: number;
+        };
+        /** @description One rules version, or a correction of one. */
         EosRulesVersion: {
+            /**
+             * @description The values in `rules` that give more than the Labour Law asks for, named as in `below_law`; empty = none. A correction that
+             *     lowers one of them takes something the company had given: say so before it is saved, beside `used_by`. Always sent.
+             */
+            above_law?: string[];
+            /**
+             * @description What in `rules` gives the employee less than the Labour Law; empty = nothing. Only a version saved before these
+             *     limits were checked has any: it stays as it was saved and in force until a correction or a later version.
+             */
+            below_law: components["schemas"]["EosRuleBelowLaw"][];
+            correction_reason?: string | null;
             created_at: components["schemas"]["Timestamp"];
+            /** @description Who wrote the correction. Not sent for a version, nor for a user without an employee record. */
+            created_by?: components["schemas"]["EmployeeRef"] | null;
             effective_from: components["schemas"]["CivilDate"];
             /** Format: uuid */
             id: string;
             /** @description Seeded values: verify with counsel before production use. */
             needs_verification: boolean;
+            /**
+             * Format: uuid
+             * @description The correction that replaced this one. Not sent for what is in force from its day, and only that can be corrected.
+             */
+            replaced_by_id?: string | null;
+            /**
+             * Format: uuid
+             * @description A correction: what it replaced, a version or an earlier correction of the same day.
+             */
+            replaces_id?: string | null;
             rules: components["schemas"]["EosRules"];
+            /** @description The settlements calculated with it, to show before it is corrected. Always sent. */
+            used_by?: components["schemas"]["EosRulesUse"];
         };
         ErrorBody: {
             /** @description Stable machine code; the UI translates it (ADR-0005 rule 8). */
@@ -14876,6 +15426,11 @@ export interface components {
             cancel_note: string | null;
             cancel_reason: components["schemas"]["ExitCancelReason"] | null;
             cancelled_at: components["schemas"]["Timestamp"] | null;
+            close_note?: string | null;
+            /** @description What became of the amount the employee owed; only for a case closed by hand. */
+            close_reason?: components["schemas"]["ExitCloseReason"] | null;
+            /** @description When it closed; absent unless it is COMPLETED. */
+            completed_at?: components["schemas"]["Timestamp"] | null;
             confirmed_at: components["schemas"]["Timestamp"] | null;
             /** @description The worker's written consent (mutual agreement; an early release from his notice). */
             consent_on: components["schemas"]["CivilDate"] | null;
@@ -14887,6 +15442,8 @@ export interface components {
             due_by: components["schemas"]["CivilDate"];
             /** Format: uuid */
             employee_id: string;
+            /** @description What the employee owes the company: the net of his CONFIRMED settlement is below 0. Such a case does not close by itself (warning EMPLOYEE_OWES); somebody closes it by hand. Absent when he owes nothing. */
+            employee_owes?: components["schemas"]["Money"] | null;
             /** @description The history, oldest first; empty in lists. */
             events: components["schemas"]["ExitCaseEvent"][];
             /** Format: uuid */
@@ -14944,18 +15501,40 @@ export interface components {
              * @description Who takes over his team and roles on the last day (slice 4); null = his own manager.
              */
             takeover_employee_id: string | null;
+            /** @description Absent when its exit opened no tasks, and in the answer of a change. */
+            tasks?: components["schemas"]["ExitTaskProgress"] | null;
+            /** @description When something last happened to it: the newest row of its history. */
+            updated_at: components["schemas"]["Timestamp"];
             /**
              * Format: int32
              * @description Send it back with every change (409 STALE_VERSION when another change came first).
              */
             version: number;
-            /** @description NO_CONTRACT, MONTHLY_PAY_ASSUMED, JOB_SEARCH_DAY, NOTICE_PAY_OWED, NOTICE_OWED_BY_EMPLOYEE, RELEASED_BY_CONSENT, NOTICE_AND_COMPENSATION_BOTH, OBJECTION_DATE_MISSING, CONSENT_DATE_MISSING, ART87_CASE_MISSING, PAYMENT_OVERDUE, ONLY_ADMIN, LOAN_PAYOUT_IN_PAYROLL (the case is confirmed, and a payroll run that was sent or locked, or whose bank file was exported, pays him a loan: send the run back, or record the payment of that salary, before his settlement is sent) (more may come: show an unknown code as it is). */
+            /** @description NO_CONTRACT, MONTHLY_PAY_ASSUMED, JOB_SEARCH_DAY, NOTICE_PAY_OWED, NOTICE_OWED_BY_EMPLOYEE, RELEASED_BY_CONSENT, NOTICE_AND_COMPENSATION_BOTH, OBJECTION_DATE_MISSING, CONSENT_DATE_MISSING, ART87_CASE_MISSING, PAYMENT_OVERDUE, EMPLOYEE_OWES, ONLY_ADMIN, LOAN_PAYOUT_IN_PAYROLL (the case is confirmed, and a payroll run that was sent or locked, or whose bank file was exported, pays him a loan: send the run back, or record the payment of that salary, before his settlement is sent) (more may come: show an unknown code as it is). */
             warnings: string[];
             /** @description Art. 79 bis: the last day the worker may withdraw (unless accepted before). Null unless a resignation. */
             withdrawal_open_until: components["schemas"]["CivilDate"] | null;
         };
+        /**
+         * @description How many cases are in each group, under every filter of the list except `status` and `group`. A case whose last day is this week is
+         *     also counted in the group of its state.
+         */
+        ExitCaseCounts: {
+            /** Format: int64 */
+            cancelled: number;
+            /** Format: int64 */
+            completed: number;
+            /** Format: int64 */
+            last_day_this_week: number;
+            /** Format: int64 */
+            under_way: number;
+            /** Format: int64 */
+            waiting_to_start: number;
+        };
         /** @description One row of a case's history. */
         ExitCaseEvent: {
+            /** @description His number and names. Absent for the system and for a user without an employee record. */
+            actor?: components["schemas"]["EmployeeRef"] | null;
             /**
              * Format: uuid
              * @description Who did it; null = the system.
@@ -14968,8 +15547,11 @@ export interface components {
             id: string;
             kind: components["schemas"]["ExitCaseEventKind"];
         };
-        /** @enum {string} */
-        ExitCaseEventKind: "CREATED" | "CHANGED" | "CONFIRMED" | "CANCELLED";
+        /**
+         * @description COMPLETED = the case closed; REOPENED = the payment it had closed on was undone.
+         * @enum {string}
+         */
+        ExitCaseEventKind: "CREATED" | "CHANGED" | "CONFIRMED" | "CANCELLED" | "COMPLETED" | "REOPENED";
         /** @description A new exit case. */
         ExitCaseInput: {
             /** @description Default END_OF_LAST_DAY. */
@@ -15004,8 +15586,14 @@ export interface components {
             takeover_employee_id?: string | null;
         };
         ExitCasePage: {
+            counts: components["schemas"]["ExitCaseCounts"];
             items: components["schemas"]["ExitCase"][];
             page: components["schemas"]["PageInfo"];
+            /**
+             * Format: int64
+             * @description Cases under all filters, on every page together.
+             */
+            total: number;
         };
         /** @description A change of an open case: only the fields sent change; a nullable field sent as null is cleared. */
         ExitCasePatch: {
@@ -15033,8 +15621,27 @@ export interface components {
              */
             version: number;
         };
-        /** @enum {string} */
+        /**
+         * @description COMPLETED = closed: its settlement is paid, or there was nothing to pay, or somebody closed it because the employee owed the company (`close_reason`). It is IN_PROGRESS again when that payment is undone.
+         * @enum {string}
+         */
         ExitCaseStatus: "DRAFT" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
+        /** @description Close a case whose employee owes the company. */
+        ExitCloseInput: {
+            /** @description 10–500 characters (LENGTH): what was received, waived or agreed. */
+            note: string;
+            reason: components["schemas"]["ExitCloseReason"];
+            /**
+             * Format: int32
+             * @description The version read.
+             */
+            version: number;
+        };
+        /**
+         * @description What became of the amount the employee owed: RECEIVED by the company, WAIVED, or OTHER.
+         * @enum {string}
+         */
+        ExitCloseReason: "RECEIVED" | "WAIVED" | "OTHER";
         /** @description Confirm a DRAFT case. */
         ExitConfirmInput: {
             /** Format: int32 */
@@ -15121,6 +15728,16 @@ export interface components {
             status: components["schemas"]["ExitPlanStatus"];
             /** Format: int32 */
             version: number;
+        };
+        /** @description The tasks that were opened for an exit, as its plan stood then. */
+        ExitTaskProgress: {
+            /** Format: int64 */
+            done: number;
+            /**
+             * Format: int64
+             * @description Every task of the plan, those that open later included. Without the cancelled ones and the steps that open none.
+             */
+            total: number;
         };
         /** @description A document in the expiry list (no number). */
         ExpiringDocument: {
@@ -15603,8 +16220,64 @@ export interface components {
         };
         /** @enum {string} */
         Gender: "MALE" | "FEMALE";
+        /**
+         * @description Do the insurance shares of a payslip rest on what HR recorded (T-0291)? RECORDED: he is recorded as registered or as not
+         *     registered, and of a registered Saudi also which law he is under. ASSUMED: one of them is not recorded, he is a pensioner whose
+         *     usual shares go on, a Saudi of pension age (60 under the old law, 65 under the new one: to be confirmed by counsel) without a
+         *     recorded case, or a citizen of another Gulf state, who is counted as every non-Saudi.
+         * @enum {string}
+         */
+        GosiBasis: "RECORDED" | "ASSUMED";
+        /**
+         * @description A branch of the social insurance: ANNUITIES pensions, SANED unemployment, HAZARDS occupational hazards (T-0291).
+         * @enum {string}
+         */
+        GosiBranch: "ANNUITIES" | "SANED" | "HAZARDS";
+        /** @description What a rate takes for one branch. */
+        GosiBranchRate: {
+            branch: components["schemas"]["GosiBranch"];
+            /**
+             * Format: int32
+             * @description 0–10000 basis points.
+             */
+            employee_rate_bp: number;
+            /**
+             * Format: int32
+             * @description 0–10000 basis points.
+             */
+            employer_rate_bp: number;
+        };
+        /**
+         * @description What a Saudi is at GOSI (T-0291): a contributor like everybody, or a person who draws a pension and works again.
+         * @enum {string}
+         */
+        GosiCase: "ACTIVE" | "PENSIONER";
+        /** @description The facts at GOSI that hold from one month until the next entry (T-0291). */
+        GosiDatedFacts: {
+            /** @description The first day of a month; null = from the beginning. */
+            applies_from: null | components["schemas"]["CivilDate"];
+            gosi_case: null | components["schemas"]["GosiCase"];
+            gosi_registered: boolean | null;
+            /** @description The month of today is counted with it. */
+            holds_today: boolean;
+        };
+        /**
+         * @description What becomes of facts that begin after the day new ones are recorded from (T-0291). KEEP: the new facts hold until the first of
+         *     them begins. DROP: they are taken away, and the new facts hold from their day on.
+         * @enum {string}
+         */
+        GosiLaterFacts: "KEEP" | "DROP";
+        /** @description A locked month with a payslip of the employee. */
+        GosiLockedMonth: {
+            /** @description `YYYY-MM`. */
+            month: string;
+            /** Format: uuid */
+            run_id: string;
+        };
         /** @description One rate version. */
         GosiRate: {
+            /** @description What the two rates are made of (T-0291), adding up to them; null = this version was entered without a split. */
+            branches?: components["schemas"]["GosiBranchRate"][] | null;
             created_at: components["schemas"]["Timestamp"];
             effective_from: components["schemas"]["CivilDate"];
             /**
@@ -15627,6 +16300,12 @@ export interface components {
         };
         /** @description A new rate version. */
         GosiRateInput: {
+            /**
+             * @description What the two rates are made of (T-0291): each branch once (DUPLICATE), at least one (REQUIRED), rates of 0–10000
+             *     (OUT_OF_RANGE), both sides adding up to the two rates (SUM_MISMATCH). Left out or null: entered without a split, and a
+             *     version is never edited.
+             */
+            branches?: components["schemas"]["GosiBranchRate"][] | null;
             effective_from: components["schemas"]["CivilDate"];
             /**
              * Format: int32
@@ -15650,6 +16329,13 @@ export interface components {
             /** @description By regime, then newest version first. */
             items: components["schemas"]["GosiRate"][];
         };
+        /**
+         * @description What of the usual insurance shares a payslip leaves out (T-0291). NOT_REGISTERED: no share of either side. HAZARDS_ONLY: a
+         *     pensioner, only the hazards branch of his rate version; one entered without a split does not say it, then the rate of a
+         *     non-Saudi stands in and no branch is named.
+         * @enum {string}
+         */
+        GosiReduction: "NOT_REGISTERED" | "HAZARDS_ONLY";
         /** @enum {string} */
         GosiRegime: "SAUDI_LEGACY" | "SAUDI_NEW" | "NON_SAUDI";
         /** @description A grade of the company (its own ladder, by `sort_order`). */
@@ -15802,6 +16488,48 @@ export interface components {
          * @enum {string}
          */
         GroupKind: "DYNAMIC" | "STATIC";
+        /** @description What leave pay is counted on in one pay group. */
+        GroupLeavePay: {
+            /** @description The pay group is on. */
+            active: boolean;
+            /** @description BASIC_PLUS: what counts beside the basic salary. Empty with FULL. */
+            allowances: components["schemas"]["LeavePayAllowance"][];
+            /** @description FULL while the group states nothing. */
+            basis: components["schemas"]["LeavePayBasis"];
+            /**
+             * @description True when somebody has an allowance of `left_out` (`held`): his leave pay would be below the full wage that the law asks for. Say
+             *     it wherever the choice is shown. Whether it may be paid like this has no legal answer yet.
+             */
+            below_full_wage: boolean;
+            is_default: boolean;
+            /** @description BASIC_PLUS: the allowances that are in use, or that somebody has, and do not count. */
+            left_out: components["schemas"]["LeavePayAllowance"][];
+            /** Format: uuid */
+            legal_entity_id: string;
+            name_ar: string;
+            name_en: string | null;
+            /** Format: uuid */
+            pay_group_id: string;
+            /**
+             * Format: int32
+             * @description Sent back as `expected_version`. 0: the group states nothing.
+             */
+            version: number;
+        };
+        /** @description What leave pay is counted on in the group from now on. */
+        GroupLeavePayInput: {
+            /**
+             * @description BASIC_PLUS: 1-200 item codes of allowances (REQUIRED: the basic salary alone is never leave pay; TOO_MANY). `[n]` NOT_FOUND,
+             *     DUPLICATE, or STOPPED for one that is off and was not chosen before. FULL: none (NOT_ALLOWED).
+             */
+            allowance_codes: string[];
+            basis: components["schemas"]["LeavePayBasis"];
+            /**
+             * Format: int32
+             * @description The `version` that was read: 409 STALE_VERSION when somebody saved meanwhile.
+             */
+            expected_version: number;
+        };
         /** @description Every group of the company, by Arabic name. */
         GroupList: {
             items: components["schemas"]["GroupSummary"][];
@@ -15839,10 +16567,10 @@ export interface components {
          *     comparison, checks and payments. PREPARE = open a run or a trial run of the group, calculate it and send it for
          *     approval. EDIT_AMOUNTS = the additions, deductions and overtime of an open run. LOCK = lock an approved run.
          *     EXPORT = the bank transfer file and the run summary PDF. RECORD_PAYMENTS = record salaries as paid or received, and
-         *     take it back. CHANGE_SETTINGS = the calculation settings of the group.
+         *     take it back. PAY_OUTSIDE = record what was paid by hand outside a locked run, and take it back. CHANGE_SETTINGS = the calculation settings of the group.
          * @enum {string}
          */
-        GroupRight: "VIEW" | "PREPARE" | "EDIT_AMOUNTS" | "LOCK" | "EXPORT" | "RECORD_PAYMENTS" | "CHANGE_SETTINGS";
+        GroupRight: "VIEW" | "PREPARE" | "EDIT_AMOUNTS" | "LOCK" | "EXPORT" | "RECORD_PAYMENTS" | "PAY_OUTSIDE" | "CHANGE_SETTINGS";
         /**
          * @description The role of a payroll manager in one pay group.
          * @enum {string}
@@ -16176,6 +16904,118 @@ export interface components {
             city?: string | null;
             /** @description ISO 3166-1 alpha-3. */
             country: string;
+        };
+        /** @description An hour rate policy (T-0285). */
+        HourPolicy: {
+            /**
+             * Format: int32
+             * @description Hours of a day, 3 to 12.
+             */
+            hours: number;
+            /** Format: uuid */
+            id: string;
+            /** @description It holds for everybody who was not placed in another policy. No policy is the default = their contract decides. */
+            is_default: boolean;
+            /**
+             * Format: int64
+             * @description Who was placed in it; whoever has it only because it is the default is not counted.
+             */
+            member_count: number;
+            name_ar: string;
+            name_en: string | null;
+            /**
+             * Format: int32
+             * @description Sent back as `expected_version`.
+             */
+            version: number;
+        };
+        /** @description An employee and the policy he was placed in. */
+        HourPolicyEmployee: {
+            /** @description false: he left the company, and is listed because the policy has him. */
+            active: boolean;
+            employee: components["schemas"]["EmployeeRef"];
+            job_title_ar: string | null;
+            job_title_en: string | null;
+            policy: components["schemas"]["HourPolicyRef"] | null;
+        };
+        HourPolicyEmployeePage: {
+            /** @description By employee number. */
+            items: components["schemas"]["HourPolicyEmployee"][];
+            page: components["schemas"]["PageInfo"];
+            /**
+             * Format: int64
+             * @description How many match, on all pages.
+             */
+            total: number;
+        };
+        HourPolicyInput: {
+            /** @description Everybody who is active now, in place of `employee_ids`. Who joins later is not placed: that is what the default is for. */
+            all_employees?: boolean;
+            /** @description Who is placed in it, at most 10,000; they leave the policy they were in. */
+            employee_ids?: string[];
+            /**
+             * Format: int32
+             * @description 3 to 12, and of no other policy.
+             */
+            hours: number;
+            /** @description true takes the default off the policy that has it. */
+            is_default: boolean;
+            /** @description 1 to 100 characters; once per company, in any spelling. */
+            name_ar: string;
+            /** @description The same rule; null = none. */
+            name_en?: string | null;
+        };
+        HourPolicyList: {
+            /** @description By hours. */
+            items: components["schemas"]["HourPolicy"][];
+            /** @description The caller may add, change and delete them. */
+            may_change: boolean;
+        };
+        /** @description Somebody who left another policy because he was placed in this one. */
+        HourPolicyMove: {
+            employee: components["schemas"]["EmployeeRef"];
+            from: components["schemas"]["HourPolicyRef"];
+        };
+        /** @description The name of an hour policy. */
+        HourPolicyRef: {
+            /** Format: int32 */
+            hours: number;
+            /** Format: uuid */
+            id: string;
+            name_ar: string;
+            name_en: string | null;
+        };
+        HourPolicySaved: {
+            /** @description Who was in another policy before, by employee number. */
+            moved: components["schemas"]["HourPolicyMove"][];
+            policy: components["schemas"]["HourPolicy"];
+        };
+        HourPolicyUpdate: {
+            /** @description Who is placed in it beside those who are, at most 10,000; they leave the policy they were in. */
+            add_employee_ids?: string[];
+            /** @description Everybody who is active now, in place of `add_employee_ids` and `remove_employee_ids`. */
+            all_employees?: boolean;
+            /**
+             * Format: int32
+             * @description The `version` the caller read.
+             */
+            expected_version: number;
+            /**
+             * Format: int32
+             * @description 3 to 12, and of no other policy.
+             */
+            hours: number;
+            /**
+             * @description true takes the default off the policy that has it; false on the default: nobody has it any more unless he is placed in it,
+             *     and the contract decides for the others.
+             */
+            is_default: boolean;
+            /** @description 1 to 100 characters; once per company, in any spelling. */
+            name_ar: string;
+            /** @description The same rule; null = none. */
+            name_en?: string | null;
+            /** @description Who is taken out, at most 10,000: the default policy holds for them, else their contract. Whoever is not in it is passed over. */
+            remove_employee_ids?: string[];
         };
         /**
          * @description The hours of a contract do not look like its declared kind (only a warning).
@@ -16861,6 +17701,25 @@ export interface components {
          * @enum {string}
          */
         LeavePaper: "ATTACHED" | "BEING_CHECKED" | "UNUSABLE";
+        /** @description An allowance by its item code. */
+        LeavePayAllowance: {
+            /** @description HOUSING and OTHER are the two of the contract. */
+            code: string;
+            /**
+             * @description Somebody has it, today or from a later day on. False: it is only switched on. Always true for HOUSING and OTHER, which are not
+             *     counted here.
+             */
+            held: boolean;
+            name_ar: string;
+            /** @description Null: no English name, the Arabic one is shown. */
+            name_en: string | null;
+        };
+        /**
+         * @description What the pay of a leave is counted on. FULL: the basic salary and every allowance, what the law asks for. BASIC_PLUS: the
+         *     basic salary and the allowances named.
+         * @enum {string}
+         */
+        LeavePayBasis: "FULL" | "BASIC_PLUS";
         /** @description A pay run with a day of the leave. */
         LeavePayRun: {
             /** Format: uuid */
@@ -17950,7 +18809,7 @@ export interface components {
              * @description Signed papers that can be opened or are still being checked (`/v1/files`, owner type `loan_paper`). Opened by the employee and by whoever may request, pay out or change loans for him; 403 for others who see the loan. Added while the loan is PENDING or ACTIVE (409 `loan_id` LOAN_CLOSED afterwards); removed with `loans.loan.manage` only, never on one's own loan.
              */
             file_count?: number;
-            /** @description `YYYY-MM` of the first installment in the schedule as it is now (`first_month` is the one requested). An early payment is no month. Null without a schedule. Always sent. */
+            /** @description `YYYY-MM` of the first installment in the schedule as it is now (`first_month` is the one requested). An early payment is no month. Of a loan forgiven before a month took anything: the first month of the schedule that held last. Null without a schedule. Always sent. */
             first_deduction_month?: string | null;
             /** @description `YYYY-MM` of the first installment. */
             first_month: string;
@@ -19228,6 +20087,17 @@ export interface components {
             /** @description 3–200 characters. */
             title: string;
         };
+        /** @description A month that is not worked out. What he is owed for it is paid outside the system. */
+        NotCalculatedMonth: {
+            /** @description `YYYY-MM`. */
+            month: string;
+            reason: components["schemas"]["NotCalculatedReason"];
+        };
+        /**
+         * @description SKIPPED = the month was skipped; NO_RUN = no run ever paid him in it; NOT_PAID = a locked run without a payslip or without a contract for him; OTHER_LEGAL_ENTITY = a run of another legal entity paid him.
+         * @enum {string}
+         */
+        NotCalculatedReason: "SKIPPED" | "NO_RUN" | "NOT_PAID" | "OTHER_LEGAL_ENTITY";
         Notification: {
             /** @description Who did it (APPROVAL_STEP_TAKEN, T-0206); left out when he has no employee record or the notification does not say (the delegate of the absent approver is told without names). */
             actor?: null | components["schemas"]["NotificationEmployee"];
@@ -19690,6 +20560,112 @@ export interface components {
             outstanding: components["schemas"]["Money"];
             stage: components["schemas"]["LoanStage"];
         };
+        /** @description One record that an amount was paid by hand. */
+        OutsidePayment: {
+            /** @description Halalas, > 0. */
+            amount: components["schemas"]["Money"];
+            /**
+             * Format: uuid
+             * @description Send it to take the record back.
+             */
+            id: string;
+            paid_on: components["schemas"]["CivilDate"];
+            recorded_at: components["schemas"]["Timestamp"];
+            /** @description The person behind it; null for a user without an employee record. */
+            recorded_by: components["schemas"]["EmployeeRef"] | null;
+            /** Format: uuid */
+            recorded_by_membership_id: string;
+            reference: string | null;
+            /** @description Null while the record stands. */
+            taken_back: components["schemas"]["OutsidePaymentTakenBack"] | null;
+        };
+        /**
+         * @description What the caller may do with one amount now.
+         * @enum {string}
+         */
+        OutsidePaymentAction: "RECORD" | "TAKE_BACK";
+        /** @description The same day and reference for one amount or several. All of them or none. The money was handed over BEFORE this is saved. Refusals name the amount as `items[n]`: 400 OWN_AMOUNT, NOT_IN_RUN, DUPLICATE; 409 ALREADY_PAID, NOTHING_TO_PAY, STALE (another amount than `expected_amount`). 400 `items` REQUIRED (an empty list) or TOO_MANY. */
+        OutsidePaymentInput: {
+            /**
+             * Format: uuid
+             * @description A UUID made once per opened form and sent again with every retry: stored once, and a repeat answers with the amounts as they are now. With other content: 409 `idempotency_key` KEY_REUSED.
+             */
+            idempotency_key: string;
+            /** @description 1–500 amounts. */
+            items: components["schemas"]["OutsidePaymentTarget"][];
+            /** @description Today in Saudi Arabia or earlier (FUTURE_DATE), also before the month; not more than 366 days before it (TOO_EARLY). */
+            paid_on: components["schemas"]["CivilDate"];
+            /** @description The number of the transfer or receipt, up to 60 characters (TOO_LONG). */
+            reference?: string | null;
+        };
+        /** @description One item that one person gets outside the run. */
+        OutsidePaymentItem: {
+            /** @description Empty for a reader, for his own amount (the account owner excepted) and when there is nothing to do. */
+            allowed_actions: components["schemas"]["OutsidePaymentAction"][];
+            /** @description The sum of this item for him in this run, in halalas. 0 when only records that were taken back are left of it. */
+            amount: components["schemas"]["Money"];
+            /** @description As in `facts.outside_run` of his payslip. */
+            code: string;
+            /** @description As in the payslip list of the run. */
+            employee: components["schemas"]["PayslipEmployee"];
+            /** @description The caller's own amount: somebody else records it, unless he is the account owner. */
+            is_own: boolean;
+            /** @description Its name when the run was calculated; as it is now for an item that is no longer in the payslip. */
+            name_ar: string;
+            name_en: string;
+            /** @description PAID only. */
+            payment: components["schemas"]["OutsidePayment"] | null;
+            status: components["schemas"]["OutsidePaymentStatus"];
+            /** @description The records that were taken back, newest first. */
+            taken_back: components["schemas"]["OutsidePayment"][];
+        };
+        /** @description What is paid by hand outside a locked run, and how far that is. */
+        OutsidePayments: {
+            due: components["schemas"]["OutsidePaymentSum"];
+            /** @description Everybody, by employee code, then by item. Empty when the run has nothing outside it. */
+            items: components["schemas"]["OutsidePaymentItem"][];
+            /** @description `YYYY-MM`. */
+            month: string;
+            paid: components["schemas"]["OutsidePaymentSum"];
+            /** Format: uuid */
+            run_id: string;
+        };
+        /**
+         * @description Where one amount outside the run is (T-0280). DUE: nobody recorded that it was paid. PAID: recorded as paid by hand. NOTHING_TO_PAY: zero or below.
+         * @enum {string}
+         */
+        OutsidePaymentStatus: "DUE" | "PAID" | "NOTHING_TO_PAY";
+        /** @description How many items and their sum. */
+        OutsidePaymentSum: {
+            amount: components["schemas"]["Money"];
+            /** Format: int64 */
+            items: number;
+        };
+        /** @description Takes records back: the amounts are due again. It brings no money back. All of them or none. Refusals name the record as `payment_ids[n]`: 400 OWN_AMOUNT, NOT_IN_RUN, DUPLICATE; 409 STALE when it was taken back already. Sent again by the same member with the same reason it changes nothing. */
+        OutsidePaymentTakeBackInput: {
+            /** @description 1–500 records. 400 `payment_ids` REQUIRED or TOO_MANY. */
+            payment_ids: string[];
+            /** @description 10–300 characters (LENGTH). */
+            reason: string;
+        };
+        /** @description Who took a record back, when and why. */
+        OutsidePaymentTakenBack: {
+            at: components["schemas"]["Timestamp"];
+            /** @description Null for a user without an employee record. */
+            by: components["schemas"]["EmployeeRef"] | null;
+            /** Format: uuid */
+            by_membership_id: string;
+            reason: string;
+        };
+        /** @description One amount to record, as the caller saw it. */
+        OutsidePaymentTarget: {
+            /** @description `code` of the item. */
+            code: string;
+            /** Format: uuid */
+            employee_id: string;
+            /** @description `amount` of the item on the screen. */
+            expected_amount: components["schemas"]["Money"];
+        };
         /** @description A punch outside every punch window (T-0255). Kept; used for a day only after it is accepted. */
         OutsidePunch: {
             /** @description The days it can be accepted for: its local date for the employee, and the day before (a night shift, a late check-out). */
@@ -19742,9 +20718,11 @@ export interface components {
             amount: number;
             /**
              * @description The code of the addition; OVERTIME for all hours of this month that are paid by hand; the code of the line of an earlier
-             *     month for a later change of its overtime.
+             *     month for a later change of its overtime; SALARY_DIFFERENCE_yyyy_mm for what a salary change adds to the overtime of a
+             *     closed month.
              */
             code: string;
+            correction?: components["schemas"]["CorrectedPayslip"] | null;
             formula?: components["schemas"]["LineFormula"] | null;
             /**
              * Format: int64
@@ -19757,12 +20735,26 @@ export interface components {
             name_en: string;
             overtime?: components["schemas"]["OvertimeBasis"] | null;
         };
+        /** @description Overtime of a closed month that was paid by hand, and follows the new pay too. No payroll run pays this, HR does, by hand. */
+        OutsideRunDifference: {
+            /** @description At the pay that is recorded before the change. */
+            before: components["schemas"]["Money"];
+            /** @description What is still to be paid by hand; below zero when these hours are worth less now. */
+            difference: components["schemas"]["Money"];
+            /**
+             * Format: int64
+             * @description The minutes of the month itself. 0 when only hours that changed after the month was closed were paid by hand.
+             */
+            minutes: number;
+            /** @description At the new pay. */
+            now: components["schemas"]["Money"];
+        };
         /**
          * @description How the amount of an OVERTIME line was calculated (T-0218). All money in halalas:
          *     `hourly_wage = monthly_wage / month_days / day hours`, `hourly_basic` the same from the basic wage,
-         *     `hour_amount = hourly_wage + hourly_basic × premium_bp / 10000`, and the line = hours (the line's
-         *     minutes / 60) × the hour amount. Every figure here is rounded for reading; the line itself is rounded
-         *     once, at the end, so it can differ by a few halalas from the product of the rounded figures.
+         *     `hour_amount = hourly_wage + hourly_basic × premium_bp / 10000`, and the line = hours × the hour
+         *     amount. Every figure here is rounded for reading; the line itself is rounded once, at the end, so
+         *     it can differ by a few halalas from the product of the rounded figures.
          */
         OvertimeBasis: {
             /**
@@ -19770,21 +20762,17 @@ export interface components {
              * @description Minutes of the day the hour was priced with: 480 for 8 hours, 576 for 9.6.
              */
             day_minutes: number;
+            /** @description The company's rule when the run was calculated. */
             day_rule: components["schemas"]["OvertimeDayRule"];
             /**
              * Format: int64
-             * @description What one hour of overtime pays. With `whole_formula` an average: the amount of the line over its hours. The formula can pay one hour more than another.
+             * @description What one hour of overtime pays. With `whole_formula` an average: the amount of the line over its hours. The formula can pay
+             *     one hour more than another.
              */
             hour_amount: number;
-            /**
-             * Format: int64
-             * @description The hour of the basic wage.
-             */
+            /** Format: int64 */
             hourly_basic: number;
-            /**
-             * Format: int64
-             * @description The hour of the full wage.
-             */
+            /** Format: int64 */
             hourly_wage: number;
             /**
              * Format: int64
@@ -19793,19 +20781,31 @@ export interface components {
             month_days: number;
             /**
              * Format: int64
-             * @description The basic wage of a full month.
+             * @description The basic wage of a full month, of the same days as `monthly_wage`.
              */
             monthly_basic: number;
             /**
              * Format: int64
-             * @description Every fixed component of a full month; with `formula` on the line, what its base gives for a full month (T-0280).
+             * @description Every fixed component of a full month; with `formula` on the line, what its base gives for a full month (T-0280). In a month whose pay changed inside it, of the days that give the most for an hour.
              */
             monthly_wage: number;
+            /**
+             * Format: int64
+             * @description The hours of his hour policy when the run was calculated, 3 to 12 (T-0285); `day_minutes` counts at most 8 of them, and
+             *     `day_rule` did not matter. Not sent when he had none.
+             */
+            policy_hours?: number | null;
             /**
              * Format: int32
              * @description The part of the hourly basic wage paid on top, in basis points: 5000 = 50 %.
              */
             premium_bp: number;
+            /**
+             * Format: int64
+             * @description Halalas: the hours of the policy gave less than the law, so the line is this amount (T-0285). Not sent otherwise; with
+             *     `formula` on the line, its `raised_to` says it.
+             */
+            raised_to?: number | null;
             /**
              * @description The company wrote the whole formula (T-0280): `formula` on the line says how the hours were priced, and the wages here
              *     are those of the full and the basic wage, which it may use or not. Not sent otherwise.
@@ -20176,6 +21176,15 @@ export interface components {
             sheet_id: string;
         };
         /**
+         * @description How a payslip shows what somebody is paid for the days of his approved annual leave (T-0280 S7).
+         *     IN_PAY = the leave is inside each fixed component (the built-in value); OWN_LINES = each component is without those
+         *     days, and lines of their own (PAID_LEAVE_BASIC, PAID_LEAVE_ALLOWANCE) carry them, each day at the wage of a day, and all
+         *     of the component when he was on leave the whole month. An allowance that a formula works out keeps its one line.
+         *     The gross, the deductions and the net are the same.
+         * @enum {string}
+         */
+        PaidLeaveDifference: "IN_PAY" | "OWN_LINES";
+        /**
          * @description FIXED = clock-time periods; OPEN = hours only (no lateness, only missing hours).
          * @enum {string}
          */
@@ -20513,12 +21522,25 @@ export interface components {
             /** @description The company's setting `payroll.attendance_source`. */
             company_attendance_source: components["schemas"]["SheetAttendanceSource"];
             /**
+             * Format: int32
+             * @description The cut-off day (T-0288): 1-31, the last day in a shorter month. A run counts absence, lateness, unpaid leave and reduced
+             *     sick days up to this day of its month, and the next run from the day after; the salary stays that of the calendar month.
+             *     Null = the calendar month. **Not for use yet; not complete:** a day of the month before is priced with the pay of this month,
+             *     also when a raise came between; no run counts the attendance of a leaver from the day after the cut-off of
+             *     his last month to his last day, and of somebody who moves into a group that pays from the confirmed sheet from the day
+             *     after his last cut-off to the end of that month; his payslip has the warning ATTENDANCE_DAYS_NOT_COUNTED and names the days.
+             *     Somebody who joins after the cut-off is paid in his own month. Always sent.
+             */
+            cutoff_day?: number | null;
+            /**
              * @description The company sends the notice "payslip ready" by e-mail today. False: `payslip_sharing.email` has no effect until the
              *     company turns that on in its e-mail settings.
              */
             email_ready: boolean;
             /** @description The caller may change them. */
             may_change: boolean;
+            /** @description The days the open run counts, else those of the next month without a run (T-0288). Always sent. */
+            next_window?: components["schemas"]["PayGroupWindow"];
             /**
              * Format: int32
              * @description 1-31, the last day in a shorter month; null = not stated.
@@ -20536,6 +21558,12 @@ export interface components {
         /** @description All settings of the group from now on: it replaces what was stated. */
         PayGroupSettingsInput: {
             attendance_source: components["schemas"]["SheetAttendanceSource"] | null;
+            /**
+             * Format: int32
+             * @description 1-31, or null for the calendar month; left out = it stays (T-0288). See `cutoff_day` of the answer for the days that no run
+             *     counts yet.
+             */
+            cutoff_day?: number | null;
             /**
              * Format: int32
              * @description The `version` the caller read.
@@ -20557,6 +21585,33 @@ export interface components {
             name_en: string | null;
             /** Format: uuid */
             pay_group_id: string;
+        };
+        /** @description The days one month of a pay group counts. */
+        PayGroupWindow: {
+            /**
+             * Format: int64
+             * @description How many days it has: another number than usual in the first month after a change.
+             */
+            days: number;
+            from: components["schemas"]["CivilDate"];
+            /** @description `YYYY-MM`: the month whose salary is paid. */
+            month: string;
+            /** @description The last day was set by hand for this month. */
+            set_by_hand: boolean;
+            to: components["schemas"]["CivilDate"];
+        };
+        /** @description Another last day for one month. */
+        PayGroupWindowInput: {
+            /**
+             * Format: int32
+             * @description The `version` of the group's settings the caller read.
+             */
+            expected_version: number;
+            to: components["schemas"]["CivilDate"] | null;
+        };
+        PayGroupWindowPreview: {
+            /** @description The next three months without a run, in order. */
+            items: components["schemas"]["PayGroupWindow"][];
         };
         /** @description The payroll months of one employee in a calendar year (card T-0168). */
         PayHistory: {
@@ -20654,6 +21709,7 @@ export interface components {
             section: components["schemas"]["PayItemSection"];
             source: components["schemas"]["PayItemSource"];
             stopped_at: components["schemas"]["Timestamp"] | null;
+            switch_lock?: components["schemas"]["PayItemSwitchLock"] | null;
             /**
              * Format: int64
              * @description ADDITION, DEDUCTION: the entries in all runs. ALLOWANCE: how often it was written for an employee, ended ones too. CONTRACT: 0, not counted.
@@ -20708,6 +21764,8 @@ export interface components {
             items: components["schemas"]["PayItem"][];
             /** @description The caller may add, change and delete. */
             may_change: boolean;
+            /** @description The ready items the company took off the list: restorePayItem puts one back. In the order of the ready list; only of the asked `kind`. Always sent. */
+            removed_items?: components["schemas"]["RemovedPayItem"][];
         };
         /** @description An open run with an amount of the item. */
         PayItemOpenRun: {
@@ -20773,7 +21831,7 @@ export interface components {
             kind: components["schemas"]["PayItemKind"];
             /**
              * @description `enabled` can be changed here: by the company, and for an addition or a deduction by a pay group too. Where a pay
-             *     group cannot, send null. Not for housing, which the contract owes: the company sends true.
+             *     group cannot, send null. False also while `switch_lock` says why: send `enabled` as it is.
              */
             may_switch: boolean;
             /** @description As `offered_payment_ways`. */
@@ -20788,6 +21846,7 @@ export interface components {
             payment_way: components["schemas"]["PaymentWay"];
             /** @description Of `default_payment_way` too. */
             payment_way_inherited: boolean;
+            switch_lock?: components["schemas"]["PayItemSwitchLock"] | null;
             /**
              * Format: int32
              * @description Sent back as `expected_version`. 0: nothing is stated here yet.
@@ -20820,23 +21879,34 @@ export interface components {
             payment_way?: components["schemas"]["PaymentWay"] | null;
         };
         /**
-         * @description CONTRACT: part of every contract, read only here. READY: every company has it, never deleted, and its
-         *     names stay. COMPANY: added by the company.
+         * @description CONTRACT: part of every contract, read only here. READY: every company has it and its names stay; one nobody used can
+         *     be taken off the list and put back. COMPANY: added by the company.
          * @enum {string}
          */
         PayItemSource: "CONTRACT" | "READY" | "COMPANY";
+        /**
+         * @description Why an item that is on cannot be switched off. NOT_FILLED: the page that is to fill it is not there yet, so its switch would
+         *     do nothing. More may be added.
+         * @enum {string}
+         */
+        PayItemSwitchLock: "NOT_FILLED";
         /** @description One self-describing payslip line (ADR-0005). */
         PayLine: {
             /**
              * Format: int64
              * @description Halalas, ≥ 0 (the kind gives the direction), except JOINER_DIFFERENCE_BASIC and JOINER_DIFFERENCE_ALLOWANCE,
-             *     which are ≤ 0: an earning that takes the days before joining off the full month's pay above it.
+             *     which are ≤ 0: an earning that takes the days before joining off the full month's pay above it. SALARY_CHANGE_BASIC
+             *     and SALARY_CHANGE_ALLOWANCE are below zero after a raise and above zero after a cut.
              */
             amount: number;
             /**
              * @description Stable English code: BASIC, HOUSING, OTHER, a recurring component code, JOINER_DIFFERENCE_BASIC,
              *     JOINER_DIFFERENCE_ALLOWANCE (the days before joining, one line for the basic salary and one for each
              *     allowance, `of_code` says which; only in a run whose `day_rules.joiner_difference` is OWN_LINES, T-0278 S7),
+             *     PAID_LEAVE_BASIC, PAID_LEAVE_ALLOWANCE (the days of annual leave in the same way, above zero; only in a run whose
+             *     `day_rules.paid_leave_difference` is OWN_LINES, T-0280 S7),
+             *     SALARY_CHANGE_BASIC, SALARY_CHANGE_ALLOWANCE (the days before a salary change inside the month, in the same way; only in a
+             *     run whose `day_rules.salary_change_in_month` is FROM_ITS_DAY, T-0280 S7),
              *     OVERTIME, ABSENCE,
              *     UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, EARLY_LEAVE, SHORT_HOURS, MISSING_PUNCH, ATTENDANCE_DIFFERENCE_yyyy_mm (a day of
              *     that month changed after its sheet was confirmed; its name carries the month, T-0149), GOSI_EMPLOYEE,
@@ -20860,8 +21930,11 @@ export interface components {
             /** @description The English name of `name_ar`. Not sent when there is none. */
             name_en?: string | null;
             /**
-             * @description Only with JOINER_DIFFERENCE_BASIC and JOINER_DIFFERENCE_ALLOWANCE: the code of the component whose days before
-             *     joining these are (T-0278 S7). `quantity` is then those days. Not sent for any other line.
+             * @description Only with JOINER_DIFFERENCE_BASIC and JOINER_DIFFERENCE_ALLOWANCE (the days before joining, T-0278 S7), with
+             *     PAID_LEAVE_BASIC and PAID_LEAVE_ALLOWANCE (the days of annual leave, T-0280 S7), and with SALARY_CHANGE_BASIC and
+             *     SALARY_CHANGE_ALLOWANCE (the days before a salary change, T-0280 S7). It is the code of the component whose
+             *     days these are, and `quantity` is those days. All lines of one component together are what is paid of it. Not sent
+             *     for any other line.
              */
             of_code?: string | null;
             overtime?: components["schemas"]["OvertimeBasis"] | null;
@@ -20872,9 +21945,9 @@ export interface components {
             quantity: number | null;
             /**
              * Format: int64
-             * @description Only with ABSENCE and UNPAID_LEAVE of a month with a half-day leave (T-0253 S2): the days in hundredths,
-             *     50 = half a day, 150 = a day and a half; `quantity` is then rounded down. Not sent for whole days and for
-             *     any other line.
+             * @description Only in a month with a half-day leave, with ABSENCE and UNPAID_LEAVE (T-0253 S2), with PAID_LEAVE_BASIC and
+             *     PAID_LEAVE_ALLOWANCE and the components they belong to (T-0280 S7). The days in hundredths, 50 = half a day,
+             *     150 = a day and a half; `quantity` is then rounded down. Not sent for whole days and for any other line.
              */
             quantity_x100?: number | null;
             /**
@@ -20993,7 +22066,7 @@ export interface components {
              */
             org_unit_id: string | null;
         };
-        /** @description Where the salary goes and the GOSI facts of one employee. The account numbers are masked (last 4 characters). */
+        /** @description Where the salary goes and the GOSI facts of one employee. The account numbers and the number at GOSI are masked (last 4 characters). */
         PayrollDetails: {
             account_complete: boolean;
             /** Format: uuid */
@@ -21002,14 +22075,47 @@ export interface components {
             foreign_account_masked: string | null;
             foreign_bank_bic: string | null;
             foreign_bank_name: string | null;
+            /**
+             * @description The first day of the month from which `gosi_registered` and `gosi_case` apply (T-0291); it may lie ahead, so they are the
+             *     latest recorded, not always those of today (`gosi_timeline`). Null = from the beginning. Always sent.
+             */
+            gosi_applies_from?: null | components["schemas"]["CivilDate"];
+            /**
+             * @description Saudis only (T-0291), cleared by a change of the nationality; null = not recorded: calculated as ACTIVE. PENSIONER: only the employer's hazards share, once he has
+             *     reached the pension age of his law on the first day of the month; before it, or without a birth date, the usual shares.
+             *     The ages calculated with are 60 (old law) and 65 (new law); they are to be confirmed by counsel.
+             */
+            gosi_case?: null | components["schemas"]["GosiCase"];
+            /** @description Why `gosi_registered`, `gosi_number`, `gosi_registered_on`, `gosi_case`, `gosi_applies_from` or `gosi_prior_periods` was last changed. */
+            gosi_change_reason?: string | null;
+            /**
+             * @description Only in the answer of a save that changed these facts or `gosi_prior_periods`: the locked months with a payslip of his from
+             *     the first month that reads otherwise. They stay as they were paid; a correction by the data of today settles them. Not
+             *     sent when there is none.
+             */
+            gosi_locked_months?: components["schemas"]["GosiLockedMonth"][];
+            /** @description His number at GOSI (T-0291), masked as `iban_masked`. The reveal shows it whole. */
+            gosi_number_masked?: string | null;
             gosi_prior_periods: boolean | null;
+            /**
+             * @description Is he registered at GOSI (T-0291)? false = no share is calculated, his or the employer's. It describes the calculation, not
+             *     the duty: whether the employer must register him is not decided here. Null = not recorded: calculated as registered.
+             */
+            gosi_registered?: boolean | null;
             /** @description The basic wage registered at GOSI (null on a row from before the split: only the total is known). */
             gosi_registered_basic: null | components["schemas"]["Money"];
             gosi_registered_commission: null | components["schemas"]["Money"];
             gosi_registered_housing: null | components["schemas"]["Money"];
+            /** @description The day he was registered (T-0291). For the record: no amount follows from it. */
+            gosi_registered_on?: null | components["schemas"]["CivilDate"];
             /** @description The whole wage registered at GOSI: basic + housing + commission when the parts are known. */
             gosi_registered_wage: null | components["schemas"]["Money"];
             gosi_registered_wage_on: null | components["schemas"]["CivilDate"];
+            /**
+             * @description Everything recorded about `gosi_registered` and `gosi_case`, oldest first; empty when nothing is. A month before the first
+             *     entry has nothing recorded. Always sent.
+             */
+            gosi_timeline?: components["schemas"]["GosiDatedFacts"][];
             has_iban: boolean;
             /** @description The IBAN of the employee record, masked: `*` for every character but the last 4. */
             iban_masked: string | null;
@@ -21024,12 +22130,46 @@ export interface components {
             foreign_bank_bic?: string | null;
             /** @description FOREIGN_BANK_ACCOUNT only: the bank and branch, 1-140 characters. Stored and shown in clear: never put an account, card or identity number here (they go in `foreign_account`, which is sealed). */
             foreign_bank_name?: string | null;
+            /**
+             * @description From when `gosi_registered` and `gosi_case` apply: the first day of a month (NOT_MONTH_START), also one ahead. Sent with other
+             *     facts, they apply from it and the months before it keep theirs. Sent with the recorded facts, their date is
+             *     corrected, unless other facts begin after it (`gosi_later_facts`).
+             *     Null: from the beginning, for every month that is not locked; a correction by the data of today or a reopening of a locked
+             *     month uses them too. Omitted: the recorded date stays; REQUIRED when one is recorded and one of the two facts changes.
+             *     After 100 changes kept for earlier months no further one (TOO_MANY).
+             */
+            gosi_applies_from?: null | components["schemas"]["CivilDate"];
+            /** @description Saudis only (NOT_SAUDI). Omitted: what is recorded stays; null clears it. */
+            gosi_case?: null | components["schemas"]["GosiCase"];
+            /**
+             * @description 1-500 characters. REQUIRED when `gosi_registered`, `gosi_number`, `gosi_registered_on`, `gosi_case`,
+             *     `gosi_applies_from` or `gosi_prior_periods` changes; not stored otherwise. It is kept in the audit log: no identity or account number in it.
+             */
+            gosi_change_reason?: string | null;
+            /**
+             * @description Needed only when facts are recorded that begin after `gosi_applies_from`: else 409 `gosi_later_facts` LATER_FACTS, with one
+             *     `gosi_timeline:<first day>` LATER_FACTS for each of them, and nothing is stored.
+             */
+            gosi_later_facts?: null | components["schemas"]["GosiLaterFacts"];
+            /**
+             * @description 1-15 digits, spaces allowed on input (INVALID_FORMAT); a new one only with `gosi_registered` true (WITHOUT_REGISTRATION).
+             *     Omitted, or the masked number of a read sent back: what is recorded stays; null clears it.
+             */
+            gosi_number?: string | null;
+            /** @description Changing it needs `gosi_change_reason` (T-0291). */
             gosi_prior_periods?: boolean | null;
+            /** @description Omitted: what is recorded stays; null clears it (T-0291). */
+            gosi_registered?: boolean | null;
             /** @description Halalas >= 0, with `gosi_registered_housing`. */
             gosi_registered_basic?: null | components["schemas"]["Money"];
             /** @description Halalas >= 0; only with the basic and housing (WITHOUT_BASIC). */
             gosi_registered_commission?: null | components["schemas"]["Money"];
             gosi_registered_housing?: null | components["schemas"]["Money"];
+            /**
+             * @description Not after today (IN_FUTURE); a new one only with `gosi_registered` true (WITHOUT_REGISTRATION). Omitted: what is recorded
+             *     stays; null clears it.
+             */
+            gosi_registered_on?: null | components["schemas"]["CivilDate"];
             /** @description With the parts it is their sum: omit it or send the same sum (TOTAL_MISMATCH). Without the parts: a total alone, as kept from before the split (the +20 % band of the Mudad pre-check stays unchecked). */
             gosi_registered_wage?: null | components["schemas"]["Money"];
             gosi_registered_wage_on?: null | components["schemas"]["CivilDate"];
@@ -21178,9 +22318,10 @@ export interface components {
              * Format: int64
              * @description The people employed in the month whom the group pays in it, as they stand now: whom a calculation would make a
              *     payslip for. Known without a run. `run.employee_count` is the number of the last calculation; the two differ
-             *     when somebody joined or left since.
+             *     when somebody joined or left since. Null for a month after the one the group runs next, for a reader with neither
+             *     payroll.run.manage nor people.employee.read: the number would tell that somebody leaves (q1048-3).
              */
-            people_count: number;
+            people_count: number | null;
             run: components["schemas"]["PayrollRun"] | null;
         };
         /** @description Every active pay group in one month. */
@@ -21246,7 +22387,7 @@ export interface components {
          * @description An account number that the reveal shows whole.
          * @enum {string}
          */
-        PayrollNumberField: "IBAN" | "PAYROLL_CARD_NUMBER" | "FOREIGN_ACCOUNT";
+        PayrollNumberField: "IBAN" | "PAYROLL_CARD_NUMBER" | "FOREIGN_ACCOUNT" | "GOSI_NUMBER";
         /** @description One whole account number of an employee (personal data: never cached, never logged). */
         PayrollNumberRevealed: {
             /** Format: uuid */
@@ -21293,6 +22434,11 @@ export interface components {
              */
             approval_request_id: string | null;
             approved_at: components["schemas"]["Timestamp"] | null;
+            /**
+             * @description The days whose absence, lateness, unpaid leave and reduced sick days the run counts (T-0288): its calendar month, or from
+             *     one cut-off day of its pay group to the next. The salary is always that of the calendar month. Always sent.
+             */
+            attendance_window?: components["schemas"]["AttendanceWindow"];
             calculated_at: components["schemas"]["Timestamp"] | null;
             created_at: components["schemas"]["Timestamp"];
             /**
@@ -21763,7 +22909,6 @@ export interface components {
              * @description Minutes an approved short absence covers: not in the late, early-leave and short minutes.
              */
             excused_minutes: number;
-            /** @description T-0284: what was counted on his days exempt from attendance deductions. It costs nothing and is in none of the other numbers of the payslip. Not sent when there is none. */
             exempt?: components["schemas"]["ExemptAttendance"] | null;
             /**
              * @description The sheet does not count him (HR left him out, or he was recorded after the confirmation):
@@ -21796,6 +22941,7 @@ export interface components {
             source: components["schemas"]["SheetAttendanceSource"];
             /** @description Differences against him that this payslip does not take, and why (T-0229). Not sent when there are none. */
             waiting?: components["schemas"]["WaitingDifference"][];
+            window?: components["schemas"]["PayslipWindow"] | null;
         };
         /** @description The right value of one line; exactly one of `days`, `minutes`, `amount`. 0 = the line should not be there. */
         PayslipCorrectedLine: {
@@ -21828,6 +22974,8 @@ export interface components {
             figures: components["schemas"]["PayslipCorrectionFigures"];
             /** Format: uuid */
             id: string;
+            /** @description As in its preview when it was saved (T-0291). Always sent; false for a correction from before. */
+            insurance_fact_changed?: boolean;
             /** @description `YYYY-MM` of that run. */
             month: string;
             reason: string;
@@ -21836,6 +22984,8 @@ export interface components {
              * @description The run of the corrected payslip.
              */
             run_id: string;
+            /** @description The salary change dated in this closed month that made the correction (T-0280 S7). Not sent for one made by hand. */
+            salary_change?: components["schemas"]["PayslipCorrectionSalaryChange"] | null;
             /**
              * Format: int32
              * @description 1, 2, …: each starts from the right values of the one before that still stands.
@@ -21851,6 +23001,8 @@ export interface components {
         };
         /** @description Attendance in a correction (T-0149). */
         PayslipCorrectionAttendance: {
+            /** @description The days of this month whose change HR settled outside payroll, when a correction from the data of today moves what the days and hours of the month are priced from. It does not price them again, and what they are worth more or less is settled outside payroll too. Else empty. Always sent. */
+            days_settled_outside?: components["schemas"]["CivilDate"][];
             /**
              * Format: int64
              * @description Changed days HR added to a salary already.
@@ -21920,6 +23072,11 @@ export interface components {
             right_amount: components["schemas"]["Money"];
             /** Format: int64 */
             right_quantity: number | null;
+            /**
+             * Format: int64
+             * @description The same of `right_quantity`.
+             */
+            right_quantity_x100?: number | null;
             unit: components["schemas"]["LineUnit"] | null;
             /** @description ≥ 0, as on the payslip; 0 = no such line. */
             wrong_amount: components["schemas"]["Money"];
@@ -21928,6 +23085,11 @@ export interface components {
              * @description Days or minutes of the line, when it is counted.
              */
             wrong_quantity: number | null;
+            /**
+             * Format: int64
+             * @description The days of `wrong_quantity` in hundredths when they are not whole (50 = half a day, 350 = three and a half); `wrong_quantity` is then rounded down, as on a payslip line. Not sent for whole days and for minutes.
+             */
+            wrong_quantity_x100?: number | null;
         };
         /** @description Corrections of payslips. */
         PayslipCorrectionList: {
@@ -21944,6 +23106,11 @@ export interface components {
             /** @description The difference is against the employee: `consent_on` is required. */
             consent_required: boolean;
             figures: components["schemas"]["PayslipCorrectionFigures"];
+            /**
+             * @description With `start_from` DATA: the social insurance shares differ from those that stand, and a fact about his insurance in that month
+             *     is another one than they were calculated with, on the payslip or its last correction (registered or not, his case, his law, his nationality), not only the wage (T-0291). Always sent.
+             */
+            insurance_fact_changed?: boolean;
             /** @description Late minutes counted today differ from those of the payslip. They are not priced here: type the right amount of LATE when it matters. */
             late_minutes_changed: boolean;
             overtime_by_hand?: components["schemas"]["OutsideRunAmount"] | null;
@@ -21955,9 +23122,20 @@ export interface components {
             /** @description Null when no money is owed. */
             waits_for: components["schemas"]["PayslipCorrectionWaitsFor"] | null;
         };
+        /** @description The salary change behind a correction (T-0280 S7). Social insurance is in none of its amounts: the wage it is counted on is reported by hand. */
+        PayslipCorrectionSalaryChange: {
+            /** Format: uuid */
+            id: string;
+            /** @description The wage social insurance was counted on in that month. Null when he is not registered. */
+            insurable_wage_before: components["schemas"]["Money"] | null;
+            /** @description At the new pay. */
+            insurable_wage_now: components["schemas"]["Money"] | null;
+            /** @description His overtime of that month that was paid by hand. The run that pays the correction names the difference among the amounts outside it (`outside_run` of the payslip), and HR pays it by hand. In no amount of the correction. Not sent when nothing of it moved. */
+            outside_run?: components["schemas"]["OutsideRunDifference"] | null;
+        };
         /** @description What one run pays or takes of a correction. */
         PayslipCorrectionSettlement: {
-            /** @description > 0; the direction is that of the correction. */
+            /** @description The direction is that of the correction. 0 = this run only names the hours that are paid by hand. */
             amount: components["schemas"]["Money"];
             /** @description `YYYY-MM` of that run. */
             month: string;
@@ -21972,7 +23150,7 @@ export interface components {
          */
         PayslipCorrectionStart: "DATA" | "PAID";
         /**
-         * @description WAITING = something is owed and no run that is not locked yet has it. IN_RUN = a run that is not locked yet has it, or a part of it. SETTLED = nothing is owed: locked runs or the final settlement settled it, or it moved no money. CANCELLED = taken back as a mistake.
+         * @description WAITING = something is owed and no run that is not locked yet has it. IN_RUN = a run that is not locked yet has it, or a part of it. SETTLED = nothing is owed: locked runs or the final settlement settled it, or it moved no money. Hours that are paid by hand (`salary_change.outside_run`) wait in the same way for the run that names them, with `still_owed` 0. CANCELLED = taken back as a mistake.
          * @enum {string}
          */
         PayslipCorrectionStatus: "WAITING" | "IN_RUN" | "SETTLED" | "CANCELLED";
@@ -22148,6 +23326,21 @@ export interface components {
              */
             formula_stops?: components["schemas"]["FormulaStop"][];
             /**
+             * @description Whether the social insurance shares rest on what HR recorded about him (T-0291). Not sent without a contract, and for
+             *     payslips calculated before.
+             */
+            gosi_basis?: null | components["schemas"]["GosiBasis"];
+            /**
+             * @description The rates of each insurance branch his shares were counted with (T-0291). Read `social_insurance.branches` of the payslip
+             *     for the amounts. Not sent when his rate was entered without a split, without a share, and for payslips calculated before.
+             */
+            gosi_branches?: components["schemas"]["GosiBranchRate"][];
+            /**
+             * @description What of the usual shares he does not have: NOT_REGISTERED = none at all, HAZARDS_ONLY = a pensioner, only the employer's
+             *     hazards share (T-0291). Not sent when he has the usual ones, and for payslips calculated before.
+             */
+            gosi_reduction?: null | components["schemas"]["GosiReduction"];
+            /**
              * Format: int64
              * @description The wage the social insurance shares were counted on, in halalas (T-0278 S10). Read `social_insurance` of the payslip
              *     instead. Not sent for payslips calculated before, and without GOSI terms.
@@ -22166,7 +23359,7 @@ export interface components {
             missing_punch_days?: number;
             /**
              * @description Additions recorded in the run and paid by hand outside it (T-0280), one per entry, and overtime that is: for
-             *     information only. They are in no line and no total of this payslip, are printed apart on its PDF, and nothing says that they were handed over.
+             *     information only. They are in no line and no total of this payslip, are printed apart on its PDF. Whether they were handed over says listOutsidePayments.
              *     Not sent when there are none, and for payslips calculated before.
              */
             outside_run?: components["schemas"]["OutsideRunAmount"][];
@@ -22196,7 +23389,8 @@ export interface components {
             /**
              * Format: int32
              * @description Which words of ours the payslip is printed with: 0 (not sent) = «حسم», as payslips calculated before T-0278 S10 were
-             *     printed and stay; 1 = «خصم»; 2 = also the names of basic, housing and transport since T-0280 S3c.
+             *     printed and stay; 1 = «خصم»; 2 = also the names of basic, housing and transport since T-0280 S3c; 3 = also those
+             *     of the attendance items and of the ready additions and deductions since T-0280 S3q.
              */
             words?: number;
         };
@@ -22222,6 +23416,12 @@ export interface components {
             /** @description By employee code. */
             items: components["schemas"]["PayslipFile"][];
             page: components["schemas"]["PageInfo"];
+        };
+        /** @description What both shares of one payslip hold for one insurance branch (T-0291). */
+        PayslipInsuranceBranch: {
+            branch: components["schemas"]["GosiBranch"];
+            employee_share: components["schemas"]["Money"];
+            employer_share: components["schemas"]["Money"];
         };
         /**
          * @description The language of a payslip PDF (same codes as the letters).
@@ -22311,6 +23511,12 @@ export interface components {
         };
         /** @description The social insurance of one payslip (T-0278 S10), from what its calculation kept. */
         PayslipSocialInsurance: {
+            /**
+             * @description Both shares by insurance branch (T-0291), adding up to them exactly: every amount is rounded down to the halala, and the
+             *     branch with the highest rate of that side (the annuities in every ready Saudi rate) takes the rest. Not sent when the
+             *     rate was entered without a split, and for payslips calculated before.
+             */
+            branches?: components["schemas"]["PayslipInsuranceBranch"][];
             /** @description The line GOSI_EMPLOYEE; 0 without one. */
             employee_share: components["schemas"]["Money"];
             /** @description The line GOSI_EMPLOYER; 0 without one. */
@@ -22362,6 +23568,19 @@ export interface components {
             /** @description 1–200 employees of the run; omit for everyone. */
             employee_ids?: string[] | null;
             language?: components["schemas"]["PayslipLanguage"] | null;
+        };
+        /** @description The days of a payslip whose attendance and leave were counted, when they are not those of its month (T-0288). */
+        PayslipWindow: {
+            from: components["schemas"]["CivilDate"];
+            /**
+             * @description Days of his that no run counts: between the last run that counted him and this one, when a month had no run or was skipped; of a
+             *     leaver after the cut-off of his last run; and before the month for somebody who came from a group with a cut-off day into one
+             *     that pays from the confirmed sheet. Not sent when there are none.
+             */
+            not_counted?: components["schemas"]["AttendanceWindow"][];
+            /** @description Halalas: what these days cost above the salary of the month. It was not taken, and no later run takes it. */
+            not_taken?: components["schemas"]["Money"];
+            to: components["schemas"]["CivilDate"];
         };
         /** @description `days` paid at `pay_bp` (10000 = full pay). */
         PayTier: {
@@ -23189,6 +24408,38 @@ export interface components {
             calendar_source: components["schemas"]["CalendarSource"];
             gregorian: components["schemas"]["CivilDate"];
             hijri: null | components["schemas"]["HijriDate"];
+        };
+        /** @description What a saved salary change owes for one closed month. */
+        RecordedSalaryDifference: {
+            /**
+             * Format: uuid
+             * @description The correction of the payslip of that month. The corrections of the payslip say what was paid of it; `/v1/payroll/payslip-corrections/{correction_id}/cancel` takes it back while no sent run has it.
+             */
+            correction_id: string;
+            /** @description The days of that month whose change HR settled outside payroll. The new pay does not price them again, and what they are worth more is settled outside payroll too. In no sum; empty without one. Always sent. */
+            days_settled_outside?: components["schemas"]["CivilDate"][];
+            /** @description 0 when what rose and what fell are the same, or only hours paid by hand move. */
+            difference: components["schemas"]["Money"];
+            /** @description `YYYY-MM`. */
+            month: string;
+            /** @description His overtime of that month that was paid by hand, as the preview showed it. No run pays it; the run that pays the correction names it among the amounts outside it, and HR pays it by hand. Not sent otherwise. */
+            outside_run?: components["schemas"]["OutsideRunDifference"] | null;
+            /**
+             * Format: uuid
+             * @description The closed run.
+             */
+            run_id: string;
+        };
+        /** @description A ready item the company took off its list. */
+        RemovedPayItem: {
+            code: string;
+            /** @description What it is for, in our words. Null: the name says it. */
+            description_ar: string | null;
+            description_en: string | null;
+            kind: components["schemas"]["PayItemKind"];
+            name_ar: string;
+            /** @description Null: no English name, the Arabic one is shown. */
+            name_en: string | null;
         };
         /** @description The terms of the next contract. Unset values are taken from the contract renewed. There is no probation in a renewal (R-PR-12): a `probation_end_date` is refused. */
         RenewalInput: {
@@ -24358,7 +25609,9 @@ export interface components {
          * @description Where an item of a run stands on the run page and in its Excel file (T-0235).
          *     FIXED_PAY = an earning of the contract (BASIC, HOUSING, OTHER) or of a recurring pay component of the
          *     employee, and what the days before joining take off them (JOINER_DIFFERENCE_BASIC, JOINER_DIFFERENCE_ALLOWANCE,
-         *     last in the group and below zero, so that the total of the group is what is paid; T-0278 S7); ADDITION = any other earning (overtime, entries of the month, days added, differences of earlier
+         *     last in the group and below zero, so that the total of the group is what is paid; T-0278 S7), and the days of annual
+         *     leave shown apart from them (PAID_LEAVE_BASIC, PAID_LEAVE_ALLOWANCE; T-0280 S7), and what the days before a salary change move (SALARY_CHANGE_BASIC,
+         *     SALARY_CHANGE_ALLOWANCE; T-0280 S7); ADDITION = any other earning (overtime, entries of the month, days added, differences of earlier
          *     months, corrections, refunds); DEDUCTION = every line of kind DEDUCTION; EMPLOYER = the employer's share;
          *     PAYMENT = net and how it is paid, never the group of an item.
          * @enum {string}
@@ -24388,15 +25641,20 @@ export interface components {
             items_nobody_has?: components["schemas"]["RunColumn"][];
             /**
              * @description What was recorded in the run and is paid by hand outside it (T-0280), by code: shown beside the run, in none of its
-             *     figures. Nothing says that it was handed over. Empty when there is none. Always sent.
+             *     figures. Whether it was handed over says listOutsidePayments. Empty when there is none. Always sent.
              */
             outside_run?: components["schemas"]["RunOutsideItem"][];
+            /**
+             * @description What was recorded too much by hand: the sum of `excess` of `outside_run`, never below zero. It is not taken off
+             *     `outside_run_total`, and nothing takes it back by itself. Always sent.
+             */
+            outside_run_excess?: components["schemas"]["Money"];
             /**
              * @description Of `outside_run_total`, what belongs to the people the run leaves out (the `rows` with `left_out`). Leaving
              *     somebody out stops his salary only: these amounts are outside the run, so nothing here holds them back. Always sent.
              */
             outside_run_left_out?: components["schemas"]["Money"];
-            /** @description The sum of `outside_run`. Always sent. */
+            /** @description What is to be paid by hand: the sum of `amount` of `outside_run`. Always sent. */
             outside_run_total?: components["schemas"]["Money"];
             /**
              * @description The sums of the groups of each payslip, by employee code (T-0235); match them to a payslip by
@@ -24690,7 +25948,7 @@ export interface components {
         RunGroupTotals: {
             /** @description The items of group ADDITION: the total additions. */
             additions: components["schemas"]["Money"];
-            /** @description `fixed_pay` without the basic wage (BASIC, JOINER_DIFFERENCE_BASIC): the total allowances (T-0278 S10). Always sent. */
+            /** @description `fixed_pay` without the basic wage (BASIC, PAID_LEAVE_BASIC, JOINER_DIFFERENCE_BASIC, SALARY_CHANGE_BASIC): the total allowances (T-0278 S10). Always sent. */
             allowances?: components["schemas"]["Money"];
             /**
              * @description What the month costs the company (T-0278 S10, T-0280): earnings + additions without `loan_payouts` − deductions without
@@ -24723,14 +25981,24 @@ export interface components {
          *     no total, cost or net has it.
          */
         RunOutsideItem: {
-            /** @description Below zero when a later change took more overtime back than it gave (T-0280). */
+            /** @description What is to be paid by hand: the amounts above zero, one per person. */
             amount: components["schemas"]["Money"];
             code: string;
             /**
              * Format: int64
-             * @description The people who have it.
+             * @description The people `amount` is for.
              */
             employee_count: number;
+            /**
+             * @description What was recorded too much by hand, when a later change took more overtime back than it gave: the amounts below
+             *     zero, without their sign. Not taken off `amount`, and nothing takes it back by itself. Always sent.
+             */
+            excess?: components["schemas"]["Money"];
+            /**
+             * Format: int64
+             * @description The people `excess` is of. Always sent.
+             */
+            excess_employee_count?: number;
             name_ar: string;
             /** @description The Arabic name when there is no English one. */
             name_en: string;
@@ -24847,8 +26115,13 @@ export interface components {
              * @description The notes of the payroll team on him in this run (T-0280 S5); 0 on the caller's own row. Always sent.
              */
             note_count?: number;
-            /** @description His additions paid by hand outside the run (T-0280): in none of `totals`. Always sent. */
+            /** @description What he gets by hand outside the run (T-0280), the amounts above zero: in none of `totals`. Always sent. */
             outside_run?: components["schemas"]["Money"];
+            /**
+             * @description What was recorded too much for him by hand (T-0280), never below zero: not taken off `outside_run`, and nothing
+             *     takes it back by itself. Always sent.
+             */
+            outside_run_excess?: components["schemas"]["Money"];
             totals: components["schemas"]["RunGroupTotals"];
         };
         /** @enum {string} */
@@ -24895,10 +26168,15 @@ export interface components {
              */
             net_plus_employer?: components["schemas"]["Money"] | null;
             /**
-             * @description Additions recorded in the run and paid by hand outside it (T-0280): in no other figure of this answer. Null when
-             *     `breakdown_withheld`. Always sent.
+             * @description What was recorded in the run and is to be paid by hand outside it (T-0280), the amounts above zero: in no other
+             *     figure of this answer. Null when `breakdown_withheld`. Always sent.
              */
             outside_run?: components["schemas"]["Money"] | null;
+            /**
+             * @description What was recorded too much by hand, never below zero: as `outside_run_excess` of the run's columns. Null when
+             *     `breakdown_withheld`. Always sent.
+             */
+            outside_run_excess?: components["schemas"]["Money"] | null;
             /** @description The items of `outside_run`, by code. Empty when there is none and when `breakdown_withheld`. Always sent. */
             outside_run_items?: components["schemas"]["RunOutsideItem"][];
             /**
@@ -25009,10 +26287,11 @@ export interface components {
         };
         /**
          * @description A column of the salary table. The employee (number and name) always comes first and is not named.
-         *     WORK_DAYS = days paid; ALLOWANCES = every earning but the basic wage, overtime and the two JOINER_DIFFERENCE
-         *     items (T-0278 S7: BASIC and ALLOWANCES are the full month's pay of a run that shows the days before joining on
-         *     lines of their own; ask for the items as columns of their own, else the file says that they are not
-         *     in it); DEDUCTIONS = every
+         *     WORK_DAYS = days paid; BASIC = the basic wage; ALLOWANCES = every earning but the basic wage and overtime. Both hold the
+         *     lines that carry a part of them (JOINER_DIFFERENCE_BASIC, PAID_LEAVE_BASIC and SALARY_CHANGE_BASIC in BASIC,
+         *     JOINER_DIFFERENCE_ALLOWANCE, PAID_LEAVE_ALLOWANCE and SALARY_CHANGE_ALLOWANCE in ALLOWANCES), so BASIC, ALLOWANCES
+         *     and OVERTIME add up to GROSS. Such a line that is asked for as an ITEM too is still counted in its group, as an allowance is. An ITEM of one component (BASIC, HOUSING)
+         *     is without those lines, and the file says so when they have no column in it; DEDUCTIONS = every
          *     deduction but the GOSI share; GOSI = the employee's GOSI share; DIFFERENCE = net of this month less the
          *     net of the previous month; ITEM = one item of the run, `code` and `kind` as in `RunColumn`;
          *     FIXED_PAY_TOTAL / ADDITIONS_TOTAL = the earnings of group FIXED_PAY / ADDITION (T-0235); GROSS = every
@@ -25135,6 +26414,16 @@ export interface components {
          * @enum {string}
          */
         SalaryCarryStepKind: "CARRIED" | "UNDONE" | "NOT_IN_RUN";
+        /**
+         * @description What a salary that changes inside the month pays for the days before the change (T-0280 S7).
+         *     WHOLE_MONTH = the whole month is paid by what is in force on his last paid day of it (the built-in value);
+         *     FROM_ITS_DAY = the days before the change are paid at the pay of those days. Each fixed component then shows the new pay,
+         *     and lines of their own (SALARY_CHANGE_BASIC, SALARY_CHANGE_ALLOWANCE) carry the difference, below zero for a raise and above
+         *     zero for a cut. Days and minutes taken off are taken from the days of the lower pay first, and overtime is paid at the days that
+         *     give the most for an hour. Days added by hand are paid at the highest pay of the month. It changes what is paid.
+         * @enum {string}
+         */
+        SalaryChangeInMonth: "WHOLE_MONTH" | "FROM_ITS_DAY";
         /** @description An open run that pays him in the month of the change or later. */
         SalaryChangeRun: {
             month: string;
@@ -25149,6 +26438,42 @@ export interface components {
          * @enum {string}
          */
         SalaryDestination: "BANK_ACCOUNT_KSA" | "PAYROLL_CARD" | "FOREIGN_BANK_ACCOUNT" | "CASH";
+        /** @description One item of a closed month that the new pay moves. */
+        SalaryDifferenceItem: {
+            /** @description At the pay that is recorded before the change. `paid_differs` of the month says when that is not what was paid. */
+            before: components["schemas"]["Money"];
+            /** @description The earning or the deduction. What belongs to an earning (the days before joining) is counted in it. */
+            code: string;
+            /** @description What it means for the employee, above zero in his favour. */
+            difference: components["schemas"]["Money"];
+            kind: components["schemas"]["LineKind"];
+            /** @description As the payslip of the month prints it. */
+            name_ar: string;
+            name_en: string;
+            /** @description At the new pay. */
+            now: components["schemas"]["Money"];
+        };
+        /** @description What one closed month owes him. */
+        SalaryDifferenceMonth: {
+            /** @description The days of that month whose change HR settled outside payroll. The new pay does not price them again, and what they are worth more is settled outside payroll too. In no sum; empty without one. Always sent. */
+            days_settled_outside?: components["schemas"]["CivilDate"][];
+            /** @description All items together, 0 or more. */
+            difference: components["schemas"]["Money"];
+            /** @description The wage social insurance is counted on in that month, at the pay before. Null without social insurance. No share is taken with the difference: the company reports the new wage by hand. */
+            insurable_wage_before: components["schemas"]["Money"] | null;
+            /** @description The same at the new pay. */
+            insurable_wage_now: components["schemas"]["Money"] | null;
+            /** @description Only the items that move. */
+            items: components["schemas"]["SalaryDifferenceItem"][];
+            /** @description `YYYY-MM`. */
+            month: string;
+            /** @description His overtime of that month that was paid by hand, when the new pay moves it. It is not in `difference` and in no total. Not sent otherwise. */
+            outside_run?: components["schemas"]["OutsideRunDifference"] | null;
+            /** @description True when the month was paid with other amounts than the pay that is recorded today gives. The raise does not settle that gap, a correction of the payslip does. Always sent. */
+            paid_differs?: boolean;
+            /** Format: uuid */
+            run_id: string;
+        };
         /** @description A salary held by HR on a court order. */
         SalaryHold: {
             /**
@@ -25665,9 +26990,16 @@ export interface components {
         };
         /** @description A settlement. */
         Settlement: {
+            /** @description Sum of the ADDITION `entries`, paid by this settlement. Always sent. */
+            additions_total?: components["schemas"]["Money"];
             /** Format: uuid */
             approval_request_id: string | null;
+            /** @description The award that is paid: `award_calculated`, or the amount of `award_edit`. */
             award_amount: components["schemas"]["Money"];
+            /** @description What the law and the rules of the company give, calculated. Always sent. */
+            award_calculated?: components["schemas"]["Money"];
+            /** @description Somebody set another amount for the award (`PUT …/amounts`). Absent: nobody did. Show both amounts beside each other. */
+            award_edit?: components["schemas"]["SettlementEdit"] | null;
             /** @description The fraction applied ("1/1", "1/3", "0/1", …). */
             award_fraction: string;
             calculated_at: components["schemas"]["Timestamp"];
@@ -25677,6 +27009,11 @@ export interface components {
              *     (indefinite contract) or the wage of the rest of the term (fixed term), at least two months' wage. Always sent.
              */
             compensation?: components["schemas"]["Money"];
+            /**
+             * @description The law's compensation (Art. 77), also while `contract_compensation` is paid instead. Absent for every other type, and while a
+             *     settlement calculated by an earlier release pays the contract's amount.
+             */
+            compensation_calculated?: components["schemas"]["Money"] | null;
             confirmed_at: components["schemas"]["Timestamp"] | null;
             /** @description The compensation the contract fixes, typed by HR; absent = the law's amount is calculated. */
             contract_compensation?: components["schemas"]["Money"] | null;
@@ -25687,13 +27024,22 @@ export interface components {
             custody_deduction: components["schemas"]["Money"];
             /** @description Why un-returned, uncharged custody is waived (set by HR, audited); null = not waived. */
             custody_override_reason: string | null;
+            /** @description Sum of the DEDUCTION `entries`, deducted by this settlement. Always sent. */
+            deductions_total?: components["schemas"]["Money"];
             /**
              * @description Art. 88: the last day to pay the dues (`exit.due_by`). Absent without an exit case: the deadline depends on
              *     who ended it, and only the case records that.
              */
             due_by?: components["schemas"]["CivilDate"] | null;
+            /** @description The employee's number and names. */
+            employee?: components["schemas"]["EmployeeRef"] | null;
             /** Format: uuid */
             employee_id: string;
+            /**
+             * @description Additions and deductions somebody added by hand (`POST …/entries`), in the order they were added. They are not in `lines`.
+             *     Always sent.
+             */
+            entries?: components["schemas"]["SettlementEntry"][];
             /**
              * @description What the settlement read of its exit case when calculated: who owed the notice, the days, the wage of the
              *     notice lines. Absent for a settlement without an exit case.
@@ -25704,12 +27050,21 @@ export interface components {
             /** Format: uuid */
             id: string;
             last_working_day: components["schemas"]["CivilDate"];
+            /** @description Calculated from the leave balance. Always sent. */
+            leave_calculated?: components["schemas"]["Money"];
             /**
              * Format: int64
              * @description Unused annual leave on the last working day, hundredths of a day, as the balance shows it. The leave encashment is paid on these days before they are cut to a hundredth (the leave line can be a few halalas above days x rate) and rounded once, on the money.
              */
             leave_days_x100: number;
+            /** @description As `award_edit`, for the leave balance. */
+            leave_edit?: components["schemas"]["SettlementEdit"] | null;
+            /** @description The pay of the leave balance that is paid: `leave_calculated`, or the amount of `leave_edit`. */
             leave_encashment: components["schemas"]["Money"];
+            /**
+             * @description The calculated lines. With an edited amount AWARD_EDITED / LEAVE_EDITED (EARNING or DEDUCTION) carry the difference to the
+             *     calculated one. The lines and `entries` together are the net.
+             */
             lines: components["schemas"]["EosLine"][];
             /**
              * @description Information only (spec 13 §7, T-0163): the part of `loan_deduction` the settlement covers
@@ -25727,8 +27082,8 @@ export interface components {
             /** @description Installments a calculated payroll run already holds (deducted by that run, not here). */
             loans_in_payroll: components["schemas"]["Money"];
             /**
-             * @description award + leave encashment + notice pay + compensation − loan deduction − custody deduction − notice owed
-             *     (may be negative: the employee owes the rest; see `loan_uncovered`).
+             * @description award + leave encashment + notice pay + compensation + additions − loan deduction − custody deduction −
+             *     notice owed − deductions (may be negative: the employee owes the rest; see `loan_uncovered`).
              */
             net_amount: components["schemas"]["Money"];
             note: string | null;
@@ -25751,12 +27106,31 @@ export interface components {
             /** @description The recorded payment (`POST …/payment`); absent while it is not paid, also after the payment was reversed. */
             payment?: components["schemas"]["SettlementPayment"] | null;
             /**
+             * @description The ways the company may record this payment in: BANK_TRANSFER, and CASH while it recorded its exemption from paying
+             *     wages through a bank. Offer no other one. Always sent.
+             */
+            payment_methods?: components["schemas"]["PayoutMethod"][];
+            /**
              * @description Payment records that were wrong and were taken back (`POST …/payment/reversal`), oldest first. None of them
              *     counts as paid. Always sent.
              */
             payment_reversals?: components["schemas"]["SettlementPaymentReversal"][];
+            /** @description Remarks of HR (`POST …/remarks`), in the order they were written. Always sent. */
+            remarks?: components["schemas"]["SettlementRemark"][];
+            /**
+             * @description The values in that version below the legal minimum, each with its article, as calculated (warning RULES_BELOW_LAW,
+             *     T-0290). Not sent when none is. One calculated before the check and not confirmed yet says it when it is read, not in the
+             *     list; it stops no approval and changes no amount.
+             */
+            rules_below_law?: components["schemas"]["EosRuleBelowLaw"][];
             /** @description The rules version used. */
             rules_effective_from: components["schemas"]["CivilDate"];
+            /**
+             * Format: uuid
+             * @description That version in `GET /v1/eos/rules`, or the correction of it that was used. Not sent when it was calculated before versions
+             *     could be corrected: the version of that day was used.
+             */
+            rules_version_id?: string | null;
             service: components["schemas"]["ServicePeriod"];
             /**
              * Format: int32
@@ -25778,7 +27152,10 @@ export interface components {
             wage_parts?: components["schemas"]["SettlementWagePart"][] | null;
             /**
              * @description LOAN_PAYOUT_IN_PAYROLL (a salary that is not paid yet pays him a loan; blocks sending, T-0279 S5),
-             *     NO_CONTRACT (blocks sending), NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
+             *     NO_CONTRACT (blocks sending), RULES_BELOW_LAW (`rules_below_law`: blocks sending until a lawful rules version applies
+             *     to the last working day, then recalculate; one that starts on that very day is corrected), RULES_CORRECTED (the version
+             *     used was corrected after the calculation: a draft takes the correction at its next calculation; one already sent keeps its
+             *     amounts, and to take the correction its approval is rejected or withdrawn: it is a draft then, to be calculated again; said by the settlement and its document until it is confirmed, not in the list), NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
              *     CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED,
              *     ATTENDANCE_DIFFERENCES_OPEN (changed attendance days that no run has: see `GET /v1/payroll/open-differences?employee_id=`;
              *     they are not in `net_amount`), NOTICE_OWED_NOT_DEDUCTED (the worker's notice debt waits for HR's confirmation),
@@ -25788,10 +27165,63 @@ export interface components {
              *     FORMULA_STOPPED (a formula of his wage cannot be worked out for him: the amount entered stands in for it, blocks sending),
              *     WAGE_CHANGED (not confirmed yet, and the wage of the last working day is not the one it was calculated with:
              *     recalculate. Once sent only an amount entered in the contract or the allowances counts, not a formula changed since;
-             *     its approval then sends it back to DRAFT; said by the settlement and its document, not in the list).
+             *     its approval then sends it back to DRAFT; said by the settlement and its document, not in the list),
+             *     EDIT_OUTDATED (an amount set by hand was made for another calculated amount: blocks sending until an amount is saved again),
+             *     ENTRY_IN_OPEN_RUN (the same addition or deduction also stands for him in a payroll run that is not locked, as an entry or as a
+             *     monthly amount of his: he would get or lose it twice. Worked out anew when the settlement or its document is read, until it is
+             *     confirmed; in the list as of its calculation), NO_FREE_APPROVER (it waits for its approval, and everybody it waits for had a
+             *     hand in its amounts: hand the step to another person, or the account owner decides it; also in the answer of the sending, not
+             *     in the list).
              */
             warnings: string[];
         };
+        /** @description One row of the history of an amount. */
+        SettlementAmountChange: {
+            /** @description What was paid from then on. */
+            amount: components["schemas"]["Money"];
+            at: components["schemas"]["Timestamp"];
+            /** @description Null for the first row and for a user without an employee record. */
+            by: components["schemas"]["EmployeeRef"] | null;
+            /** @description What was calculated at that moment. */
+            calculated: components["schemas"]["Money"];
+            /** @description The amount is the calculated one: the first row of each part, which the system made, and every row that went back to it. */
+            is_calculated: boolean;
+            part: components["schemas"]["SettlementAmountPart"];
+            /** @description Null for the first row, and for the compensation, which is typed without one. */
+            reason: string | null;
+        };
+        SettlementAmountHistory: {
+            /** @description By part, in each the oldest first. A part nobody ever set by hand has no row. */
+            items: components["schemas"]["SettlementAmountChange"][];
+        };
+        /** @description Another amount for the award or the leave balance, or back to the calculated one. */
+        SettlementAmountInput: {
+            /**
+             * @description The amount is below the calculated one and the caller was told by how much. Without it: 409 `amount` BELOW_CALCULATED.
+             * @default false
+             */
+            accept_below_calculated: boolean;
+            /**
+             * @description Halalas 0 – 100 000 000 000 (OUT_OF_RANGE); null = back to the calculated amount. The calculated amount itself is the same as
+             *     null.
+             */
+            amount?: components["schemas"]["Money"] | null;
+            /** @description AWARD or LEAVE (COMPENSATION: NOT_ALLOWED, it is typed on the exit lines). */
+            part: components["schemas"]["SettlementAmountPart"];
+            /** @description 10–500 characters (LENGTH). */
+            reason: string;
+            /**
+             * @description `award_calculated` / `leave_calculated` the caller saw: 409 AMOUNTS_CHANGED when it is not today's. Nothing is stored then:
+             *     recalculate and look again.
+             */
+            seen_calculated: components["schemas"]["Money"];
+        };
+        /**
+         * @description The amounts somebody can set by hand: AWARD (`award_amount`), LEAVE (`leave_encashment`), COMPENSATION (`compensation`, the amount
+         *     the contract fixes, Art. 77: only in the history, it is typed on the exit lines).
+         * @enum {string}
+         */
+        SettlementAmountPart: "AWARD" | "LEAVE" | "COMPENSATION";
         /** @description How HR resolves the un-returned custody of a draft settlement. Replaces the previous resolution. */
         SettlementCustodyInput: {
             /** @description Items deducted from the settlement at the value HR enters (at most 100). */
@@ -25813,6 +27243,83 @@ export interface components {
             is_draft: boolean;
             legal_entity: components["schemas"]["DocumentEntity"];
             settlement: components["schemas"]["Settlement"];
+        };
+        /** @description The amount somebody set instead of the calculated one. */
+        SettlementEdit: {
+            /** @description What is paid. */
+            amount: components["schemas"]["Money"];
+            /** @description By how much it is below today's calculated amount, in halalas; 0 when it is not below. Never call the lower amount the legal one. */
+            below_calculated: components["schemas"]["Money"];
+            edited_at: components["schemas"]["Timestamp"];
+            /** @description Null for a user without an employee record. */
+            edited_by: components["schemas"]["EmployeeRef"] | null;
+            /** @description What was calculated when it was saved. */
+            made_for: components["schemas"]["Money"];
+            /** @description The calculated amount is another one now (warning EDIT_OUTDATED, blocks sending): save an amount again. */
+            outdated: boolean;
+            reason: string;
+        };
+        /** @description An addition or a deduction somebody added by hand. */
+        SettlementEntry: {
+            /** @description Halalas, > 0: `kind` gives the direction. */
+            amount: components["schemas"]["Money"];
+            /** @description An item of the payroll list. */
+            code: string;
+            created_at: components["schemas"]["Timestamp"];
+            /** @description Who added it; null for a user without an employee record. */
+            created_by: components["schemas"]["EmployeeRef"] | null;
+            /**
+             * Format: int64
+             * @description Files that can be opened or are still being checked (`/v1/files`, owner type `eos_settlement_entry`).
+             */
+            file_count: number;
+            /** Format: uuid */
+            id: string;
+            /** @description ADDITION or DEDUCTION. */
+            kind: components["schemas"]["EntryKind"];
+            /** @description Its name when it was added. */
+            name_ar: string;
+            /** @description Null: no English name, show the Arabic one. */
+            name_en: string | null;
+            note: string | null;
+            /**
+             * Format: int64
+             * @description Files that nobody can open: refused as harmful, or the check could not be done. Not in `file_count`.
+             */
+            unusable_file_count: number;
+            /**
+             * Format: int32
+             * @description Send it as `expected_version` to change or delete it.
+             */
+            version: number;
+        };
+        /** @description A new addition or deduction. */
+        SettlementEntryInput: {
+            /** @description Halalas 1 – 100 000 000 000 (OUT_OF_RANGE). */
+            amount: components["schemas"]["Money"];
+            /** @description `code` of an offered item. NOT_FOUND, NAME_STOPPED when it is off for his pay group. */
+            code: string;
+            /**
+             * Format: uuid
+             * @description A UUID made once per opened form and sent again with every retry: stored once. With other content: 409 KEY_REUSED.
+             */
+            idempotency_key: string;
+            /** @description ADDITION or DEDUCTION (OVERTIME: NOT_ALLOWED). */
+            kind: components["schemas"]["EntryKind"];
+            /** @description Up to 500 characters (TOO_LONG). */
+            note?: string | null;
+        };
+        /** @description Replaces the amount and the note of an entry. Its item stays: delete it and add another one. */
+        SettlementEntryUpdate: {
+            /** @description Halalas 1 – 100 000 000 000 (OUT_OF_RANGE). */
+            amount: components["schemas"]["Money"];
+            /**
+             * Format: int32
+             * @description `version` of the entry as it was read: 409 STALE_VERSION when somebody changed it since.
+             */
+            expected_version: number;
+            /** @description Up to 500 characters (TOO_LONG); null or absent = no note. */
+            note?: string | null;
         };
         /** @description What the settlement keeps of its exit case, frozen with the amounts. */
         SettlementExit: {
@@ -25886,6 +27393,11 @@ export interface components {
         SettlementPage: {
             items: components["schemas"]["Settlement"][];
             page: components["schemas"]["PageInfo"];
+            /**
+             * Format: int64
+             * @description How many settlements the filter finds, on every page.
+             */
+            total?: number;
         };
         /** @description The payment of a settlement, as HR recorded it. */
         SettlementPayment: {
@@ -25899,6 +27411,8 @@ export interface components {
             paid_on: components["schemas"]["CivilDate"];
             payee_note: string | null;
             recorded_at: components["schemas"]["Timestamp"];
+            /** @description Who recorded it. Absent for a user without an employee record. */
+            recorded_by?: components["schemas"]["EmployeeRef"] | null;
             /** Format: uuid */
             recorded_by_membership_id: string;
             /** @description The transfer or cheque number. */
@@ -25940,6 +27454,8 @@ export interface components {
             /** @description Why the record was wrong, as HR typed it. */
             reason: string;
             reversed_at: components["schemas"]["Timestamp"];
+            /** @description Who took it back. Absent for a user without an employee record. */
+            reversed_by?: components["schemas"]["EmployeeRef"] | null;
             /** Format: uuid */
             reversed_by_membership_id: string;
         };
@@ -25959,6 +27475,93 @@ export interface components {
             payment_id: string;
             /** @description Why the record is wrong, 10–300 characters (REQUIRED, LENGTH). */
             reason: string;
+        };
+        /** @description A remark. */
+        SettlementRemark: {
+            body: string;
+            created_at: components["schemas"]["Timestamp"];
+            /** @description Who wrote it; null for a user without an employee record. */
+            created_by: components["schemas"]["EmployeeRef"] | null;
+            /**
+             * Format: int64
+             * @description Files that can be opened or are still being checked (`/v1/files`, owner type `eos_settlement_remark`).
+             */
+            file_count: number;
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: int64
+             * @description Files that nobody can open: refused as harmful, or the check could not be done. Not in `file_count`.
+             */
+            unusable_file_count: number;
+            /**
+             * Format: int32
+             * @description Send it as `expected_version` to change or delete it.
+             */
+            version: number;
+        };
+        /** @description A new remark. */
+        SettlementRemarkInput: {
+            /** @description 1–1000 characters (LENGTH). */
+            body: string;
+            /**
+             * Format: uuid
+             * @description A UUID made once per opened form and sent again with every retry: stored once. With other content: 409 KEY_REUSED.
+             */
+            idempotency_key: string;
+        };
+        SettlementRemarkUpdate: {
+            /** @description 1–1000 characters (LENGTH). */
+            body: string;
+            /**
+             * Format: int32
+             * @description `version` of the remark as it was read: 409 STALE_VERSION when somebody changed it since.
+             */
+            expected_version: number;
+        };
+        /**
+         * @description A setting of this module.
+         * @enum {string}
+         */
+        SettlementSettingName: "FINAL_NEEDS_SHEET" | "LEAVE_NEEDS_SHEET" | "ADVANCE_MIN_DAYS" | "LEAVE_PAY_BASIS";
+        /** @description What the company states about settlements. */
+        SettlementSettings: {
+            /**
+             * Format: int32
+             * @description From how many days of leave on an employee may ask for his leave pay in advance, 1-31; null = no minimum. Never a condition of
+             *     what is paid at the end of service.
+             */
+            advance_min_days: number | null;
+            /** @description A confirmed attendance sheet is a condition of the final settlement. */
+            final_needs_sheet: boolean;
+            /** @description Every pay group, by legal entity, the default one first; also those turned off. */
+            groups: components["schemas"]["GroupLeavePay"][];
+            /** @description A confirmed attendance sheet is a condition of the leave settlement. */
+            leave_needs_sheet: boolean;
+            /** @description The caller may change them. */
+            may_change: boolean;
+            /** @description The settings that are saved and have NO EFFECT yet: show each of them as coming, never as active. */
+            not_in_effect: components["schemas"]["SettlementSettingName"][];
+            /**
+             * Format: int32
+             * @description Of the three above, sent back as `expected_version`. 0: nothing was stated yet.
+             */
+            version: number;
+        };
+        /** @description The three company-wide settings from now on. */
+        SettlementSettingsInput: {
+            /**
+             * Format: int32
+             * @description 1-31 (OUT_OF_RANGE), or null for no minimum.
+             */
+            advance_min_days: number | null;
+            /**
+             * Format: int32
+             * @description The `version` that was read: 409 STALE_VERSION when somebody saved meanwhile.
+             */
+            expected_version: number;
+            final_needs_sheet: boolean;
+            leave_needs_sheet: boolean;
         };
         /** @enum {string} */
         SettlementStatus: "DRAFT" | "PENDING_APPROVAL" | "CONFIRMED" | "CANCELLED";
@@ -28860,6 +30463,26 @@ export interface components {
          * @enum {string}
          */
         WageComponent: "BASIC" | "HOUSING" | "OTHER";
+        /** @description Days of a month in their order with the pay that was in force on them (T-0280 S7). */
+        WageStretch: {
+            /** Format: int64 */
+            days: number;
+            /**
+             * Format: int64
+             * @description Halalas, the monthly wage a day or a minute taken off then is priced from.
+             */
+            days_wage: number;
+            /**
+             * Format: int64
+             * @description Halalas.
+             */
+            monthly_basic: number;
+            /**
+             * Format: int64
+             * @description Halalas, the full monthly wage then.
+             */
+            monthly_wage: number;
+        };
         /**
          * @description The kind of money in the file (the Mudad upload asks the same).
          * @enum {string}
@@ -31397,7 +33020,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The request after your decision in the approver's place; both names stand in its history. Needs `approvals.request.act_for`; 404 for an unknown request and for one out of your reach; 403 `member` OWN_REQUEST for a request you sent or that is about you. 400 `reason` LENGTH (10 to 500 characters; everybody who may open the request reads it). 409 `member` DECIDES_TWICE (you approved another step of this round or gave it away), LATER_STEP (a later step waits for that person alone), PREPARED_THE_RUN (prepared or calculated the payroll run); `assignee` SEVERAL_APPROVERS (the step waits for a role and another person in it can decide), WAITS_FOR_YOU; without a field: no longer waiting, or changed since you opened it. The absent approver is told (APPROVAL_STEP_TAKEN). Audited with both people and the reason. */
+            /** @description The request after your decision in the approver's place; both names stand in its history. Needs `approvals.request.act_for`; 404 for an unknown request and for one out of your reach; 403 `member` OWN_REQUEST for a request you sent or that is about you. 400 `reason` LENGTH (10 to 500 characters; everybody who may open the request reads it). 409 `member` DECIDES_TWICE (you approved another step of this round or gave it away), LATER_STEP (a later step waits for that person alone), PREPARED_THE_RUN (prepared or calculated the payroll run), PREPARED_THE_SETTLEMENT (set an amount of the settlement or changed its additions and deductions; the account owner may); `assignee` SEVERAL_APPROVERS (the step waits for a role and another person in it can decide; not when a rule of the request lets none of them approve it), WAITS_FOR_YOU; without a field: no longer waiting, or changed since you opened it. The absent approver is told (APPROVAL_STEP_TAKEN). Audited with both people and the reason. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -31432,7 +33055,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The request after the decision. After a step of the request was given away or decided in somebody's place: 409 `member` DECIDES_TWICE (you approved another step of this round or gave it away) or PREPARED_THE_RUN (you prepared or calculated the payroll run). The last approval of a leave request whose days the balance no longer covers (a holiday edit counted it again): 409 `request_id` INSUFFICIENT_BALANCE. */
+            /** @description The request after the decision. After a step of the request was given away or decided in somebody's place: 409 `member` DECIDES_TWICE (you approved another step of this round or gave it away) or PREPARED_THE_RUN (you prepared or calculated the payroll run). On an end-of-service settlement, always: PREPARED_THE_SETTLEMENT (you set an amount of it or changed its additions and deductions; the account owner may). The last approval of a leave request whose days the balance no longer covers (a holiday edit counted it again): 409 `request_id` INSUFFICIENT_BALANCE. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -31467,7 +33090,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The step now waits for the person you named, with a new time limit; he is told. Needs `approvals.request.act_for`; 404 for an unknown request and for one out of your reach; 403 `member` OWN_REQUEST for a request you sent or that is about you. 400 `reason` LENGTH (10 to 500 characters; everybody who may open the request reads it); `to_membership_id` YOURSELF, SAME_PERSON, NOT_FOUND, CANNOT_DECIDE (he holds no role). 409 `member` OWN_REQUEST (he sent it or it is about him). 409 `member` DECIDES_TWICE (approved another step of this round or gave it away), LATER_STEP (a later step waits for that person alone), PREPARED_THE_RUN (prepared or calculated the payroll run); `assignee` SEVERAL_APPROVERS (the step waits for a role and another person in it can decide), WAITS_FOR_YOU; without a field: no longer waiting, or changed since you opened it. The absent approver is told (APPROVAL_STEP_TAKEN). Giving a step away counts like deciding it: the same three codes under the field `caller` are about you. Audited with both people and the reason. */
+            /** @description The step now waits for the person you named, with a new time limit; he is told. Needs `approvals.request.act_for`; 404 for an unknown request and for one out of your reach; 403 `member` OWN_REQUEST for a request you sent or that is about you. 400 `reason` LENGTH (10 to 500 characters; everybody who may open the request reads it); `to_membership_id` YOURSELF, SAME_PERSON, NOT_FOUND, CANNOT_DECIDE (he holds no role). 409 `member` OWN_REQUEST (he sent it or it is about him). 409 `member` DECIDES_TWICE (approved another step of this round or gave it away), LATER_STEP (a later step waits for that person alone), PREPARED_THE_RUN (prepared or calculated the payroll run), PREPARED_THE_SETTLEMENT (set an amount of the settlement or changed its additions and deductions; the account owner may); `assignee` SEVERAL_APPROVERS (the step waits for a role and another person in it can decide; not when a rule of the request lets none of them approve it), WAITS_FOR_YOU; without a field: no longer waiting, or changed since you opened it. The absent approver is told (APPROVAL_STEP_TAKEN). Giving a step away counts like deciding it: the same three codes under the field `caller` are about you. Audited with both people and the reason. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -33680,12 +35303,38 @@ export interface operations {
     listExitCases: {
         parameters: {
             query?: {
-                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                /** @description `page.next_cursor` of the previous page, with the same filters, sort and order; omit for the first page. */
                 cursor?: string;
                 employee_id?: string;
+                /** @description One or more, separated by commas; a case in any of them is listed: LAST_DAY_THIS_WEEK (the last working day is in this week of the company, not cancelled), WAITING_TO_START (DRAFT), UNDER_WAY (IN_PROGRESS), COMPLETED, CANCELLED. 400 INVALID_VALUE. */
+                group?: string;
+                /** @description Who ended it: one or more of EMPLOYEE, EMPLOYER, BOTH, NONE, separated by commas. 400 INVALID_VALUE. */
+                initiated_by?: string;
+                /** @description Last working day on or after this day (`YYYY-MM-DD`). */
+                last_day_from?: string;
+                /** @description Last working day on or before this day (`YYYY-MM-DD`); 400 BEFORE_FROM. */
+                last_day_to?: string;
+                /** @description Where he is now, or was when he left. */
+                legal_entity_id?: string;
+                /** @description One or more legal reasons (`ExitCase.legal_reason`), separated by commas. 400 INVALID_VALUE. */
+                legal_reason?: string;
                 /** @description Page size, 1–200 (default 50). */
                 limit?: number;
+                /** @description Default DESC. */
+                order?: "ASC" | "DESC";
+                /** @description The unit and every unit below it. */
+                org_unit_id?: string;
+                position_id?: string;
+                /** @description Part of the name or the employee number (at most 100 characters, TOO_LONG). */
+                q?: string;
+                /** @description State of the settlement the case shows: one or more of NONE (there is none yet), DRAFT, PENDING_APPROVAL, CONFIRMED, CANCELLED, separated by commas. 400 INVALID_VALUE. */
+                settlement?: string;
+                /** @description Default CREATED. */
+                sort?: "CREATED" | "LAST_WORKING_DAY";
+                /** @description HR: opened by HR. RESIGNATION: by the employee's own resignation request. */
+                source?: "HR" | "RESIGNATION";
                 status?: "DRAFT" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
+                work_location_id?: string;
             };
             header?: never;
             path?: never;
@@ -33693,7 +35342,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Exit cases, newest first (no internal reason, no history). */
+            /** @description Exit cases, newest first unless `sort` says otherwise (no internal reason, no history), with how many there are in each group. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -33828,6 +35477,41 @@ export interface operations {
         };
         responses: {
             /** @description The case CANCELLED, its settlement draft too (409 AFTER_LAST_DAY, ALREADY_ACCEPTED, WITHDRAWAL_CLOSED, SETTLEMENT_PENDING, SETTLEMENT_CONFIRMED). The case of an approved resignation request is cancelled only as WITHDRAWN with a note (400 `note` REQUIRED), at any time; another reason: 409 `reason` RESIGNATION_APPROVED_NEEDS_CASE. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExitCase"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    closeExitCase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExitCloseInput"];
+            };
+        };
+        responses: {
+            /** @description The case COMPLETED by hand, because the employee owes the company: the net of his confirmed settlement is below 0 (`employee_owes`), so no payment will close it. Every other case closes by itself, when its payment is recorded or when its settlement is confirmed with nothing to pay, and opens again when that payment is undone. A case that is settled and still open (the release before this one did not close it) is taken too. 400 `note` LENGTH; 403 `employee_id` SELF_EXIT_CASE; 409 `version` STALE_VERSION, `status` NOT_OPEN, `settlement` NOTHING_OWED. Needs eos.exit.manage. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -34040,15 +35724,137 @@ export interface operations {
             };
         };
     };
+    getSettlementSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the company states about settlements, and what leave pay is counted on in each pay group. Needs `eos.settlement.read`. `not_in_effect` names what is saved without an effect yet. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettlementSettings"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    setSettlementSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettlementSettingsInput"];
+            };
+        };
+        responses: {
+            /** @description Saved; everything as it is now. Needs `eos.rule.manage`. No settlement changes by it: see `not_in_effect`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettlementSettings"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    setGroupLeavePay: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pay_group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GroupLeavePayInput"];
+            };
+        };
+        responses: {
+            /** @description Saved; everything as it is now. Needs `eos.rule.manage`. A choice below the full wage is saved and marked (`below_full_wage`). Nobody's pay changes by it: see `not_in_effect`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettlementSettings"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listEosSettlements: {
         parameters: {
             query?: {
-                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                /** @description `page.next_cursor` of the previous page, with the same filters, sort and order; omit for the first page. */
                 cursor?: string;
                 employee_id?: string;
+                /** @description Last working day on or after this day (`YYYY-MM-DD`). */
+                last_day_from?: string;
+                /** @description Last working day on or before this day (`YYYY-MM-DD`); 400 BEFORE_FROM. */
+                last_day_to?: string;
+                legal_entity_id?: string;
                 /** @description Page size, 1–200 (default 50). */
                 limit?: number;
-                status?: "DRAFT" | "PENDING_APPROVAL" | "CONFIRMED" | "CANCELLED";
+                /** @description Country code of three letters. */
+                nationality?: string;
+                /** @description Default DESC. */
+                order?: "ASC" | "DESC";
+                /** @description The unit and every unit below it. */
+                org_unit_id?: string;
+                /** @description True: the dues were to be paid before today (`due_by`, Art. 88), something is owed and no payment is recorded. False: all others. */
+                overdue?: boolean;
+                /** @description True: with a recorded payment. False: without one. */
+                paid?: boolean;
+                position_id?: string;
+                /** @description Part of the name or the employee number (at most 100 characters, TOO_LONG). */
+                q?: string;
+                /** @description Default CREATED. EMPLOYEE: by employee number. */
+                sort?: "CREATED" | "LAST_WORKING_DAY" | "NET_AMOUNT" | "EMPLOYEE";
+                /**
+                 * @description One or more of DRAFT, PENDING_APPROVAL, CONFIRMED, CANCELLED, separated by commas (400 `status` INVALID_VALUE). Omitted = every
+                 *     state.
+                 */
+                status?: string;
+                work_location_id?: string;
             };
             header?: never;
             path?: never;
@@ -34056,7 +35862,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Settlements, newest first. */
+            /** @description The settlements the filters find, newest first unless `sort` or `order` says otherwise. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -34121,6 +35927,72 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description The settlement. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settlement"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getEosSettlementAmountHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                settlement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every amount of the award, the leave balance and the compensation that somebody set by hand, with what was calculated, who, when and why; the first row of each is the calculated amount. Needs eos.settlement.read. 404 unknown. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettlementAmountHistory"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    setEosSettlementAmount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                settlement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettlementAmountInput"];
+            };
+        };
+        responses: {
+            /** @description The DRAFT recalculated with the amount set for the award or the leave balance, or with the calculated one again (`amount` null). It may be below the calculated legal amount: say so before sending it, with the difference, and send `accept_below_calculated`. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted); 400 `reason` LENGTH (10 to 500), `amount` OUT_OF_RANGE / NOTHING_TO_UNDO, `part` NOT_ALLOWED; 404 unknown; 409 `status` NOT_DRAFT, `seen_calculated` AMOUNTS_CHANGED, `amount` BELOW_CALCULATED (nothing is stored). */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -34237,6 +36109,112 @@ export interface operations {
             };
         };
     };
+    addEosSettlementEntry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                settlement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettlementEntryInput"];
+            };
+        };
+        responses: {
+            /** @description The DRAFT recalculated with the addition or deduction: paid or taken with this settlement only, no part of any wage. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted); 400 `code` NOT_FOUND / NAME_STOPPED / RESERVED_CODE, `kind` NOT_ALLOWED, `amount` OUT_OF_RANGE, `note` TOO_LONG, `entries` TOO_MANY (50); 404 unknown; 409 `status` NOT_DRAFT, `idempotency_key` KEY_REUSED. The same key and content again changes nothing. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settlement"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    changeEosSettlementEntry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entry_id: string;
+                settlement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettlementEntryUpdate"];
+            };
+        };
+        responses: {
+            /** @description The DRAFT recalculated with the changed amount and note. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted); 400 `amount` OUT_OF_RANGE, `note` TOO_LONG; 404 unknown; 409 `status` NOT_DRAFT, `expected_version` STALE_VERSION. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settlement"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteEosSettlementEntry: {
+        parameters: {
+            query: {
+                /** @description Its `version` as it was read. Another one now: 409 `expected_version` STALE_VERSION and nothing changes. */
+                expected_version: number;
+            };
+            header?: never;
+            path: {
+                entry_id: string;
+                settlement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The DRAFT recalculated without it. Its files go with it. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted); 404 unknown; 409 `status` NOT_DRAFT, `expected_version` STALE_VERSION. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settlement"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     resolveEosSettlementExitLines: {
         parameters: {
             query?: never;
@@ -34259,6 +36237,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Settlement"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listEosSettlementItems: {
+        parameters: {
+            query: {
+                /** @description ADDITION or DEDUCTION (OVERTIME: 400 `kind` NOT_ALLOWED). */
+                kind: "ADDITION" | "DEDUCTION" | "OVERTIME";
+                /** @description Part of a name or a code. Omitted = every item. */
+                q?: string;
+            };
+            header?: never;
+            path: {
+                settlement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The additions or deductions this settlement can take: the items of the payroll list as the pay group of his last month uses them. Needs eos.settlement.manage. 404 unknown; 400 `kind` NOT_ALLOWED (OVERTIME), `q` TOO_LONG. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntryNameList"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -34322,7 +36336,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The settlement without a payment: the wrong record is kept under `payment_reversals` with who, when and why, and the right payment can be recorded. Corrects the record only: no money moves, the settlement stays CONFIRMED. 400 `reason` REQUIRED / LENGTH, `settlement_id` OWN_SETTLEMENT, `payment_id` NOT_FOUND (no payment of this settlement); 409 `payment_id` ALREADY_REVERSED, `idempotency_key` KEY_REUSED. */
+            /** @description The settlement without a payment: the wrong record is kept under `payment_reversals` with who, when and why, and the right payment can be recorded. Corrects the record only: no money moves, the settlement stays CONFIRMED. 400 `reason` REQUIRED / LENGTH, `settlement_id` OWN_SETTLEMENT, `payment_id` NOT_FOUND (no payment of this settlement); 409 `payment_id` ALREADY_REVERSED, OTHER_OPEN_CASE (the exit case closed on this payment cannot open again while the employee has another open one), `idempotency_key` KEY_REUSED. The exit case of the settlement is IN_PROGRESS again. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -34377,6 +36391,112 @@ export interface operations {
             };
         };
     };
+    addEosSettlementRemark: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                settlement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettlementRemarkInput"];
+            };
+        };
+        responses: {
+            /** @description The DRAFT with the remark. It changes no amount. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted); 400 `body` LENGTH, `remarks` TOO_MANY (50); 404 unknown; 409 `status` NOT_DRAFT, `idempotency_key` KEY_REUSED. The same key and text again changes nothing. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settlement"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    changeEosSettlementRemark: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                remark_id: string;
+                settlement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettlementRemarkUpdate"];
+            };
+        };
+        responses: {
+            /** @description The DRAFT with the changed remark. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted); 400 `body` LENGTH; 404 unknown; 409 `status` NOT_DRAFT, `expected_version` STALE_VERSION. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settlement"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteEosSettlementRemark: {
+        parameters: {
+            query: {
+                /** @description Its `version` as it was read. Another one now: 409 `expected_version` STALE_VERSION and nothing changes. */
+                expected_version: number;
+            };
+            header?: never;
+            path: {
+                remark_id: string;
+                settlement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The DRAFT without the remark. Its files go with it. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted); 404 unknown; 409 `status` NOT_DRAFT, `expected_version` STALE_VERSION. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settlement"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     submitEosSettlement: {
         parameters: {
             query?: never;
@@ -34388,13 +36508,70 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The settlement, recalculated and PENDING_APPROVAL (a person confirms it in the approvals inbox). Nothing is sent and nothing of the recalculation is stored when it is refused: 409 `custody` CUSTODY_OUTSTANDING; `wage` NO_CONTRACT (no contract covers his last working day) or FORMULA_STOPPED (a formula of his pay cannot be worked out for him); `exit_lines` CONFIRMATION_OUTDATED (an amount HR confirmed on the exit lines changed since, or an earlier change took the notice deduction back and HR has not answered, warning NOTICE_CONFIRMATION_TAKEN_BACK: recalculate, read the new amounts, set the exit lines again); `exit_lines` NOTICE_AND_COMPENSATION_BOTH (both lines, not confirmed); NOT_DRAFT. */
+            /** @description The settlement, recalculated and PENDING_APPROVAL (a person confirms it in the approvals inbox). Nothing is sent and nothing of the recalculation is stored when it is refused: 409 `custody` CUSTODY_OUTSTANDING; `wage` NO_CONTRACT (no contract covers his last working day) or FORMULA_STOPPED (a formula of his pay cannot be worked out for him); `rules` RULES_BELOW_LAW (a value in the rules version of his last working day is below the legal minimum: the values, their articles and what to do in the message; when that version starts on the last working day itself it is corrected for that day, T-0290); `exit_lines` CONFIRMATION_OUTDATED (an amount HR confirmed on the exit lines changed since, or an earlier change took the notice deduction back and HR has not answered, warning NOTICE_CONFIRMATION_TAKEN_BACK: recalculate, read the new amounts, set the exit lines again); `exit_lines` NOTICE_AND_COMPENSATION_BOTH (both lines, not confirmed); `award` / `leave` EDIT_OUTDATED (set by hand for another calculated amount); NOT_DRAFT. 400 `settlement_id` OWN_SETTLEMENT: nobody sends his own, the account owner excepted. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Settlement"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    exportEosSettlements: {
+        parameters: {
+            query?: {
+                employee_id?: string;
+                /** @description Last working day on or after this day (`YYYY-MM-DD`). */
+                last_day_from?: string;
+                /** @description Last working day on or before this day (`YYYY-MM-DD`); 400 BEFORE_FROM. */
+                last_day_to?: string;
+                legal_entity_id?: string;
+                /** @description Country code of three letters. */
+                nationality?: string;
+                /** @description Default DESC. */
+                order?: "ASC" | "DESC";
+                /** @description The unit and every unit below it. */
+                org_unit_id?: string;
+                /** @description True: the dues were to be paid before today (`due_by`, Art. 88), something is owed and no payment is recorded. False: all others. */
+                overdue?: boolean;
+                /** @description True: with a recorded payment. False: without one. */
+                paid?: boolean;
+                position_id?: string;
+                /** @description Part of the name or the employee number (at most 100 characters, TOO_LONG). */
+                q?: string;
+                /** @description Default CREATED. EMPLOYEE: by employee number. */
+                sort?: "CREATED" | "LAST_WORKING_DAY" | "NET_AMOUNT" | "EMPLOYEE";
+                /**
+                 * @description One or more of DRAFT, PENDING_APPROVAL, CONFIRMED, CANCELLED, separated by commas (400 `status` INVALID_VALUE). Omitted = every
+                 *     state.
+                 */
+                status?: string;
+                work_location_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The same settlements in the same order as an Excel workbook (attachment, not cached): no notes, payment references or reasons. Needs `eos.settlement.read` and `eos.settlement.export`. 400 `last_day_from` TOO_MANY_ROWS above 5000 settlements. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": components["schemas"]["XlsxWorkbook"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -38868,13 +41045,13 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Every problem of the base, or of a whole formula of overtime, each with its place, and the whole formula in words. Nothing is saved. */
+            /** @description Every problem of the base, or of a whole formula of overtime, each with its place, and the whole formula in words; with `sample` also what the line would be for these amounts. Nothing is saved. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["FormulaCheck"];
+                    "application/json": components["schemas"]["AttendanceItemCheck"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -38930,7 +41107,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The settings after the change. What the company states replaces what it stated; a value that is null or left out is not stated (the built-in value holds). The runs opened after the change take it; an open month and a closed month keep the values of their run (`PayrollRun.day_rules`). 400 `day_basis` / `proration` / `joiner_difference` NOT_OFFERED for a value outside `offered_day_bases` / `offered_prorations` / `offered_joiner_differences`. Needs payroll.component.manage. Audited with the old and the new value. */
+            /** @description The settings after the change. What the company states replaces what it stated; a value that is null or left out is not stated (the built-in value holds). The runs opened after the change take it; an open month and a closed month keep the values of their run (`PayrollRun.day_rules`). 400 `day_basis` / `proration` / `joiner_difference` / `paid_leave_difference` / `salary_change_in_month` NOT_OFFERED for a value outside `offered_day_bases` / `offered_prorations` / `offered_joiner_differences` / `offered_paid_leave_differences` / `offered_salary_changes_in_month`. Needs payroll.component.manage. Audited with the old and the new value. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -39332,13 +41509,48 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The recorded change, the pay on its first day and the open runs to calculate again. Past months keep their amounts; the month of `effective_from` is paid whole by the new pay. Needs people.employee.write and payroll.run.read, and payroll.component.manage when a recurring allowance changes (the whole company). 400 `reason` LENGTH (3-300), the amounts NEGATIVE or OUT_OF_RANGE, `salary` NO_CHANGE, `allowances` MISSING (details `allowance:<id>`) or TOO_MANY, `allowances[i].id` NOT_PAID_THEN or DUPLICATE, `allowances[i].name_ar` REQUIRED, NOT_ALLOWED, INVALID_VALUE, RESERVED_NAME or ALREADY_PAID; 404 unknown person; 409 `employee_id` OWN_RECORD; 409 `effective_from` MONTH_CLOSED (detail `closed_month:<YYYY-MM>` with the status REVIEWED, APPROVED, LOCKED or SKIPPED), NO_CONTRACT, BEFORE_CONTRACT_START, CONTRACT_ENDED or AFTER_LAST_WORKING_DAY; 409 `expected_version` STALE_VERSION; 409 `keep_later_changes` LATER_PAY_EXISTS (details `later_pay:<date>` SALARY_CHANGE, CONTRACT or ALLOWANCE, each followed by the halalas a month it pays from then on, `later_pay:<date>:<part>` with part BASIC_SALARY, HOUSING_ALLOWANCE, OTHER_ALLOWANCES or ALLOWANCE:<code>); what was not entered for a later date of the same contract follows this one (`moved_later`); 409 `month` PAYROLL_BUSY (try again). Audited. */
+            /** @description The recorded change, the pay on its first day and the open runs to calculate again. Past months keep their amounts; the month of `effective_from` is paid whole by the new pay. Needs people.employee.write and payroll.run.read, and payroll.component.manage when a recurring allowance changes (the whole company). 400 `reason` LENGTH (3-300), the amounts NEGATIVE or OUT_OF_RANGE, `salary` NO_CHANGE, `allowances` MISSING (details `allowance:<id>`) or TOO_MANY, `allowances[i].id` NOT_PAID_THEN or DUPLICATE, `allowances[i].name_ar` REQUIRED, NOT_ALLOWED, INVALID_VALUE, RESERVED_NAME or ALREADY_PAID; 404 unknown person; 409 `employee_id` OWN_RECORD; 409 `effective_from` MONTH_CLOSED (detail `closed_month:<YYYY-MM>` with the status REVIEWED, APPROVED, LOCKED or SKIPPED), NO_CONTRACT, BEFORE_CONTRACT_START, CONTRACT_ENDED or AFTER_LAST_WORKING_DAY; 409 `expected_version` STALE_VERSION; 409 `keep_later_changes` LATER_PAY_EXISTS (details `later_pay:<date>` SALARY_CHANGE, CONTRACT or ALLOWANCE, each followed by the halalas a month it pays from then on, `later_pay:<date>:<part>` with part BASIC_SALARY, HOUSING_ALLOWANCE, OTHER_ALLOWANCES or ALLOWANCE:<code>); what was not entered for a later date of the same contract follows this one (`moved_later`); 409 `month` PAYROLL_BUSY (try again). With `check` a date in a LOCKED or SKIPPED month is taken: each closed month that owes something gets a correction of its payslip (`differences`), which the next run that pays him pays on lines of its own, once; it is refused as the preview refuses it, with 409 `check` CHANGED when the months owe something else than what was shown, and 409 `effective_from` TOO_MANY_CORRECTIONS. Audited. */
             201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["EmployeeSalaryChange"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    previewEmployeeSalaryChange: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmployeeSalaryChangeInput"];
+            };
+        };
+        responses: {
+            /** @description What a salary change would owe for months that are closed. Nothing is stored. Each month that a LOCKED run of his legal entity paid him in, from `effective_from` on, is worked out at the pay before and at the new pay, from the days and minutes its payslip counted; amounts that somebody typed, loans, penalties and the differences of other months do not move, and social insurance is not in the sum. Before is the pay that is recorded today, not what was paid; a month where the two differ has `paid_differs`. Overtime that was paid by hand is in `outside_run` of its month and in no sum, and HR pays it by hand. A change that starts in a LOCKED or SKIPPED month is saved with the `check` of this answer. Needs what the change needs, and refuses what it refuses, except that `reason` is not read; also 409 `effective_from` MONTH_CLOSED only for a month that is REVIEWED or APPROVED, TOO_MANY_CLOSED_MONTHS (more than 12), LAST_MONTH_CLOSED (he left, and his last month is closed), FORMULA_STOPPED, NOT_IN_RUN or CHANGED_DAY_UNKNOWN (a later salary settled a changed day of that month, and its payslip does not name the sheet of it; each with `closed_month:<YYYY-MM>`), and 409 `salary` LOWERED_IN_CLOSED_MONTH (with `closed_month:<YYYY-MM>` for each month that would be paid less). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeSalaryChangePreview"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -39494,7 +41706,7 @@ export interface operations {
             query: {
                 /** @description ADDITION or DEDUCTION; OVERTIME has no names (`kind` NOT_ALLOWED). */
                 kind: "ADDITION" | "DEDUCTION" | "OVERTIME";
-                /** @description The pay group of the run: the names in use and the `payment_way` of each are then those of this group. Omit for the company's. */
+                /** @description The pay group of the run: the names in use, the `payment_way` of each and `overtime_ways` are then those of this group. 404 for a group that is unknown, or that the caller has no such role in when his right is that of pay groups. Omit for the company's. */
                 pay_group_id?: string;
                 /** @description The letters typed so far (at most 60 characters); spelling variants find the same names. Omit for all. */
                 q?: string;
@@ -39505,7 +41717,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description What an addition or a deduction may be called: the listed types, then the company's remembered names. Needs payroll.run.edit_amounts. */
+            /** @description What an addition or a deduction may be called: the listed types, then the company's remembered names. Needs payroll.run.edit_amounts, or a role that changes amounts in one pay group. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -39567,13 +41779,180 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The new rate version. */
+            /** @description The new rate version. Needs payroll.component.manage. 400 a value (OUT_OF_RANGE, TOO_LONG) or `branches` (REQUIRED, DUPLICATE, OUT_OF_RANGE, SUM_MISMATCH); 409 `effective_from` DUPLICATE. */
             201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["GosiRate"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listHourPolicies: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The hour rate policies of the company: how many hours a day has when an hour is priced (T-0285). Empty, or none of them the default: the contract decides for everybody who was not placed, weekly hours over work days, as before. Overtime: the wage over 30 and over the hours of the policy, at most 8, and never below what the law gives. Lateness, early leave and short hours: over the hours of the policy or of his day by the contract, whichever is longer. The formula of an allowance that uses the hours of a day takes those of the policy too, so an allowance can change with it. Needs payroll.run.read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HourPolicyList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createHourPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HourPolicyInput"];
+            };
+        };
+        responses: {
+            /** @description The new policy, and who left another one for it. Calculated runs are marked for a new calculation; a run that was sent or ever locked keeps its hours. There is no date: whoever is placed has the hours for the whole of every month that was not sent yet, its days before the change included. 400 `name_ar`, `name_en` REQUIRED, TOO_LONG, INVALID_VALUE; `hours` OUT_OF_RANGE; `employee_ids` TOO_MANY; `employee_ids[n]` DUPLICATE, NOT_FOUND (no active employee of the company); `all_employees` INVALID_VALUE (together with `employee_ids`). 409 `name_ar`, `name_en` NAME_TAKEN; `hours` HOURS_TAKEN. Needs payroll.component.manage. Audited. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HourPolicySaved"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    replaceHourPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                policy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HourPolicyUpdate"];
+            };
+        };
+        responses: {
+            /** @description The policy after the change, and who left another one for it. Its people stay but for those who are added and removed. As with createHourPolicy, a move counts for the whole of every month that was not sent yet. 404 unknown policy; 400 `add_employee_ids`, `remove_employee_ids` TOO_MANY, `[n]` DUPLICATE; `add_employee_ids[n]` NOT_FOUND; `remove_employee_ids` INVALID_VALUE (somebody is in both); 409 `expected_version` STALE_VERSION; else as createHourPolicy. Needs payroll.component.manage. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HourPolicySaved"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteHourPolicy: {
+        parameters: {
+            query: {
+                /** @description The `version` that was read. */
+                expected_version: number;
+            };
+            header?: never;
+            path: {
+                policy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. The default policy holds for its employees from then on, else their contract. 404 unknown policy; 409 `expected_version` STALE_VERSION, `policy_id` DEFAULT_POLICY (make another one the default, or none, first). Needs payroll.component.manage. Audited. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listHourPolicyEmployees: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description Items per page (1-200, default 50). */
+                limit?: number;
+                /** @description Only whoever was placed in this policy, also those who left. Left out: every active employee with the policy he has. */
+                policy_id?: string;
+                /** @description Part of the name or the employee number, at most 100 characters. */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Who can be placed: the active employees by name, number and job title, each with the policy he was placed in; or with `policy_id` the employees of that policy. 404 unknown `policy_id`; 400 `q` TOO_LONG, `cursor` INVALID_VALUE (the list changed: begin again). Needs payroll.run.read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HourPolicyEmployeePage"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -40012,7 +42391,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The settings of the group after the change. What the group states replaces what it stated; a value that is null or left out is inherited from the company default. The runs of the group opened after the change take it; an open month and a closed month keep the values of their run, and no other group changes. 404 unknown group; 400 `day_basis` / `proration` / `joiner_difference` NOT_OFFERED. Needs payroll.component.manage. Audited with the old and the new value. */
+            /** @description The settings of the group after the change. What the group states replaces what it stated; a value that is null or left out is inherited from the company default. The runs of the group opened after the change take it; an open month and a closed month keep the values of their run, and no other group changes. 404 unknown group; 400 `day_basis` / `proration` / `joiner_difference` / `paid_leave_difference` / `salary_change_in_month` NOT_OFFERED. Needs payroll.component.manage. Audited with the old and the new value. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -40328,6 +42707,77 @@ export interface operations {
             };
         };
     };
+    previewPayGroupCutoff: {
+        parameters: {
+            query?: {
+                /** @description The cut-off day to look at, 1-31; omit for the calendar month. */
+                day?: number;
+            };
+            header?: never;
+            path: {
+                pay_group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The days the next three months without a run would count with this cut-off day (T-0288). Nothing is saved. 404 unknown group; 400 `day` OUT_OF_RANGE. Needs payroll.run.read or a role in this group. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayGroupWindowPreview"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    setPayGroupWindow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `YYYY-MM`: the month whose salary is paid. */
+                month: string;
+                pay_group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayGroupWindowInput"];
+            };
+        };
+        responses: {
+            /** @description The settings of the group with their new `version` (T-0288). The last day whose attendance this one month counts is another one; the cut-off day of the group stays, and the month after begins on the day after. The first day follows from the month before and cannot be chosen. An open run of the month has to be calculated again. Not for use yet and not complete: a day of the month before is priced with the pay of this month, also when a raise came between; no run counts the attendance of a leaver from the day after the cut-off of his last month to his last day, and of somebody who moves into a group that pays from the confirmed sheet from the day after his last cut-off to the end of that month; the payslip has the warning ATTENDANCE_DAYS_NOT_COUNTED and names the days in `facts.attendance.window.not_counted`. The same warning names the days of a month that had no run or was skipped: they are not counted by themselves. 404 unknown group; 400 `month` INVALID_FORMAT, OUT_OF_RANGE (more than a year ahead), `to` OUT_OF_RANGE (not a day of that month); 409 `expected_version` STALE_VERSION, `month` GROUP_RUN_SENT (the run was sent or ever locked), LATER_MONTH_OPENED, `to` SHEET_IS_MONTHLY (the group, or its open run, does not take its attendance LIVE or from NONE by its own choice). Needs payroll.component.manage, or the role PAYROLL_ADMIN in this group. Audited with the old and the new day. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayGroupSettings"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listPayItems: {
         parameters: {
             query?: {
@@ -40412,7 +42862,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Deleted. */
+            /** @description Deleted; a ready item is off the list and in `removed_items`. */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -40527,6 +42977,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FormulaWords"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    restorePayItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `code` of the item. */
+                code: string;
+                /** @description `kind` of the item: a code is unique within its kind. */
+                kind: "ALLOWANCE" | "ADDITION" | "DEDUCTION";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The ready item is on the list again, switched on. Needs payroll.component.manage. 404 when it is not in `removed_items`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayItem"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -40662,7 +43146,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The correction, closed without a run; it stays in the list and no run pays or takes it any more. MISTAKE: only the last one of a payslip, and only while no sent, approved or locked run has a part of it. FINAL_SETTLEMENT: HR entered what was still owed in the final settlement of an employee who left; what locked runs settled stays settled. Needs payroll.run.manage and payroll.run.edit_amounts. 404 unknown; 403 `employee_id` OWN_PAYSLIP; 409 `status` CANCELLED (closed already) / IN_SENT_RUN, `seq` LATER_CORRECTION, `reason` NOT_LEFT / NOTHING_OWED. Audited. */
+            /** @description The correction, closed without a run; it stays in the list and no run pays or takes it any more. MISTAKE: only the last one of a payslip, and only while no sent, approved or locked run has a part of it or settled a changed day of the month at its pay (409 `status` DAY_PRICED with `priced_month:<YYYY-MM>`, where the code says whether that run is sent, approved or locked. Send it back, or make a new correction after its lock). FINAL_SETTLEMENT: HR entered what was still owed in the final settlement of an employee who left; what locked runs settled stays settled. Needs payroll.run.manage and payroll.run.edit_amounts. 404 unknown; 403 `employee_id` OWN_PAYSLIP; 409 `status` CANCELLED (closed already) / IN_SENT_RUN, `seq` LATER_CORRECTION, `reason` NOT_LEFT / NOTHING_OWED. Audited. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -41865,6 +44349,107 @@ export interface operations {
             };
         };
     };
+    listOutsidePayments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the payslips of a LOCKED run pay by hand outside it, by person and item, and which of it is recorded as paid (T-0280). People the run leaves out are here too. Everybody in one answer, with the sums. Nothing is paid until somebody records it. Needs payroll.run.read. 404 unknown run; 409 `status` RUN_NOT_LOCKED. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutsidePayments"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    recordOutsidePayments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OutsidePaymentInput"];
+            };
+        };
+        responses: {
+            /** @description Records that these amounts were paid by hand: the whole list as it is now. All of them or none. The system sends no money, and no run, payslip or total changes. While a record stands the run is not reopened. Needs payroll.run.pay_outside; nobody records an amount of his own, the account owner excepted. 404 unknown run; 409 `status` RUN_NOT_LOCKED; the other refusals are in OutsidePaymentInput. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutsidePayments"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    takeBackOutsidePayments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OutsidePaymentTakeBackInput"];
+            };
+        };
+        responses: {
+            /** @description Takes records back, with a reason: the whole list as it is now, these amounts due again, the records in `taken_back`. All of them or none. Needs payroll.run.pay_outside; nobody takes back a record of his own amount, the account owner excepted. 404 unknown run; 409 `status` RUN_NOT_LOCKED; the other refusals are in OutsidePaymentTakeBackInput. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutsidePayments"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listRunPayments: {
         parameters: {
             query?: never;
@@ -42264,7 +44849,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Paid, right and difference as the draft would store them; nothing is stored. Needs payroll.run.manage. 404 unknown run or no payslip of that employee; 403 `employee_id` OWN_PAYSLIP; 409 `status` NOT_LOCKED, `draft.start_from` NOT_IN_RUN / NO_CONTRACT (the month cannot be calculated again for him: start from PAID) / WAGE_UNKNOWN (start from DATA); 400 `draft.lines[n].code` NOT_ALLOWED / ONE_VALUE / DUPLICATE / USE_SHEET (the payslip used a confirmed attendance sheet: correct the day there), `.days` / `.minutes` / `.amount` OUT_OF_RANGE, `.minutes` NEEDS_DATA, `draft.keep[n]` INVALID_FORMAT / ALSO_IN_LINES. */
+            /** @description Paid, right and difference as the draft would store them; nothing is stored. Needs payroll.run.manage. 404 unknown run or no payslip of that employee; 403 `employee_id` OWN_PAYSLIP; 409 `status` NOT_LOCKED, `draft.start_from` NOT_IN_RUN / NO_CONTRACT (the month cannot be calculated again for him: start from PAID) / WAGE_UNKNOWN (start from DATA) / FORMULA_STOPPED or CHANGED_DAY_UNKNOWN (the month, or a changed day of it that a later salary settled, cannot be worked out again: start from PAID) / DAY_IN_SENT_RUN (a run that is sent or approved settles a changed day of this month at the pay before, with `sent_month:<YYYY-MM>`: lock it first or send it back); 400 `draft.lines[n].code` NOT_ALLOWED / ONE_VALUE / DUPLICATE / USE_SHEET (the payslip used a confirmed attendance sheet: correct the day there), `.days` / `.minutes` / `.amount` OUT_OF_RANGE, `.minutes` NEEDS_DATA, `draft.keep[n]` INVALID_FORMAT / ALSO_IN_LINES. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -42397,7 +44982,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The run, CALCULATED again with `needs_recalculation` and one more `reopen_count` (T-0244 S2): calculate it, send it as a new approval request through the company's chain, then lock it again. Its payslips are not shown to the employees until then. Needs `payroll.run.reopen`, which no default role holds. 400 `reason` LENGTH (10-500 characters); 404 unknown run; 409 `expected_reopen_count` STALE_VERSION (read the run again); 409 `status` RUN_NOT_LOCKED; 409 `acknowledge_bank_file` BANK_FILE_EXPORTED (its bank file was exported after the last lock: send `acknowledge_bank_file: true` and say in the reason what happens to that file); 409 `run` RUN_HAS_PAYMENTS (a payment of it is recorded, or something was paid with it), RUN_HAS_CORRECTIONS (a payslip of it was corrected), LATER_RUN_SENT (a later run of the legal entity was sent for approval) or RUN_SETTLED_DEDUCTIONS (its lock deducted loan installments, penalties or custody charges for good): the run stays locked, correct a payslip instead. Every later open run asks for a new calculation. The payslips of the locked version are kept (listReopenedPayslips). Audited with the reason. */
+            /** @description The run, CALCULATED again with `needs_recalculation` and one more `reopen_count` (T-0244 S2): calculate it, send it as a new approval request through the company's chain, then lock it again. Its payslips are not shown to the employees until then. Needs `payroll.run.reopen`, which no default role holds. 400 `reason` LENGTH (10-500 characters); 404 unknown run; 409 `expected_reopen_count` STALE_VERSION (read the run again); 409 `status` RUN_NOT_LOCKED; 409 `acknowledge_bank_file` BANK_FILE_EXPORTED (its bank file was exported after the last lock: send `acknowledge_bank_file: true` and say in the reason what happens to that file); 409 `run` RUN_HAS_PAYMENTS (a payment of it is recorded, or something was paid with it), RUN_PAID_BY_HAND (an amount outside it is recorded as paid by hand: take that record back first), RUN_HAS_CORRECTIONS (a payslip of it was corrected; for each salary change that left a difference there also the detail `salary_change:<YYYY-MM-DD>` with UNPAID or SETTLED: an unpaid one can be taken back in the corrections of the payslip), LATER_RUN_SENT (a later run of the legal entity was sent for approval) or RUN_SETTLED_DEDUCTIONS (its lock deducted loan installments, penalties or custody charges for good): the run stays locked, correct a payslip instead. Every later open run asks for a new calculation. The payslips of the locked version are kept (listReopenedPayslips). Audited with the reason. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -44756,7 +47341,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The updated employee. */
+            /** @description The updated employee. Another nationality, or another birth date of a Saudi, marks the calculated payroll runs that pay him (T-0291): 409 `month` PAYROLL_BUSY while one of them is being worked on. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -44924,7 +47509,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The updated contract. 409 `basic_salary`, `housing_allowance` or `other_allowances` PAY_CHANGED_FROM_DATE when the pay changes from a date (`pay_is_dated`) and another amount is sent; the amounts sent back unchanged keep it. */
+            /** @description The updated contract. 409 `basic_salary`, `housing_allowance` or `other_allowances` PAY_CHANGED_FROM_DATE when the pay changes from a date (`pay_is_dated`) and another amount is sent; the amounts sent back unchanged keep it. 409 `housing_allowance` ITEM_OFF for a housing amount while the company switched housing off (updatePayItem). */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -45681,7 +48266,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The employee's open exit case with its history (404 when there is none). */
+            /** @description The employee's open exit case, else the completed one he left with, with its history (404 when there is none). */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -45875,7 +48460,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Where the employee's salary is paid and his GOSI facts (T-0244 S8). The IBAN, payroll card number and foreign account are MASKED: `*` for every character but the last 4 (T-0116 s788-1); POST …/payroll-details/reveal shows one whole. Needs people.employee.read; 404 unknown employee. Cache-Control: no-store. */
+            /** @description Where the employee's salary is paid and his GOSI facts (T-0244 S8). The IBAN, payroll card number, foreign account and his number at GOSI are MASKED: `*` for every character but the last 4 (T-0116 s788-1); POST …/payroll-details/reveal shows one whole. Needs people.employee.read; 404 unknown employee. Cache-Control: no-store. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -45910,7 +48495,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The replaced payroll details, numbers masked. Needs people.employee.write. An omitted `payroll_card_number` / `foreign_account` is kept while the destination stays its own (cleared for any other destination); null clears it. 400 NOT_FOR_DESTINATION or a wrong number; GOSI parts: BOTH_OR_NONE (basic with housing, any wage with its date), WITHOUT_BASIC (a commission without them), TOTAL_MISMATCH (`gosi_registered_wage` not their sum), NEGATIVE, OUT_OF_RANGE; 409 `salary_destination` CASH_NOT_EXEMPT. Cache-Control: no-store. */
+            /** @description The replaced payroll details, numbers masked. Needs people.employee.write. An omitted `payroll_card_number` / `foreign_account` is kept while the destination stays its own (cleared for any other destination); null clears it. 400 NOT_FOR_DESTINATION or a wrong number; GOSI parts: BOTH_OR_NONE (basic with housing, any wage with its date), WITHOUT_BASIC (a commission without them), TOTAL_MISMATCH (`gosi_registered_wage` not their sum), NEGATIVE, OUT_OF_RANGE; 409 `salary_destination` CASH_NOT_EXEMPT. The facts at GOSI (T-0291) stay when they are left out; a change of one, or of `gosi_prior_periods`, needs `gosi_change_reason` (REQUIRED), calculates nothing and marks the calculated open runs that pay him for a month it reaches (`gosi_applies_from`) `needs_recalculation`; a run already sent or approved is not marked: its lock is refused (409 `run` INPUTS_CHANGED) until it is calculated again; 409 `month` PAYROLL_BUSY while one of those runs is being worked on; a locked run never changes. His number at GOSI is masked here as in the read; 400 `gosi_applies_from` NOT_MONTH_START, REQUIRED or TOO_MANY; 409 `gosi_later_facts` LATER_FACTS when facts that begin later are recorded and the save does not say what becomes of them. Cache-Control: no-store. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -45945,7 +48530,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description One whole account number of the employee (T-0116 s788-1): the IBAN, the payroll card number or the foreign account; `value` null when none is recorded. Needs people.payroll_details.reveal (HR admin by default) and people.employee.read, both company-wide; 404 unknown employee. Every call is audited (`people.employee.payroll_details.reveal`: who, whom, which field and whether one was recorded, never the number). Cache-Control: no-store. */
+            /** @description One whole account number of the employee (T-0116 s788-1): the IBAN, the payroll card number, the foreign account or his number at GOSI; `value` null when none is recorded. Needs people.payroll_details.reveal (HR admin by default) and people.employee.read, both company-wide; 404 unknown employee. Every call is audited (`people.employee.payroll_details.reveal`: who, whom, which field and whether one was recorded, never the number). Cache-Control: no-store. */
             200: {
                 headers: {
                     [name: string]: unknown;

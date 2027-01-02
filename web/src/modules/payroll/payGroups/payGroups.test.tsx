@@ -303,7 +303,7 @@ describe('the pay groups screen (T-0250 S1)', () => {
     expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
       ['الذهاب إلى الإعدادات البدلات', '/admin/settings/pay-components?tab=allowances'],
       ['الذهاب إلى الإعدادات السلف', '/admin/settings/pay-components?tab=loans'],
-      ['الذهاب إلى الإعدادات الأجور المتغيرة', '/admin/settings/pay-components?tab=additions'],
+      ['الذهاب إلى الإعدادات الأجور المتغيرة', `/admin/settings/pay-components?tab=additions&group=${factory.id}`],
       ['الذهاب إلى الإعدادات الخصومات', `/admin/settings/pay-components?tab=deductions&group=${factory.id}`],
       ['الذهاب إلى الإعدادات مخالصة الإجازة', '/admin/settings/eos?tab=leave'],
       ['الذهاب إلى الإعدادات تسوية نهاية الخدمة', '/admin/settings/eos?tab=eos'],
@@ -471,7 +471,7 @@ describe('placing an employee in a pay group (T-0250 S1)', () => {
     expect(api.store.members.at(-1)).toEqual({ employee_id: person.id, pay_group_id: defaultGroupOf(api.payroll, LIVE.id).id, from_month: next });
 
     // This month he is still paid here, and the move that is kept is said; in the next month he is not in the list.
-    expect(await screen.findByText(`له نقل محفوظ إلى «${MAIN}» ابتداءً من ${arMonth(next)}.`)).toBeInTheDocument();
+    expect(await screen.findByText(`له نقل محفوظ إلى «${MAIN}» ابتداءً من ${arMonth(next)}. لا شهر متاح لنقله إلى «${MAIN}» قبل نقله المحفوظ.`)).toBeInTheDocument();
     await user.clear(screen.getByRole('searchbox', { name: 'ابحث عن الموظف' }));
     fireEvent.change(screen.getByLabelText('الشهر'), { target: { value: next } });
     expect(await screen.findByText(`عدد من تدفع لهم المجموعة في ${arMonth(next)}: 1`)).toBeInTheDocument();
@@ -842,7 +842,7 @@ describe('a run that pays nobody (T-0250 S1)', () => {
     await screen.findByRole('heading', { level: 1 });
     const notes = await openNotes(user);
     expect(notes.getByText(NOBODY)).toBeInTheDocument();
-    expect(notes.getByText(/ليس له خطوة صرف ولا ملف بنك\. أرسله للاعتماد وأقفله كأي مسير، ليمكن إنشاء مسير الشهر التالي لمجموعته\./)).toBeInTheDocument();
+    expect(notes.getByText(/ليس له خطوة صرف ولا ملف بنك\. أرسله للموافقة وأقفله كأي مسير، ليمكن إنشاء مسير الشهر التالي لمجموعته\./)).toBeInTheDocument();
     await closePanel(user);
     // Its own list in the path, not the default group's.
     expect(await screen.findByRole('link', { name: FACTORY })).toHaveAttribute('href', PAYROLL_PATHS.groupRuns(run.pay_group_id!));

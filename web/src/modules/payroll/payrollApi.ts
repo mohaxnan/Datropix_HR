@@ -1,5 +1,6 @@
 import type { ApiClient, Schemas } from '@datropix/api-client';
 import { type CallOutcome, type ClientResult, NETWORK_FAILURE, failureFromResponse } from '@/lib/apiResult';
+import type { OutsidePaymentInput, OutsidePaymentTakeBackInput } from './outsidePayments/outsidePaymentsModel';
 import type { SalaryCarryInput, SalaryPaymentInput, SalaryPaymentUndoInput, SalaryReceiptInput } from './payments/paymentsModel';
 import type {
   CompanyEntryNamePatch,
@@ -13,6 +14,7 @@ import type {
   PayComponentInput,
   AttendanceItem,
   AttendanceItemInput,
+  AttendanceItemSample,
   PayItemInput,
   PayItemKind,
   PayItemPatch,
@@ -36,6 +38,9 @@ import type {
   RunTableInput,
   TicketCostInput,
   TicketPolicyInput,
+  HourPolicyEmployeeQuery,
+  HourPolicyInput,
+  HourPolicyUpdate,
   TripCandidateQuery,
   TripPolicyInput,
   TripPolicyUpdate,
@@ -242,9 +247,11 @@ export const payrollApi = {
   createPayItem: (client: ApiClient, body: PayItemInput) => client.POST('/v1/payroll/pay-items', { body }),
   updatePayItem: (client: ApiClient, kind: PayItemKind, code: string, body: PayItemPatch) =>
     client.PATCH('/v1/payroll/pay-items/{kind}/{code}', { params: { path: { kind, code } }, body }),
-  /** Only an item of the company that nobody ever used. */
+  /** Only an item that nobody ever used; a ready one waits in `removed_items` of the list. */
   deletePayItem: (client: ApiClient, kind: PayItemKind, code: string, expectedVersion: number) =>
     client.DELETE('/v1/payroll/pay-items/{kind}/{code}', { params: { path: { kind, code }, query: { expected_version: expectedVersion } } }),
+  /** Puts a ready item back that was deleted. */
+  restorePayItem: (client: ApiClient, kind: PayItemKind, code: string) => client.POST('/v1/payroll/pay-items/{kind}/{code}/restore', { params: { path: { kind, code } } }),
   /** How the item is set for the company, or for one pay group (T-0280 S3). Reading needs `payroll.run.read`. */
   payItemSetting: (client: ApiClient, kind: PayItemKind, code: string, payGroupId: string | null) =>
     client.GET('/v1/payroll/pay-items/{kind}/{code}/setting', { params: { path: { kind, code }, query: { pay_group_id: payGroupId ?? undefined } } }),
@@ -261,14 +268,23 @@ export const payrollApi = {
   /** Replaces what the company, or the pay group, states about one of them. */
   setAttendanceItem: (client: ApiClient, code: string, payGroupId: string | null, body: AttendanceItemInput) =>
     client.PUT('/v1/payroll/attendance-items/{code}', { params: { path: { code }, query: { pay_group_id: payGroupId ?? undefined } }, body }),
-  /** What is wrong with a base, or with a whole formula of overtime, without saving it. */
-  checkAttendanceBase: (client: ApiClient, code: string, written: { base: AttendanceItem['base'] } | { formula: AttendanceItem['base'] }) =>
+  /** What is wrong with a base, or with a whole formula of overtime, without saving it; with `sample` also what the line would be for these amounts. */
+  checkAttendanceBase: (client: ApiClient, code: string, written: ({ base: AttendanceItem['base'] } | { formula: AttendanceItem['base'] }) & { sample?: AttendanceItemSample }) =>
     client.POST('/v1/payroll/attendance-items/{code}/base-check', { params: { path: { code } }, body: written }),
   /** The annual ticket policy with the cost per nationality (T-0282). */
   ticketPolicy: (client: ApiClient) => client.GET('/v1/payroll/ticket-policy'),
   setTicketPolicy: (client: ApiClient, body: TicketPolicyInput) => client.PUT('/v1/payroll/ticket-policy', { body }),
   setTicketCost: (client: ApiClient, nationality: string, body: TicketCostInput) =>
     client.PUT('/v1/payroll/ticket-policy/costs/{nationality}', { params: { path: { nationality } }, body }),
+  /** The hour rate policies by hours (T-0285). */
+  hourPolicies: (client: ApiClient) => client.GET('/v1/payroll/hour-policies'),
+  addHourPolicy: (client: ApiClient, body: HourPolicyInput) => client.POST('/v1/payroll/hour-policies', { body }),
+  replaceHourPolicy: (client: ApiClient, policyId: string, body: HourPolicyUpdate) =>
+    client.PUT('/v1/payroll/hour-policies/{policy_id}', { params: { path: { policy_id: policyId } }, body }),
+  deleteHourPolicy: (client: ApiClient, policyId: string, expectedVersion: number) =>
+    client.DELETE('/v1/payroll/hour-policies/{policy_id}', { params: { path: { policy_id: policyId }, query: { expected_version: expectedVersion } } }),
+  /** Everybody active with the policy he was placed in, or with `policy_id` who was placed in that one. */
+  hourPolicyEmployees: (client: ApiClient, query: HourPolicyEmployeeQuery) => client.GET('/v1/payroll/hour-policies/employees', { params: { query } }),
   /** The business trip policies with their destinations and how many employees each has (T-0283). */
   tripPolicies: (client: ApiClient) => client.GET('/v1/payroll/trip-policies'),
   /** One of them, with the names of its employees. */
@@ -358,6 +374,11 @@ export const payrollApi = {
     client.GET('/v1/payroll/runs/{run_id}/mudad-check', { params: { path: { run_id: runId }, query: { wage_type: wageType } } }),
   /** Who was paid from a LOCKED run: everybody in one answer (T-0150). Recording sends no money. */
   payments: (client: ApiClient, runId: string) => client.GET('/v1/payroll/runs/{run_id}/payments', { params: run(runId) }),
+  outsidePayments: (client: ApiClient, runId: string) => client.GET('/v1/payroll/runs/{run_id}/outside-payments', { params: run(runId) }),
+  recordOutsidePayments: (client: ApiClient, runId: string, body: OutsidePaymentInput) =>
+    client.POST('/v1/payroll/runs/{run_id}/outside-payments/record', { params: run(runId), body }),
+  takeBackOutsidePayments: (client: ApiClient, runId: string, body: OutsidePaymentTakeBackInput) =>
+    client.POST('/v1/payroll/runs/{run_id}/outside-payments/take-back', { params: run(runId), body }),
   recordPayments: (client: ApiClient, runId: string, body: SalaryPaymentInput) =>
     client.POST('/v1/payroll/runs/{run_id}/payments/record', { params: run(runId), body }),
   undoPayments: (client: ApiClient, runId: string, body: SalaryPaymentUndoInput) =>

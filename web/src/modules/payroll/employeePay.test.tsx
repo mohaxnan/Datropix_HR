@@ -251,8 +251,9 @@ describe('the employee file', () => {
     const api = setup();
     await api.calculate();
     const { user, dialog } = await openDialog(api, 'Add amount');
-    expect(await within(dialog).findByText('It enters after the run is recalculated.')).toBeInTheDocument();
     await user.type(within(dialog).getByLabelText(/^Type/), 'Bonus');
+    // Said once it is known how the item is paid (q1063-5).
+    expect(await within(dialog).findByText('It enters after the run is recalculated.')).toBeInTheDocument();
     await user.type(within(dialog).getByLabelText(/Amount in SAR/), '200');
     await confirmWith(user, within(dialog), 'Save addition');
     expect(await screen.findByText("Item saved, but it isn't in the net yet.")).toBeInTheDocument();
@@ -373,7 +374,7 @@ describe('the same guard on the run page', () => {
     const button = await sendButton();
     await waitFor(() => expect(button).toBeEnabled(), DIALOG_WAIT);
     await user.click(button);
-    const confirm = () => screen.findByRole('dialog', { name: 'Send this run for approval?' }, DIALOG_WAIT);
+    const confirm = () => screen.findByRole('dialog', { name: 'Send run for approval' }, DIALOG_WAIT);
     await user.click(within(await confirm()).getByRole('button', { name: 'Yes, send for approval' }));
     // Said under the button that was pressed, with the focus on it (T-0184).
     const refused = (await screen.findByText('The run was not sent for approval.', {}, DIALOG_WAIT)).closest('[role="alert"]');

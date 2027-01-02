@@ -1,4 +1,5 @@
-import { type RunItem, itemKey, runItems } from './payrollModel';
+import { byHandSums } from './overtimeHours';
+import { type RunItem, isBasicPay, itemKey, runItems } from './payrollModel';
 import type { PayLine, Payslip, RunColumn, RunColumns, RunGroupTotals } from './payrollTypes';
 import type { RowFact } from './runSelectionModel';
 import { type ColumnId, EXTRA_COLUMNS, type ExtraColumn, type ItemColumn, type TableDesign, type TotalColumn, isFactColumn, isItemColumn } from './tableView';
@@ -44,10 +45,10 @@ export function groupedItems(
   };
 }
 
-/** The basic pay, and what a joiner is not paid of it: every other fixed item is an allowance. */
-const SALARY: ReadonlySet<string> = new Set(['BASIC', 'JOINER_DIFFERENCE_BASIC']);
-export const isAllowance = ({ code }: Pick<RunItem, 'code'>): boolean => !SALARY.has(code);
+export const isAllowance = (item: Pick<RunItem, 'code'>): boolean => !isBasicPay(item);
 const LOANS: ReadonlySet<string> = new Set(['LOAN_INSTALLMENT', 'SALARY_ADVANCE', 'ADVANCE_RECOVERY']);
+/** A loan paid out with the salary: an addition for the server, and a column of the loans in the new look. */
+export const isPayout = (item: Pick<RunItem, 'code'>): boolean => item.code === 'LOAN_PAYOUT';
 const INSURANCE = 'GOSI_EMPLOYEE';
 
 const PAY_INFO: readonly ExtraColumn[] = ['bank', 'account', 'payment'];
@@ -65,7 +66,7 @@ const APART: readonly ExtraColumn[] = [...PAY_INFO, ...EXTRA_BAND, ...SUMMARY, .
  * The bands with their columns, in the order they stand: each band of money ends with its total, and the net stands in
  * the last one, so that it can stay in view. `added` is what stands beside the items, in the reader's order: facts about
  * the employee first; how he is paid and his payslip before the summary. `hidden` items have no column; the total of
- * their band stays and holds them. In the new look the total of the deductions also holds the loans and the insurance.
+ * their band stays and holds them. In the new look the total of the deductions also holds the loans and the insurance, and that of the additions the loans paid out.
  */
 export function groupedColumns(
   items: Pick<GroupedItems, 'earnings' | 'deductions'> & { split?: GroupedItems['split'] },
@@ -92,9 +93,9 @@ export function groupedColumns(
       : [
           { band: 'salary', columns: [...inBandOf('salary', added), ...keys(split.fixedPay.filter((item) => !isAllowance(item)))] },
           { band: 'allowances', columns: [...keys(split.fixedPay.filter(isAllowance)), 'allowanceTotal'] },
-          { band: 'additions', columns: [...keys(split.additions), 'additionTotal'] },
+          { band: 'additions', columns: [...keys(split.additions.filter((item) => !isPayout(item))), 'additionTotal'] },
           { band: 'deductions', columns: [...keys(deductions.filter((item) => !isLoan(item) && item.code !== INSURANCE)), 'deductionTotal'] },
-          { band: 'loans', columns: keys(deductions.filter(isLoan)) },
+          { band: 'loans', columns: [...keys(split.additions.filter(isPayout)), ...keys(deductions.filter(isLoan))] },
           { band: 'insurance', columns: [...keys(deductions.filter(({ code }) => code === INSURANCE)), ...inBandOf('insurance', added)] },
         ];
   const bands: BandColumns[] = [
@@ -168,7 +169,7 @@ export function totalAmount(
   groups: RunGroupTotals | undefined,
 ): number | undefined {
   if (id === 'insurableWage') return payslip.social_insurance?.insurable_wage ?? undefined;
-  if (id === 'outsideRun') return (payslip.facts?.outside_run ?? []).reduce((sum, { amount }) => sum + amount, 0);
+  if (id === 'outsideRun') return byHandSums(payslip.facts?.outside_run).toPay;
   if (id === 'insuranceTotal') return payslip.social_insurance?.total ?? 0;
   if (groups) return groupTotal(id, groups, payslip.lines);
   if (id === 'gross') return payslip.gross_amount;

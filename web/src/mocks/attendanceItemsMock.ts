@@ -1,9 +1,11 @@
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { type FormulaPart, type FormulaWords, type Vocabulary, frameAround, problemsOf, sameParts } from '@/modules/payroll/formula/formulaModel';
-import type { AttendanceItem, AttendanceItemInput, PayItem } from '@/modules/payroll/payrollTypes';
-import { FULL_WAGE, OVERTIME_WORDS, VARIABLES, refused, sentence } from './formulaMock';
+import type { AttendanceItem, AttendanceItemCheck, AttendanceItemInput, AttendanceItemSample, PayItem } from '@/modules/payroll/payrollTypes';
+import { evaluate, FULL_WAGE, OVERTIME_WORDS, VARIABLES, overtimeWays, refused, sentence } from './formulaMock';
+import { printedName } from './entryNames';
 import { payGroupsOf } from './payGroupsMock';
 import type { PayrollDb } from './payrollHandlers';
+import { type AdditionWays, START_WAYS, sameWays, waysInput, waysOf } from '@/modules/payroll/paySettings/items/additionWays';
 
 /**
  * What attendance, leave and violations work out (T-0280 S3d, S3h, backend `attendance_items.rs`): what each is priced from and its
@@ -17,23 +19,15 @@ interface Stated {
   /** In place of a base: overtime alone. */
   formula?: FormulaPart[] | null;
   enabled: boolean | null;
+  /** How overtime is paid; null: nothing is stated. */
+  ways?: AdditionWays | null;
   /** Of the company alone. */
   description?: string | null;
 }
 /** By the code of the item, then by pay group ('' = the company). */
 export type AttendanceItemsMock = Map<string, Map<string, Stated>>;
 
-const NAMES: Record<string, [string, string]> = {
-  UNPAID_LEAVE: ['إجازة بدون راتب', 'Unpaid leave'],
-  SICK_LEAVE_REDUCED: ['خصم الإجازة المرضية', 'Sick leave deduction'],
-  ABSENCE: ['خصم الغياب', 'Absence'],
-  LATE: ['خصم التأخير', 'Late arrival'],
-  EARLY_LEAVE: ['خصم الخروج المبكر', 'Early leave'],
-  SHORT_HOURS: ['خصم نقص الساعات', 'Short hours'],
-  MISSING_PUNCH: ['خصم البصمة الناقصة', 'Missing punch'],
-  DISCIPLINARY_DEDUCTION: ['جزاء تأديبي', 'Disciplinary penalty'],
-  OVERTIME: ['العمل الإضافي', 'Overtime'],
-};
+const CODES = ['UNPAID_LEAVE', 'SICK_LEAVE_REDUCED', 'ABSENCE', 'LATE', 'EARLY_LEAVE', 'SHORT_HOURS', 'MISSING_PUNCH', 'DISCIPLINARY_DEDUCTION', 'OVERTIME'];
 const SETTINGS: Record<string, string> = { LATE: 'payroll.late_deduction', EARLY_LEAVE: 'payroll.early_leave_deduction', SHORT_HOURS: 'payroll.short_hours_deduction', MISSING_PUNCH: 'payroll.missing_punch_deduction' };
 
 const samePartsOrNone = (a: FormulaPart[] | null | undefined, b: FormulaPart[] | null) => (a && b ? sameParts(a, b) : !a && !b);
@@ -59,6 +53,16 @@ function whole(code: string, base: readonly FormulaPart[]): FormulaPart[] {
     return [open, open, open, ...base, close, ...byHour, plus, open, variable('RATE'), minus, one, close, times, open, variable('BASIC_SALARY'), by, variable('DAYS_IN_MONTH'), close, by, variable('HOURS_IN_DAY'), close, times, variable('HOURS')];
   }
   return [open, ...day, by, variable('HOURS_IN_DAY'), close, times, variable('HOURS')];
+}
+
+/** The line of a made-up employee: 30 days, 8 hours a day (`item_example.rs`). */
+function exampleOf(code: string, parts: readonly FormulaPart[], { basic_salary, items = [], quantity }: AttendanceItemSample): AttendanceItemCheck['example'] {
+  const full = basic_salary + items.reduce((sum, { amount }) => sum + amount, 0);
+  const byKey: Record<string, number> = { FULL_PACKAGE: full, BASIC_SALARY: basic_salary, DAYS_IN_MONTH: 30, HOURS_IN_DAY: 8, DAYS: quantity, HOURS: quantity, VALUE: quantity, MULTIPLIER: 0.25, RATE: 1.5 };
+  const { value, stop } = evaluate(parts, (part) => (part.type === 'VARIABLE' ? (byKey[part.key] ?? 0) : part.type === 'ITEM' ? (items.find((item) => item.code === part.code)?.amount ?? 0) : 0));
+  if (stop) return null;
+  const amount = Math.max(0, code === 'OVERTIME' ? value : Math.min(value, full));
+  return { amount: Math.round(amount), limited: amount !== value, quantity, unit: ['LATE', 'EARLY_LEAVE', 'SHORT_HOURS', 'OVERTIME'].includes(code) ? 'HOURS' : 'DAYS' };
 }
 
 /** The whole formula of overtime a run of this group uses; null: a base, which the run of the mock does not use. */
@@ -94,8 +98,7 @@ export function attendanceItemHandlers(db: PayrollDb, allowances: () => PayItem[
     return {
       code,
       kind: code === 'OVERTIME' ? 'ADDITION' : 'DEDUCTION',
-      name_ar: NAMES[code]![0],
-      name_en: NAMES[code]![1],
+      ...printedName(code),
       description: company?.description ?? null,
       pay_group_id: group || null,
       version: own?.version ?? 0,
@@ -108,6 +111,9 @@ export function attendanceItemHandlers(db: PayrollDb, allowances: () => PayItem[
       may_switch: maySwitch,
       may_switch_on: maySwitch,
       has_effect: source === 'CONFIRMED_SHEET' || LOCKED.includes(code) || (source === 'LIVE' && !fromSheet),
+      ...(waysInput(code === 'OVERTIME' ? overtimeWays(db.payItems, group) : START_WAYS) as Required<Pick<AttendanceItem, 'payment_way' | 'default_payment_way'>>),
+      payment_way_inherited: !own?.ways,
+      offered_payment_ways: code === 'OVERTIME' ? ['IN_RUN', 'OUTSIDE_RUN', 'BOTH'] : ['IN_RUN'],
       setting_key: SETTINGS[code] ?? null,
       formula: { parts: formula, sentence: sentence(db, code, formula, nameOf) },
     };
@@ -121,18 +127,20 @@ export function attendanceItemHandlers(db: PayrollDb, allowances: () => PayItem[
   return [
     http.get('*/v1/payroll/attendance-items', ({ request }) => {
       const group = groupOf(request);
-      return isGroup(group) ? HttpResponse.json({ items: Object.keys(NAMES).map((code) => view(code, group)), base_words: words(), formula_words: db.payItems.wholeFormula ? wholeWords() : null }) : refused(404);
+      return isGroup(group) ? HttpResponse.json({ items: CODES.map((code) => view(code, group)), base_words: words(), formula_words: db.payItems.wholeFormula ? wholeWords() : null }) : refused(404);
     }),
     http.put('*/v1/payroll/attendance-items/:code', async ({ params, request }) => {
       const code = String(params.code);
       const group = groupOf(request);
-      if (!(code in NAMES) || !isGroup(group)) return refused(404);
+      if (!CODES.includes(code) || !isGroup(group)) return refused(404);
       const input = (await request.json()) as AttendanceItemInput;
       const now = view(code, group);
       if (now.version !== input.expected_version) return refused(409, { field: 'expected_version', code: 'STALE_VERSION' });
       if (input.enabled != null && !now.may_switch) return refused(400, { field: 'enabled', code: 'NOT_OFFERED' });
       if (input.description != null && group) return refused(400, { field: 'description', code: 'NOT_OFFERED' });
       if (input.description && [...input.description.trim()].length > 500) return refused(400, { field: 'description', code: 'TOO_LONG' });
+      if (input.payment_way && input.payment_way !== 'IN_RUN' && code !== 'OVERTIME') return refused(400, { field: 'payment_way', code: 'NOT_OFFERED' });
+      if (input.default_payment_way && !(input.payment_way && waysOf(input.payment_way).includes(input.default_payment_way))) return refused(400, { field: 'default_payment_way', code: 'NOT_ALLOWED' });
       let base = (input.base as FormulaPart[] | null | undefined) ?? null;
       let formula = (input.formula as FormulaPart[] | null | undefined) ?? null;
       if (base && formula) return refused(400, { field: 'formula', code: 'NOT_ALLOWED' });
@@ -151,9 +159,10 @@ export function attendanceItemHandlers(db: PayrollDb, allowances: () => PayItem[
       const before = scopes.get(group);
       const enabled = input.enabled ?? null;
       const description = input.description == null ? (before?.description ?? null) : input.description.trim() || null;
-      const same = (before?.enabled ?? null) === enabled && samePartsOrNone(before?.base, base) && samePartsOrNone(before?.formula, formula);
+      const ways = input.payment_way === undefined ? (before?.ways ?? null) : input.payment_way ? { ways: waysOf(input.payment_way), default: input.default_payment_way ?? waysOf(input.payment_way)[0]! } : null;
+      const same = sameWays(before?.ways ?? null, ways) && (before?.enabled ?? null) === enabled && samePartsOrNone(before?.base, base) && samePartsOrNone(before?.formula, formula);
       if (!same || description !== (before?.description ?? null)) {
-        scopes.set(group, { version: now.version + 1, base, formula, enabled, description });
+        scopes.set(group, { version: now.version + 1, base, formula, enabled, description, ways });
         attendance.set(code, scopes);
         if (!same && code !== 'DISCIPLINARY_DEDUCTION') for (const run of db.runs) if (run.status === 'CALCULATED' && (!group || run.pay_group_id === group)) run.needs_recalculation = true;
       }
@@ -161,12 +170,16 @@ export function attendanceItemHandlers(db: PayrollDb, allowances: () => PayItem[
     }),
     http.post('*/v1/payroll/attendance-items/:code/base-check', async ({ params, request }) => {
       const code = String(params.code);
-      if (!(code in NAMES)) return refused(404);
-      const { base, formula } = (await request.json()) as { base?: FormulaPart[]; formula?: FormulaPart[] };
+      if (!CODES.includes(code)) return refused(404);
+      const { base, formula, sample } = (await request.json()) as { base?: FormulaPart[]; formula?: FormulaPart[]; sample?: AttendanceItemSample };
       if (formula && (code !== 'OVERTIME' || !db.payItems.wholeFormula)) return refused(400, { field: 'formula', code: 'NOT_OFFERED' });
       if (!formula && !base) return refused(400, { field: 'base', code: 'REQUIRED' });
       const found = problems(formula ?? base!, formula !== undefined);
-      return HttpResponse.json({ valid: found.length === 0, problems: found.map((one) => ({ ...one, items: [], text_ar: one.code, text_en: one.code })), sentence: sentence(db, code, formula ?? whole(code, base!), nameOf) });
+      const most = ['LATE', 'EARLY_LEAVE', 'SHORT_HOURS', 'OVERTIME'].includes(code) ? 31 : 30;
+      const unknown = sample?.items?.findIndex((item) => !words().items.some((one) => one.code === item.code)) ?? -1;
+      if (unknown >= 0) return refused(400, { field: `sample.items[${unknown}].code`, code: 'INVALID_VALUE' });
+      if (sample && (sample.quantity < 1 || sample.quantity > most)) return refused(400, { field: 'sample.quantity', code: 'OUT_OF_RANGE' });
+      return HttpResponse.json({ example: sample && found.length === 0 ? exampleOf(code, formula ?? whole(code, base!), sample) : null, valid: found.length === 0, problems: found.map((one) => ({ ...one, items: [], text_ar: one.code, text_en: one.code })), sentence: sentence(db, code, formula ?? whole(code, base!), nameOf) });
     }),
   ];
 }

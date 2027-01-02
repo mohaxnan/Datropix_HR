@@ -8,6 +8,8 @@ import { createMockApiClient } from '@/mocks/mockApiClient';
 import { createPayrollDb, createPayrollHandlers } from '@/mocks/payrollHandlers';
 import { createPeopleDb } from '@/mocks/peopleData';
 import { monthOf } from '@/modules/leave/leaveModel';
+// Loaded with the file: the page loads it late, and the wait of the first test would pay for that.
+import '@/modules/payroll/paySettings/PaySections';
 import { SettingsRoutePage } from '@/modules/settings/SettingsRoutePage';
 import { renderScreen } from '@/test/fakeApi';
 
@@ -75,15 +77,20 @@ describe('the cards', () => {
     expect(row('BASIC').queryByRole('link')).toBeNull();
     expect(row('TRANSPORT').getByRole('switch')).toBeChecked();
     expect(row('TRANSPORT').queryByRole('button', { name: /^حذف/ })).toBeNull();
-    expect(row('TRANSPORT').getAllByText(/عدد الموظفين: \d/).length).toBeGreaterThan(0);
+    await view.user.click(row('TRANSPORT').getByRole('button', { name: 'معلومات عن «بدل مواصلات»' }));
+    expect(await screen.findByText(/عدد الموظفين: \d/)).toBeInTheDocument();
+    await view.user.keyboard('{Escape}');
+    // Of the other allowances each can go, but for what the contract adds up.
+    expect(row('PAY_READY_FOOD').getByRole('button', { name: 'حذف: بدل الطعام' })).toBeInTheDocument();
+    expect(row('OTHER').queryByRole('button', { name: /^حذف/ })).toBeNull();
     // Of the two allowance cards only the second one adds.
     expect(screen.getAllByRole('link', { name: 'إضافة بدلات' })).toHaveLength(1);
     view.unmount();
     await open('deductions', api);
     expect(screen.getByRole('link', { name: 'إضافة: الخصومات' })).toBeInTheDocument();
-    expect(row('NAME_DEMO1').queryByRole('button', { name: /^حذف/ })).toBeNull();
     expect(row('NAME_DEMO2').getByRole('button', { name: 'حذف: نقص الكاشير' })).toBeInTheDocument();
-    expect(row('TRAFFIC_FINE').queryByRole('button', { name: /^(حذف|دمج)/ })).toBeNull();
+    expect(row('TRAFFIC_FINE').getByRole('button', { name: /^حذف/ })).toBeInTheDocument();
+    expect(row('TRAFFIC_FINE').queryByRole('button', { name: /^دمج/ })).toBeNull();
     expect(row('TRAFFIC_FINE').getByRole('switch')).toBeChecked();
   });
 
@@ -144,7 +151,7 @@ describe('adding', () => {
   });
 
   it.each([
-    ['خصم الغياب', 'Days', /قد يخصم النظام الغياب بنفسه.*مرتين/],
+    ['غياب', 'Days', /قد يخصم النظام الغياب بنفسه.*مرتين/],
     ['اشتراك شهري', 'GOSI', /قد يخصم النظام التأمينات بنفسه.*مرتين/],
   ])('a deduction may be called «%s» (%s), with a warning', async (arabic, english, text) => {
     const { user } = await open('deductions', setup());
@@ -240,10 +247,12 @@ describe('editing', () => {
   it('the ready penalty says that the system may take it too, also over a description of the company (s3m-1)', async () => {
     const api = setup();
     const { user } = await open('deductions', api);
-    expect(row('DED_READY_PENALTY').getAllByText(/^جزاء يُكتب باليد ولم يُسجَّل في المخالفات/).length).toBeGreaterThan(0);
-    expect(row('DED_READY_ADJUSTMENT').getAllByText(/^خصم لتصحيح مبلغ في هذا الشهر/).length).toBeGreaterThan(0);
-    expect(row('DED_READY_PENALTY').getAllByText(/^قد يخصم النظام جزاء المخالفة المسجّلة بنفسه/).length).toBeGreaterThan(0);
-    expect(row('TRAFFIC_FINE').queryByText(/^قد يخصم النظام/)).toBeNull();
+    expect(row('DED_READY_PENALTY').getAllByText('خصم عن مخالفة غير مسجّلة في المخالفات، فالمسجّلة يخصمها المسير تلقائيًا').length).toBeGreaterThan(0);
+    expect(row('DED_READY_ADJUSTMENT').getAllByText('خصم لمرة واحدة يصحح مبلغًا في راتب هذا الشهر').length).toBeGreaterThan(0);
+    await user.click(row('DED_READY_PENALTY').getByRole('button', { name: 'تنبيه عن «خصم جزائي»' }));
+    expect(await screen.findByText(/^قد يخصم النظام جزاء المخالفة المسجّلة بنفسه/)).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(row('TRAFFIC_FINE').queryByRole('button', { name: /^(معلومات|تنبيه) عن/ })).toBeNull();
     await user.click(row('DED_READY_PENALTY').getByRole('link', { name: /^تعديل/ }));
     const form = await page();
     expect(form.getByText(/^قد يخصم النظام جزاء المخالفة المسجّلة بنفسه/)).toBeInTheDocument();
@@ -251,7 +260,7 @@ describe('editing', () => {
     await user.click(press('حفظ التغييرات'));
     await screen.findByText('حُفظ «خصم جزائي».');
     expect(row('DED_READY_PENALTY').getAllByText('جزاءات الفروع').length).toBeGreaterThan(0);
-    expect(row('DED_READY_PENALTY').getAllByText(/^قد يخصم النظام جزاء المخالفة المسجّلة بنفسه/).length).toBeGreaterThan(0);
+    expect(row('DED_READY_PENALTY').getByRole('button', { name: 'تنبيه عن «خصم جزائي»' })).toBeInTheDocument();
   });
 
   it('a rename of a used name says which run to calculate again', async () => {
@@ -309,7 +318,7 @@ describe('editing', () => {
     await user.click(await (await dialog()).findByRole('button', { name: /ادمج/ }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(row('NAME_DEMO2').getByText('مدموج')).toBeInTheDocument();
-    expect(row('NAME_DEMO2').queryByRole('button')).toBeNull();
+    expect(row('NAME_DEMO2').queryByRole('button', { name: /^(حذف|دمج)/ })).toBeNull();
   });
 
   it('a name that was joined meanwhile is closed and said', async () => {
@@ -349,8 +358,8 @@ describe('off and on', () => {
     await screen.findByText('أُوقف «بدل مواصلات».');
     expect(row('TRANSPORT').getByText('غير نشط')).toBeInTheDocument();
     await user.click(row('TRANSPORT').getByRole('switch'));
-    await user.click((await dialog()).getByRole('button', { name: 'تفعيل' }));
     await screen.findByText('فُعّل «بدل مواصلات».');
+    expect(screen.queryByRole('dialog')).toBeNull();
     expect(row('TRANSPORT').getByRole('switch')).toBeChecked();
   });
 
@@ -378,9 +387,8 @@ describe('off and on', () => {
   it('an amount written meanwhile: the refusal names the month', async () => {
     const api = setup();
     const { user } = await open('deductions', api);
-    await user.click(row('NAME_DEMO1').getByRole('switch'));
     await api.use('NAME_DEMO1');
-    await user.click((await dialog()).getByRole('button', { name: 'إيقاف' }));
+    await user.click(row('NAME_DEMO1').getByRole('switch'));
     const month = new Intl.DateTimeFormat('ar-SA-u-ca-gregory-nu-latn', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${api.run.month}-01T00:00:00Z`));
     expect(await (await dialog()).findByRole('link', { name: new RegExp(`^${month} · `) })).toBeInTheDocument();
     expect(api.db.entryNames[0]!.stopped_at ?? null).toBeNull();
@@ -397,7 +405,6 @@ describe('off and on', () => {
     const { user } = await open('deductions', api);
     await user.click(row('NAME_DEMO1').getByRole('switch'));
     const question = await dialog();
-    await user.click(question.getByRole('button', { name: 'إيقاف' }));
     expect(await question.findByRole('alert')).toHaveTextContent('لم يُحفظ التغيير حتى الآن');
     save = true;
     await user.click(question.getByRole('button', { name: 'إيقاف' }));
@@ -405,7 +412,108 @@ describe('off and on', () => {
   });
 });
 
+describe('switches with a rule of their own', () => {
+  it('what no page fills yet is locked, and says why to everybody', async () => {
+    const { user } = await open('additions', setup());
+    const why = 'لا يُوقف هذا البند ولا يُحذف الآن، لأن الصفحة التي تملؤه لم تتوفر بعد.';
+    for (const code of ['ADD_READY_EXPENSE_CLAIM', 'ADD_READY_BUSINESS_TRIP']) {
+      expect(row(code).getByRole('switch')).toBeDisabled();
+      expect(row(code).getByRole('switch')).toHaveAccessibleName(expect.stringContaining(why));
+    }
+    await user.click(row('ADD_READY_EXPENSE_CLAIM').getByRole('button', { name: /^معلومات عن/ }));
+    expect(await screen.findByText(why)).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    await user.click(row('ADD_READY_EXPENSE_CLAIM').getByRole('button', { name: /^حذف/ }));
+    expect((await dialog()).queryByRole('button', { name: 'حذف' })).toBeNull();
+  });
+
+  it('housing stays on while somebody has it in the contract, with the number of people; else it goes off at once', async () => {
+    const api = setup();
+    const { user } = await open('allowances', api);
+    await user.click(row('HOUSING').getByRole('switch'));
+    expect(await (await dialog()).findByText(/^لا يُوقف بدل السكن ما دام في عقود موظفين\. عدد الموظفين: [1-9]/)).toBeInTheDocument();
+    expect(screen.queryByText('ليس عند أي موظف الآن.')).toBeNull();
+    expect(row('HOUSING').getByRole('switch', { hidden: true })).toBeChecked();
+    for (const contracts of api.db.people.contracts.values()) for (const contract of contracts) contract.housing_allowance = 0;
+    await user.keyboard('{Escape}');
+    await user.click(row('HOUSING').getByRole('switch'));
+    expect(await screen.findByText('أُوقف «بدل سكن».')).toBeInTheDocument();
+    expect(row('HOUSING').getByText('غير نشط')).toBeInTheDocument();
+  });
+});
+
 describe('deleting', () => {
+  it('one that is used stays: how often, and turned off in place of it', async () => {
+    const api = setup();
+    await api.use('NAME_DEMO1');
+    api.run.status = 'REVIEWED';
+    const { user } = await open('deductions', api);
+    await user.click(row('NAME_DEMO1').getByRole('button', { name: /^حذف/ }));
+    const question = await dialog();
+    expect(question.getByRole('alert')).toHaveTextContent(/هذا البند مستخدم، فلا يُحذف\. .*مرات الاستخدام: 1/);
+    expect(question.queryByRole('button', { name: 'حذف' })).toBeNull();
+    // What turning it off leaves as it is, before it is pressed (q1102-4).
+    expect(question.getByText('البنود المسجلة به من قبل (عددها 1) تبقى بمبالغها.')).toBeInTheDocument();
+    await user.click(question.getByRole('button', { name: 'إيقافه بدلًا من حذفه' }));
+    expect(await screen.findByText('أُوقف «عجز الصندوق».')).toBeInTheDocument();
+    expect(api.writes().at(-1)?.body).toEqual({ stopped: true, expected_version: 1 });
+  });
+
+  it('an allowance somebody has: turning it off in place of it says that he keeps it (q1102-4)', async () => {
+    const { user } = await open('allowances', setup());
+    await user.click(row('PHONE').getByRole('button', { name: /^حذف/ }));
+    const question = await dialog();
+    expect(question.getByText(/^من عنده البدل الآن أو من تاريخ قادم \(عددهم [1-9]\d*\) يبقى له ويُصرف له/)).toBeInTheDocument();
+    expect(question.getByRole('button', { name: 'إيقافه بدلًا من حذفه' })).toBeInTheDocument();
+  });
+
+  it('used meanwhile: the server says by how many people and runs', async () => {
+    const api = setup();
+    const { user } = await open('deductions', api);
+    await api.use('NAME_DEMO1');
+    await user.click(row('NAME_DEMO1').getByRole('button', { name: /^حذف/ }));
+    const question = await dialog();
+    await user.click(question.getByRole('button', { name: 'حذف' }));
+    expect(await question.findByText('عدد الموظفين: 1')).toBeInTheDocument();
+    expect(question.getByText('عدد المسيرات: 1')).toBeInTheDocument();
+    expect(question.getByRole('button', { name: 'إيقافه بدلًا من حذفه' })).toBeInTheDocument();
+  });
+
+  it('a ready one leaves the list, is offered in the form of a new one, and comes back turned on', async () => {
+    const api = setup();
+    const { user } = await open('deductions', api);
+    await user.click(row('TRAFFIC_FINE').getByRole('button', { name: /^حذف/ }));
+    // The server alone knows whether it was used (q1102-3).
+    expect((await dialog()).getByText(/^إن لم يستخدمه أحد من قبل، يختفي من القائمة.*وإن كان مستخدمًا فلن يُحذف\.$/)).toBeInTheDocument();
+    await user.click((await dialog()).getByRole('button', { name: 'حذف' }));
+    await screen.findByText(/^حُذف «مخالفة مرورية» من القائمة\. لإعادته افتح نموذج الإضافة/);
+    expect(document.querySelector('[data-item="TRAFFIC_FINE"]')).toBeNull();
+    await user.click(screen.getByRole('link', { name: 'إضافة: الخصومات' }));
+    await page();
+    await user.click(screen.getByRole('button', { name: 'إعادة: مخالفة مرورية' }));
+    expect(await screen.findByText('عاد «مخالفة مرورية» إلى القائمة، وهو مفعّل.')).toBeInTheDocument();
+    expect(row('TRAFFIC_FINE').getByRole('switch')).toBeChecked();
+    expect(screen.queryByRole('form')).toBeNull();
+  });
+
+  it('the name of one that was taken off leads to putting it back; what is typed stays while another comes back', async () => {
+    const api = setup();
+    api.db.payItems.removed.add('DEDUCTION DAMAGE_OR_LOSS').add('DEDUCTION PHONE_BILL');
+    const { user } = await open('deductions', api);
+    await user.click(screen.getByRole('link', { name: 'إضافة: الخصومات' }));
+    const form = await page();
+    await user.type(form.getByLabelText(/^الاسم \(بالإنجليزية\)/), 'Damage');
+    await user.type(form.getByLabelText(/^الاسم \(بالعربية\)/), 'أضرار في أصول');
+    await user.click(screen.getByRole('button', { name: 'إعادة: فاتورة هاتف' }));
+    expect(await screen.findByText('عاد «فاتورة هاتف» إلى القائمة، وهو مفعّل.')).toBeInTheDocument();
+    expect(form.getByLabelText(/^الاسم \(بالعربية\)/)).toHaveValue('أضرار في أصول');
+    await user.selectOptions(form.getByRole('combobox', { name: /سند/ }), within(form.getByRole('combobox', { name: /سند/ })).getAllByRole('option')[1]!);
+    await user.click(press('إرسال'));
+    await user.click(await screen.findByRole('button', { name: 'إعادة «أضرار في أصول»' }));
+    expect(await screen.findByText('عاد «أضرار في أصول» إلى القائمة، وهو مفعّل.')).toBeInTheDocument();
+    expect(api.db.payItems.removed.size).toBe(0);
+  });
+
   it('a name another one was joined into: the question and the refusal are true (q992-4)', async () => {
     const api = setup();
     Object.assign(api.db.entryNames[0]!, { joined_into: 'NAME_DEMO2', stopped_at: '2026-12-01T00:00:00Z' });

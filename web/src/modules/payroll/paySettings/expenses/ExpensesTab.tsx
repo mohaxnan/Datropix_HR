@@ -27,7 +27,7 @@ export function ExpensesTab() {
       </div>
     );
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-6">
       {(['ticket', 'trip'] as const).map((policy) => (
         <SettingsCard
           key={policy}

@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { grantedPermissions } from '@/lib/permissions';
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { type TicketsMock, createTicketsMock, ticketPolicyHandlers } from '@/mocks/ticketPolicyHandlers';
+// Loaded with the file: the page loads it late, and the wait of the first test would pay for that.
+import '@/modules/payroll/paySettings/PaySections';
 import { SettingsRoutePage } from '@/modules/settings/SettingsRoutePage';
 import { renderScreen } from '@/test/fakeApi';
 import { checkDraft, parseCost } from './ticketPolicy';
@@ -25,7 +27,7 @@ function open({ at = `${PAGE}&policy=ticket`, extra = [], locale, people = PEOPL
   return { db, sent, ...renderScreen(<SettingsRoutePage />, { client, permissions: grantedPermissions(['payroll.run.read']), ...(locale ? { locale } : {}) }) };
 }
 const saved = (db: TicketsMock) => Object.assign(db.policy, { version: 4, pays: 'YEARLY', includes_family: true, max_family_members: 3 });
-const family = () => screen.findByRole('checkbox', { name: 'إضافة أفراد العائلة' });
+const family = () => screen.findByRole('switch', { name: 'إضافة أفراد العائلة' });
 const members = () => screen.getByRole('textbox', { name: /أقصى عدد من أفراد العائلة/ });
 const pays = () => screen.getByRole('combobox', { name: /تُدفع التذكرة/ });
 const save = () => screen.queryByRole('button', { name: 'حفظ' });
@@ -90,7 +92,7 @@ describe('the policy', () => {
     await user.keyboard(' ');
     await user.click(save()!);
     await waitFor(() => expect(members()).toHaveFocus());
-    expect(pays()).toHaveAccessibleDescription(/هذا الحقل مطلوب/);
+    expect(pays()).toHaveAccessibleDescription(/الحقل مطلوب/);
     await user.type(members(), '11{Enter}');
     expect(members()).toHaveAccessibleDescription(/لا يزيد العدد على 10/);
     await frame();
@@ -194,7 +196,7 @@ describe('the costs', () => {
     expect(amount()).toHaveValue('');
     expect(screen.getByRole('button', { name: 'تعديل تكلفة تذكرة: الهند' })).toBeDisabled();
     await user.keyboard('{Enter}');
-    expect(amount()).toHaveAccessibleDescription('هذا الحقل مطلوب.');
+    expect(amount()).toHaveAccessibleDescription('الحقل مطلوب');
     await user.keyboard('abc{Enter}');
     expect(amount()).toHaveAccessibleDescription(/اكتب مبلغًا بالريال/);
     await user.clear(amount());
@@ -251,7 +253,7 @@ describe('the costs', () => {
 });
 
 describe('both cards typed in', () => {
-  const inForm = (name: string) => within(screen.getByRole('checkbox', { name: 'إضافة أفراد العائلة' }).closest('form')!).getByRole('button', { name });
+  const inForm = (name: string) => within(screen.getByRole('switch', { name: 'إضافة أفراد العائلة' }).closest('form')!).getByRole('button', { name });
   const both = async (prepare: (db: TicketsMock) => void = saved) => {
     const api = open({ prepare });
     await family();

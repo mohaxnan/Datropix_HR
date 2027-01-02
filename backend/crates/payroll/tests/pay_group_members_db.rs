@@ -294,6 +294,16 @@ async fn who_leaves_is_told_only_to_who_may_know_it() {
         "month",
         "OUT_OF_RANGE",
     );
+    // q1048-3: nor does the number of people in the months of the landing page tell it.
+    for (who, next, later) in [(&w.hr, Some(2), Some(1)), (&reader, Some(2), None)] {
+        for (month, expected) in [("2027-01", next), ("2027-02", later)] {
+            let months = payroll::month_overview::overview(&w.module, &caller(who), None, month)
+                .await
+                .unwrap();
+            let row = months.items.iter().find(|one| one.pay_group_id == a);
+            assert_eq!(row.unwrap().people_count, expected, "{month}");
+        }
+    }
     w.db.drop_database().await;
 }
 

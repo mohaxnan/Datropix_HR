@@ -10,7 +10,7 @@
 //!
 //! **Outside the run.** The entry is recorded and shown ([`OutsideRunAmount`]), and that is all: the calculation leaves it out, so
 //! it is in no line of the payslip, not in gross, net, the bank file, the cost, the reports, or the wage that a limit, the social
-//! insurance or the end of service is counted on. Whether it was handed over is not recorded here, so nothing says it was paid.
+//! insurance or the end of service is counted on. That it was handed over is recorded apart ([`crate::outside_payments`]).
 
 use std::collections::HashMap;
 
@@ -20,7 +20,8 @@ use loans::types::{WayProblem, chosen_ways};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::calc::{OvertimeBasis, PayLine};
+use crate::calc::{CorrectedPayslip, OvertimeBasis, PayLine};
+use crate::entry_names::ready_type;
 use crate::item_base::OVERTIME;
 use crate::item_rules::LineFormula;
 use crate::item_settings::PaymentWay;
@@ -78,11 +79,19 @@ pub(crate) struct ItemWays {
 }
 
 impl ItemWays {
-    /// What every item has until somebody states something.
+    /// In the run: what an item has that is not ready.
     pub(crate) const BUILT_IN: ItemWays = ItemWays {
         way: PaymentWay::InRun,
         default: EntryPaymentWay::InRun,
     };
+
+    /// What an item has until somebody states something: a ready addition can start outside the run.
+    pub(crate) fn built_in(kind: EntryKind, code: &str) -> Self {
+        let ready = ready_type(code).filter(|_| kind == EntryKind::Addition);
+        ready.map_or(ItemWays::BUILT_IN, |ready| {
+            ItemWays::stored(ready.way, None)
+        })
+    }
 
     /// 400 `default_payment_way` NOT_ALLOWED when it is not one of the ways.
     pub(crate) fn of(way: PaymentWay, default: Option<EntryPaymentWay>) -> Result<Self, AppError> {
@@ -142,7 +151,7 @@ impl Ways {
             .get(code)
             .filter(|_| kind != EntryKind::Deduction)
             .copied()
-            .unwrap_or(ItemWays::BUILT_IN)
+            .unwrap_or_else(|| ItemWays::built_in(kind, code))
     }
 
     /// The way an entry of this item takes. 409 [`WAY_NOT_ALLOWED`].
@@ -189,13 +198,15 @@ pub(crate) async fn sheet_overtime_way(
     EntryPaymentWay::from_db(&way).ok_or_else(AppError::internal)
 }
 
-/// An addition that was recorded in the run and is paid outside it, or overtime that is. Not part of the payslip: in no line and
+/// An addition that was recorded in the run and is paid outside it, or overtime that is, also of a closed month that a later
+/// raise made dearer. Not part of the payslip: in no line and
 /// no total.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct OutsideRunAmount {
     /// The code of the addition; OVERTIME for all hours of this month that are paid by hand; the code of the line of an earlier
-    /// month for a later change of its overtime.
+    /// month for a later change of its overtime; SALARY_DIFFERENCE_yyyy_mm for what a salary change adds to the overtime of a
+    /// closed month.
     pub code: String,
     /// Its name when the run was calculated.
     pub name_ar: String,
@@ -203,6 +214,9 @@ pub struct OutsideRunAmount {
     pub name_en: String,
     /// Halalas. Below zero only for overtime of an earlier month: he got more by hand than is right now.
     pub amount: i64,
+    /// Only with SALARY_DIFFERENCE_yyyy_mm: the correction of the payslip of that month it comes with. Not sent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub correction: Option<CorrectedPayslip>,
     /// Only with OVERTIME: the minutes. Not sent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub minutes: Option<i64>,
@@ -223,6 +237,7 @@ impl OutsideRunAmount {
             name_en: line_label(OVERTIME, PayslipLanguage::En),
             code: line.code,
             amount: line.amount,
+            correction: None,
             minutes: line.quantity,
             overtime: line.overtime,
             formula: line.formula,
@@ -245,6 +260,7 @@ impl OutsideRunAmount {
                 .unwrap_or_else(|| printed(PayslipLanguage::En)),
             name_ar: name_ar.unwrap_or_else(|| printed(PayslipLanguage::Ar)),
             amount: entry.amount.map_or(0, kernel::Money::halalas),
+            correction: None,
             minutes: None,
             overtime: None,
             formula: None,

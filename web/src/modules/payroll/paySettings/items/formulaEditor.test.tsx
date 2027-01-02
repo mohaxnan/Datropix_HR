@@ -7,6 +7,8 @@ import { createMockApiClient } from '@/mocks/mockApiClient';
 import { createPayrollDb, createPayrollHandlers } from '@/mocks/payrollHandlers';
 import { createPeopleDb } from '@/mocks/peopleData';
 import { monthOf } from '@/modules/leave/leaveModel';
+// Loaded with the file: the page loads it late, and the wait of the first test would pay for that.
+import '@/modules/payroll/paySettings/PaySections';
 import { SettingsRoutePage } from '@/modules/settings/SettingsRoutePage';
 import { renderScreen } from '@/test/fakeApi';
 import type { FormulaPart } from '../../formula/formulaModel';
@@ -113,6 +115,25 @@ describe('the formula field', () => {
       },
     ]);
     expect(within(row('TRANSPORT')!).getAllByText('معادلة مخصصة').length).toBeGreaterThan(0);
+  });
+
+  it('has the keyboard again at once after a choice, so that the next key is not lost', async () => {
+    const api = setup();
+    const { user } = await open(api);
+    const form = await edit(user, 'TRANSPORT');
+    await user.selectOptions(way(form), 'معادلة مخصصة');
+    const input = await box(form);
+    for (const choose of [(search: HTMLElement) => fireEvent.keyDown(search, { key: 'Enter' }), () => fireEvent.click(within(form.getByRole('listbox')).getAllByRole('option')[0]!)]) {
+      // The list takes the letters as soon as it is open, and the field as soon as something is chosen: nothing is awaited in between.
+      fireEvent.click(form.getByRole('button', { name: /^إضافة متغير/ }));
+      const search = form.getByRole('combobox', { name: /^ابحث/ });
+      expect(search).toHaveFocus();
+      choose(search);
+      expect(input).toHaveFocus();
+    }
+    await waitFor(() => expect(form.queryByRole('listbox')).toBeNull());
+    expect(input).toHaveFocus();
+    expect(chips()).toHaveLength(2);
   });
 
   it('puts the cursor where it is pressed, and clears without asking', async () => {
@@ -479,7 +500,7 @@ describe('the form', () => {
     const api = setup();
     const { user } = await open(api);
     expect(within(row('BASIC')!).queryByRole('link')).toBeNull();
-    expect(within(row('HOUSING')!).queryByRole('switch')).toBeNull();
+    expect(within(row('HOUSING')!).getByRole('switch')).toBeChecked();
     expect(row('HOUSING')).toHaveTextContent('معادلة مخصصة');
     const form = await edit(user, 'HOUSING');
     expect(form.getByRole('textbox', { name: /الاسم \(بالعربية\)/ })).toBeDisabled();

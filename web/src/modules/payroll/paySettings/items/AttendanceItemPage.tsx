@@ -22,10 +22,13 @@ import { SettingsCard } from '../SettingsHead';
 import { BackLink, FORM_ID, FormHead, isFormAddress } from './ItemFormPage';
 import type { SettableGroups } from './ItemValueFields';
 import type { Said } from './ItemsCard';
+import { ExampleLine } from './ExampleLine';
 import { LeaveQuestion } from './LeaveQuestion';
+import { WayChoice } from './WayChoice';
+import { type AdditionWays, choosesWay, sameWays, statedWays, waysInForce } from './additionWays';
 import { switchEffects } from './attendanceEffects';
 import { type Stated, type Words, changeAttendanceItem, statedOf, useAttendanceItems, useGroupSource } from './attendanceItemChanges';
-import { type AttendanceCode, attendanceKind, groupItemsHref } from './itemPaths';
+import { type AttendanceCode, attendanceKind, groupItemsHref, hasLongRule } from './itemPaths';
 import { useTrouble } from './itemTrouble';
 import { MAX_DESCRIPTION } from './useItemForm';
 import { lineNames } from './lineNames';
@@ -41,6 +44,7 @@ const START_BASE: readonly FormulaPart[] = [{ type: 'VARIABLE', key: 'FULL_PACKA
 /** FORMULA: the base alone is written. WHOLE: overtime, all of its formula (T-0280 S3n). */
 type Way = 'AS_COMPANY' | 'FORMULA' | 'WHOLE';
 type Take = 'AS_COMPANY' | 'ON' | 'OFF';
+const NOTHING_TRIED = { base: false, take: false, text: false, paid: false };
 
 interface Props {
   code: AttendanceCode;
@@ -108,6 +112,7 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, o
   const [whole, setWhole] = useState<readonly FormulaPart[]>(opened.formula.parts);
   const [take, setTake] = useState<Take>(() => takeOf(statedOf(opened)));
   const [description, setDescription] = useState(opened.description ?? '');
+  const [paid, setPaid] = useState<AdditionWays | null>(() => statedWays(opened));
   /** The server refused the text. */
   const [refusedText, setRefusedText] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -116,7 +121,7 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, o
   /** What the server said about exactly these parts. */
   const [answer, setAnswer] = useState<{ key: string; problems: FormulaProblem[]; sentence?: FormulaCheck['sentence']; failed?: boolean } | null>(null);
   /** What tries without an answer have sent: it may be saved, so the screen alone says what is wanted. */
-  const tried = useRef({ base: false, take: false, text: false });
+  const tried = useRef(NOTHING_TRIED);
   /** Letters were dropped from the formula, perhaps by the very press on "save": what would be saved is not what he typed. */
   const dropped = useRef(false);
   const source = useGroupSource(group);
@@ -138,7 +143,8 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, o
   const text = description.trim();
   const textChanged = group === '' && text !== (item.description ?? '');
   const tooLong = textChanged && [...text].length > MAX_DESCRIPTION;
-  const unsaved = baseChanged || takeChanged || textChanged;
+  const paidChanged = choosesWay(item) && !sameWays(paid, statedWays(item));
+  const unsaved = baseChanged || takeChanged || textChanged || paidChanged;
   const home = groupItemsHref(kind, group);
   const guard = useLeaveGuard(unsaved || saving, home);
 
@@ -191,9 +197,11 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, o
     }
     if (!takeChanged && !tried.current.take) setTake(takeOf(statedOf(now)));
     if (!textChanged && !tried.current.text) setDescription(now.description ?? '');
+    if (!paidChanged && !tried.current.paid) setPaid(statedWays(now));
     setItem(now);
     const state = now.may_switch ? ` (${t(now.enabled ? 'paySettings.items.amount.takes.ON' : 'paySettings.items.amount.takes.OFF')})` : '';
-    trouble.setNotice(closed ? t('paySettings.items.amount.whole.closed', { now: sentenceOf(now) }) : t(doubt ? 'paySettings.items.amount.staleOwn' : `paySettings.items.amount.stale.${kind}`, { now: `${sentenceOf(now)}${state}` }));
+    const paidNow = sameWays(waysInForce(now), waysInForce(item)) ? '' : `${t('common.comma')}${t('paySettings.items.pay.nowPaid', { way: waysInForce(now).ways.map((one) => t(`paySettings.items.pay.way.${one}`)).join(t('paySettings.items.form.and')) })}`;
+    trouble.setNotice(closed ? t('paySettings.items.amount.whole.closed', { now: sentenceOf(now) }) : t(doubt ? 'paySettings.items.amount.staleOwn' : `paySettings.items.amount.stale.${kind}`, { now: `${sentenceOf(now)}${state}${paidNow}` }));
   }
 
   async function save(): Promise<'atField' | 'message' | 'closed'> {
@@ -203,13 +211,14 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, o
       formula: !baseChanged ? before.formula : way === 'WHOLE' ? whole : null,
       enabled: !switches ? before.enabled : take === 'AS_COMPANY' ? null : take === 'ON',
       ...(textChanged || tried.current.text ? { description: text } : {}),
+      ...(paidChanged || tried.current.paid ? { paid } : {}),
     };
     const outcome = await changeAttendanceItem(client, item, wanted, doubt);
     setSaving(false);
     setDoubt(outcome.kind === 'unknown');
-    if (outcome.kind === 'unknown') tried.current = { base: tried.current.base || baseChanged, take: tried.current.take || takeChanged, text: tried.current.text || textChanged };
+    if (outcome.kind === 'unknown') tried.current = { base: tried.current.base || baseChanged, take: tried.current.take || takeChanged, text: tried.current.text || textChanged, paid: tried.current.paid || paidChanged };
     if (outcome.kind === 'saved') {
-      end({ tone: 'success', text: t(!baseChanged && !takeChanged && !tried.current.base && !tried.current.take ? 'paySettings.items.done.saved' : code === 'DISCIPLINARY_DEDUCTION' ? 'paySettings.items.done.penaltiesAfter' : 'paySettings.items.done.recalculateHousing', { name: t(`line.${code}`) }) });
+      end({ tone: 'success', text: t(!baseChanged && !takeChanged && !paidChanged && !tried.current.base && !tried.current.take && !tried.current.paid ? 'paySettings.items.done.saved' : code === 'DISCIPLINARY_DEDUCTION' ? 'paySettings.items.done.penaltiesAfter' : 'paySettings.items.done.recalculateHousing', { name: t(`line.${code}`) }) });
       return 'closed';
     }
     if (outcome.kind === 'problems') {
@@ -223,7 +232,7 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, o
     }
     if (outcome.kind === 'stale' || outcome.kind === 'closed') {
       rebase(outcome.item, outcome.words);
-      tried.current = { base: false, take: false, text: false };
+      tried.current = NOTHING_TRIED;
     } else if (outcome.kind === 'refused' && outcome.failure.details.some(({ field }) => field === 'description')) {
       setRefusedText(true);
       return 'atField';
@@ -273,7 +282,11 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, o
   const byWhole = way === 'WHOLE' || (way === 'AS_COMPANY' && followed?.whole_formula === true);
   /** A whole formula is in force, and the company switched the writing of such formulas off. */
   const kept = byWhole && !mayWrite;
+  /** The way the group would follow; null: that of the company could not be read. */
+  const followedWays = company ? waysInForce(company) : item.payment_way_inherited ? waysInForce(item) : null;
   const ofFullWage = inForce !== undefined && sameParts(inForce, [{ type: 'VARIABLE', key: 'FULL_PACKAGE' }]);
+  /** What the example is worked out with; a whole formula that cannot be written now cannot be asked about either. */
+  const example = way === 'WHOLE' ? (mayWrite ? { formula: [...whole] } : null) : byWhole || !inForce ? null : { base: [...inForce] };
   const rules = code === 'OVERTIME' && can(PERMISSION.timeAttendanceRead) ? { href: TIME_PATHS.policies, text: t('paySettings.items.openPolicy') } : code === 'DISCIPLINARY_DEDUCTION' && can(PERMISSION.disciplineRuleManage) ? { href: '/discipline/table', text: t('paySettings.items.basis.DISCIPLINARY_DEDUCTION') } : rule && attendance?.readCodes.some(can) ? { href: `${attendance.href}?focus=${rule}`, text: t('paySettings.items.amount.rulesLink') } : null;
   return (
     <>
@@ -390,6 +403,7 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, o
           ) : followed ? (
             <FormulaSentence title={t('paySettings.items.value.companyFormula')} text={sentenceOf(followed)} />
           ) : null}
+          {example ? <ExampleLine code={code} written={example} ready={problems.length === 0} words={known.words} /> : null}
           {kept ? (
             <InlineMessage>
               <p>{t(way === 'WHOLE' ? 'paySettings.items.amount.whole.kept' : 'paySettings.items.amount.whole.keptCompany')}</p>
@@ -403,11 +417,29 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, o
           {baseChanged && !takeChanged && family !== 'PENALTY' ? <p role="status" className="text-sm">{t('paySettings.items.turn.reach.runs')}</p> : null}
           {family === 'OVERTIME' && way === 'AS_COMPANY' && !followed ? null : <InlineMessage>{t(`paySettings.items.amount.limit.${family !== 'OVERTIME' ? family : byWhole ? 'OVERTIME_WHOLE' : ofFullWage ? 'OVERTIME_FULL' : 'OVERTIME'}`)}</InlineMessage>}
         </SettingsCard>
-        {rules ? (
-          <SettingsCard id="item-rules" title={t(`paySettings.items.amount.rules.${family}`)} about={t(`paySettings.items.amount.rulesAbout.${family}`)}>
-            <Link href={rules.href} className="inline-flex items-center self-start text-sm underline underline-offset-4 hover:no-underline max-md:min-h-11">
-              {rules.text}
-            </Link>
+        {choosesWay(item) ? (
+          <SettingsCard id="item-payment" title={t('paySettings.items.pay.title')} about={t('paySettings.items.pay.questionOvertime')}>
+            <p className="text-sm font-medium">{group ? t('paySettings.items.amount.forGroup', { name: groupName }) : t('paySettings.items.amount.forCompany')}</p>
+            <WayChoice
+              value={paid}
+              company={followedWays}
+              start={followedWays ?? waysInForce(item)}
+              offered={{ offered_payment_ways: item.offered_payment_ways ?? [], payment_way: item.payment_way ?? 'IN_RUN' }}
+              forGroup={group !== ''}
+              overtime
+              disabled={saving}
+              onChange={setPaid}
+            />
+            {paidChanged && !baseChanged ? <p role="status" className="text-sm">{t('paySettings.items.turn.reach.runs')}</p> : null}
+          </SettingsCard>
+        ) : null}
+        {rules || hasLongRule(code) ? (
+          <SettingsCard id="item-rules" title={t(`paySettings.items.amount.rules.${family}`)} about={t(`paySettings.items.amount.rulesAbout.${hasLongRule(code) ? code : family}`)}>
+            {rules ? (
+              <Link href={rules.href} className="inline-flex items-center self-start text-sm underline underline-offset-4 hover:no-underline max-md:min-h-11">
+                {rules.text}
+              </Link>
+            ) : null}
           </SettingsCard>
         ) : null}
       </form>

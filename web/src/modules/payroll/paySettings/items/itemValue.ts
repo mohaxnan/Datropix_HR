@@ -83,11 +83,14 @@ const differs = (now: Choice, saved: Choice) => now.way !== saved.way || (now.wa
  */
 const onNewer = (setting: PayItemSetting, choice: Choice): Partial<Scope> => ({ setting, choice: isBeyondField(choice.parts) ? { ...choice, parts: choiceOf(setting).parts } : choice });
 
-/** What is stated after the change; the switch stays as it is. A group states its own one again: left out it would follow the company from then on. */
+/**
+ * What is stated after the change; the switch stays as it is. A pay group always states the one of an addition or a deduction, also
+ * while it is locked: left out it is refused. An allowance has none there.
+ */
 function inputOf(setting: PayItemSetting, { way, parts, paid }: Choice): PayItemSettingInput {
   return {
     expected_version: setting.version,
-    ...(!setting.pay_group_id ? { enabled: setting.enabled } : setting.may_switch ? { enabled: setting.enabled_inherited ? null : setting.enabled } : {}),
+    ...(!setting.pay_group_id ? { enabled: setting.enabled } : setting.kind === 'ALLOWANCE' ? {} : { enabled: setting.enabled_inherited ? null : setting.enabled }),
     ...(setting.kind === 'ADDITION' ? waysInput(paid) : { payment_way: setting.payment_way_inherited ? null : setting.payment_way }),
     calculation: way === 'AS_COMPANY' || way === '' ? null : way,
     formula: way === 'FORMULA' ? [...parts] : null,

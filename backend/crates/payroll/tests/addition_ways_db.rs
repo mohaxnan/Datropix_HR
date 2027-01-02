@@ -247,6 +247,9 @@ async fn an_addition_outside_the_run_is_shown_and_counted_nowhere() {
     tx.rollback().await.unwrap();
     assert_eq!(facts["outside_run_people"], 2);
     assert_eq!(facts["outside_run_total"], 20_001);
+    // Only when there is an excess.
+    assert!(facts.get("outside_run_excess").is_none());
+    assert!(facts.get("outside_run_excess_people").is_none());
     assert_eq!(facts["net_total"], last.net_total.halalas());
     assert_eq!(
         slip.lines
@@ -641,6 +644,8 @@ async fn the_ready_additions_and_an_own_one_of_the_same_name() {
             "ADD_READY_RAMADAN",
             "ADD_READY_EID",
             "ADD_READY_TRIP_EXPENSES",
+            "ADD_READY_BUSINESS_TRIP",
+            "ADD_READY_EXPENSE_CLAIM",
             "ALLOWANCE_DIFFERENCE",
             "PRIOR_UNDERPAYMENT",
             "OTHER_ADDITION",
@@ -682,7 +687,7 @@ async fn the_ready_additions_and_an_own_one_of_the_same_name() {
         .unwrap();
     assert_eq!(
         (column.name_ar.as_str(), column.name_en.as_str()),
-        ("مكافأة العيد", "Eid bonus")
+        ("بدل العيد", "Eid bonus")
     );
 
     // Another company, with the name from before this release.
@@ -707,7 +712,7 @@ async fn the_ready_additions_and_an_own_one_of_the_same_name() {
         .map(|item| item.code.as_str())
         .collect();
     assert_eq!(named, [own.as_str()]);
-    assert_eq!(theirs.len(), 13);
+    assert_eq!(theirs.len(), 15);
     let offered = offered(&b, None).await;
     assert!(offered.iter().all(|one| one.code != "ADD_READY_RAMADAN"));
     let run = b.open(b.default_group().await, MONTH).await;
@@ -735,7 +740,7 @@ async fn the_ready_additions_and_an_own_one_of_the_same_name() {
     .unwrap();
     tx.commit().await.unwrap();
     let theirs = additions(&b).await;
-    assert_eq!(theirs.len(), 13);
+    assert_eq!(theirs.len(), 15);
     assert!(theirs.iter().any(|item| item.code == eid));
     assert!(theirs.iter().all(|item| item.code != "ADD_READY_EID"));
     let typed = RunEntryInput {

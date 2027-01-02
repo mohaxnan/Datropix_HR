@@ -9,6 +9,9 @@ import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { FormDialog, Notice, usePick } from '@/modules/approvals/approvalsUi';
+import { AmountsSection } from './adjust/AmountsSection';
+import { EntriesSection } from './adjust/EntriesSection';
+import { RemarksSection } from './adjust/RemarksSection';
 import { TerminationSelect, eosFieldErrors } from './EosCalculatorPage';
 import { ExitCasePlan } from '@/modules/tasks/exitPlans/ExitCasePlan';
 import { EosCustodySection } from './EosCustodySection';
@@ -16,17 +19,24 @@ import { EosExitLinesSection } from './EosExitLinesSection';
 import { eosApi } from './eosApi';
 import {
   type CalculatorErrors,
+  custodyFormOf,
+  exitLinesFormOf,
   exitLinesOf,
   isBothLinesUnconfirmed, isLoanPayoutInPayroll,
+  isRulesBelowLaw,
   isConfirmationOutdated,
   isCustodyOutstanding,
+  isEditOutdated,
   settlementActions,
   wageRefusal,
 } from './eosModel';
 import type { Settlement, SettlementDocument, TerminationType } from './eosTypes';
+import { PaymentBadge, PaymentSection } from './payment/PaymentSection';
+import { SentBack } from './SentBack';
 import { EosBreakdown, SettlementStatusBadge, useServiceText } from './eosUi';
 import { EOS_PATHS } from './paths';
 import { useEosTranslation } from './useEosTranslation';
+import { useOwnSettlement } from './useOwnSettlement';
 
 /**
  * `/eos/settlements/<id>` — one settlement: status and actions (recalculate / change terms, send for
@@ -37,22 +47,40 @@ export function EosSettlementPage({ id }: { id: string }) {
   const client = useApiClient();
   const load = useApiLoad(() => eosApi.document(client, id), [client, id]);
   const [local, setLocal] = useState<Settlement | null>(null);
+  // Nobody prepares, changes or sends his own settlement: what is offered waits until that is known.
+  const own = useOwnSettlement(load.state.status === 'ready' ? load.state.data.settlement.employee_id : null);
 
-  if (load.state.status === 'loading') return <LoadingState lines={10} />;
+  if (load.state.status === 'loading' || (load.state.status === 'ready' && own === 'unknown')) return <LoadingState lines={10} />;
   if (load.state.status === 'failed') return <ApiFailureState failure={load.state.failure} onRetry={load.reload} />;
   const doc = load.state.data;
   const settlement = local && local.id === doc.settlement.id ? local : doc.settlement;
-  return <SettlementView doc={doc} settlement={settlement} onChange={setLocal} />;
+  return (
+    <SettlementView
+      doc={doc}
+      settlement={settlement}
+      own={own === 'own'}
+      onChange={setLocal}
+      onReload={() => {
+        setLocal(null);
+        load.reload();
+      }}
+    />
+  );
 }
 
 function SettlementView({
   doc,
   settlement,
+  own,
   onChange,
+  onReload,
 }: {
   doc: SettlementDocument;
   settlement: Settlement;
+  /** It is the reader's own, and he is not the account owner. */
+  own: boolean;
   onChange: (settlement: Settlement) => void;
+  onReload: () => void;
 }) {
   const { t } = useEosTranslation();
   const client = useApiClient();
@@ -64,10 +92,12 @@ function SettlementView({
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const [notice, setNotice] = useState<string | null>(isNew ? t('detail.saved') : null);
-  const [dialog, setDialog] = useState<'terms' | 'cancel' | null>(null);
+  const [dialog, setDialog] = useState<'terms' | 'cancel' | 'send' | null>(null);
   const [custodyBlocked, setCustodyBlocked] = useState(false);
   const [confirmationOutdated, setConfirmationOutdated] = useState(false);
   const [loanBlocked, setLoanBlocked] = useState(false);
+  const [rulesBlocked, setRulesBlocked] = useState(false);
+  const [editBlocked, setEditBlocked] = useState(false);
   const [wageBlocked, setWageBlocked] = useState<ReturnType<typeof wageRefusal>>(null);
   const custodyHeading = useRef<HTMLHeadingElement | null>(null);
   // The exit lines (T-0152 S2): why sending stopped, a change not saved yet, and what the last save changed.
@@ -78,7 +108,9 @@ function SettlementView({
 
   const s = settlement;
   const name = pick(doc.employee.full_name_ar, doc.employee.full_name_en) || t('common.unknownEmployee');
-  const actions = permissions.can(PERMISSION.eosManage) ? settlementActions(s.status) : [];
+  const mayChange = permissions.can(PERMISSION.eosManage) && !own;
+  const actions = mayChange ? settlementActions(s.status) : [];
+  const editable = s.status === 'DRAFT' && mayChange;
   const draft = s.status !== 'CONFIRMED';
 
   function jumpTo(target: typeof custodyHeading) {
@@ -103,7 +135,8 @@ function SettlementView({
     requestAnimationFrame(jumpToExitLines);
   }
 
-  async function submit() {
+  /** The last word before it is sent: nothing can be changed while it is being approved. */
+  function askToSend() {
     setNotice(null);
     setExitNotice(null);
     if (exitDirty) {
@@ -113,12 +146,19 @@ function SettlementView({
       return;
     }
     setExitBlocked(null);
+    setDialog('send');
+  }
+
+  async function submit() {
+    setDialog(null);
     setBusy(true);
     setFailure(null);
     setCustodyBlocked(false);
     setConfirmationOutdated(false);
     setLoanBlocked(false);
+    setRulesBlocked(false);
     setWageBlocked(null);
+    setEditBlocked(false);
     const outcome = await callApi(() => eosApi.submit(client, s.id));
     if (outcome.ok) {
       setBusy(false);
@@ -145,6 +185,14 @@ function SettlementView({
       setWageBlocked(wage);
       return;
     }
+    if (isEditOutdated(outcome.failure)) {
+      setEditBlocked(true);
+      return;
+    }
+    if (isRulesBelowLaw(outcome.failure)) {
+      setRulesBlocked(true);
+      return;
+    }
     if (isLoanPayoutInPayroll(outcome.failure)) {
       setLoanBlocked(true);
       return;
@@ -157,6 +205,33 @@ function SettlementView({
     setFailure(outcome.failure);
   }
 
+  /** It was calculated again: what was said about the old amounts is over. */
+  function recalculated(next: Settlement) {
+    onChange(next);
+    setExitBlocked(null);
+    setExitNotice(null);
+    setWageBlocked(null);
+    setEditBlocked(false);
+    setConfirmationOutdated(false);
+  }
+
+  const byHand = {
+    settlement: s,
+    editable,
+    onOpen: () => {
+      setNotice(null);
+      setExitNotice(null);
+    },
+    onChange,
+    onDone: (next: Settlement, said: string) => {
+      onChange(next);
+      setFailure(null);
+      setEditBlocked(false);
+      setNotice(said);
+    },
+    onReload,
+  };
+
   return (
     <>
       <div className="mb-4 flex flex-col gap-3 print:hidden">
@@ -165,6 +240,7 @@ function SettlementView({
         </Link>
         <div className="flex flex-wrap items-center gap-2">
           <SettlementStatusBadge status={s.status} />
+          <PaymentBadge settlement={s} />
           <div className="ms-auto flex flex-wrap gap-2">
             {actions.includes('recalculate') ? (
               <Button type="button" variant="outline" disabled={busy} onClick={() => setDialog('terms')}>
@@ -183,7 +259,7 @@ function SettlementView({
               {t('detail.print')}
             </Button>
             {actions.includes('submit') ? (
-              <Button type="button" disabled={busy} onClick={() => void submit()}>
+              <Button type="button" disabled={busy} onClick={askToSend}>
                 <SendIcon aria-hidden="true" />
                 {busy ? t('detail.submitting') : t('detail.submit')}
               </Button>
@@ -211,6 +287,18 @@ function SettlementView({
             {t(`detail.wageRefused.${wageBlocked}`)}
           </InlineMessage>
         ) : null}
+        {editBlocked ? (
+          <InlineMessage tone="danger" role="alert">
+            {/* The refusal stored nothing: a draft from before shows the new amount only once it is calculated again. */}
+            {t(s.warnings.includes('EDIT_OUTDATED') ? 'adjust.amounts.refused' : 'adjust.amounts.refusedRecalculate')}
+          </InlineMessage>
+        ) : null}
+        {rulesBlocked ? (
+          <InlineMessage tone="danger" role="alert">
+            {/* A draft from before says which value only once it is calculated again. */}
+            {t(s.warnings.includes('RULES_BELOW_LAW') ? 'rulesBelowLaw.refused' : 'rulesBelowLaw.refusedRecalculate')}
+          </InlineMessage>
+        ) : null}
         {loanBlocked ? (
           <InlineMessage tone="danger" role="alert">
             {t('warning.LOAN_PAYOUT_IN_PAYROLL')}
@@ -236,22 +324,45 @@ function SettlementView({
             {t('warning.CUSTODY_CHANGED')}
           </InlineMessage>
         ) : null}
-        {s.status === 'PENDING_APPROVAL' && s.approval_request_id ? (
-          <InlineMessage tone="info">
-            {t('detail.waiting')}{' '}
-            <Link href={`/requests/${s.approval_request_id}`} className="underline underline-offset-4">
-              {t('detail.openRequest')}
-            </Link>
-          </InlineMessage>
+        {/* Sent, or sent and come back: who refused it and in which words (T-0290 W4). */}
+        {s.approval_request_id && (s.status === 'DRAFT' || s.status === 'PENDING_APPROVAL') ? (
+          <SentBack
+            settlement={s}
+            requestId={s.approval_request_id}
+            otherwise={
+              s.status === 'PENDING_APPROVAL' ? (
+                <InlineMessage tone="info">
+                  {t('detail.waiting')}{' '}
+                  <Link href={`/requests/${s.approval_request_id}`} className="underline underline-offset-4">
+                    {t('detail.openRequest')}
+                  </Link>
+                </InlineMessage>
+              ) : null
+            }
+          />
         ) : null}
-        {s.status === 'DRAFT' ? <InlineMessage tone="info">{t('detail.draftHint')}</InlineMessage> : null}
+        {s.status === 'DRAFT' && own && permissions.can(PERMISSION.eosManage) ? <InlineMessage tone="info">{t('adjust.own')}</InlineMessage> : null}
+        {s.status === 'DRAFT' && !own ? <InlineMessage tone="info">{t('detail.draftHint')}</InlineMessage> : null}
         {s.status === 'CANCELLED' ? <InlineMessage tone="warning">{t('detail.cancelledHint')}</InlineMessage> : null}
+        <PaymentSection
+          settlement={s}
+          name={name}
+          onOpen={() => setNotice(null)}
+          onChange={onChange}
+          onDone={(next, said) => {
+            onChange(next);
+            setFailure(null);
+            setNotice(said);
+          }}
+          onReload={onReload}
+        />
         {/* The exit lines (T-0152 S2): notice debt, notice pay, Art. 77 compensation, confirmed by HR. */}
         {s.status !== 'CANCELLED' && exitLinesOf(s).shown ? (
           <EosExitLinesSection
-            key={`exit-${s.id}-${s.calculated_at}-${s.status}`}
+            // Only what it shows makes it start again: an amount or a remark saved elsewhere on the page keeps what was ticked here.
+            key={`exit-${s.id}-${s.status}-${JSON.stringify([exitLinesFormOf(s), exitLinesOf(s), confirmationOutdated])}`}
             settlement={s}
-            editable={s.status === 'DRAFT' && permissions.can(PERMISSION.eosManage)}
+            editable={editable}
             outdated={confirmationOutdated}
             headingRef={exitHeading}
             onDirtyChange={setExitDirty}
@@ -269,9 +380,9 @@ function SettlementView({
         {/* Un-returned custody (T-0125): charged or waived before the settlement can be sent. */}
         {s.status !== 'CANCELLED' ? (
           <EosCustodySection
-            key={`${s.id}-${s.calculated_at}-${s.status}`}
+            key={`${s.id}-${s.status}-${JSON.stringify([custodyFormOf(s), s.custody])}`}
             settlement={s}
-            editable={s.status === 'DRAFT' && permissions.can(PERMISSION.eosManage)}
+            editable={editable}
             headingRef={custodyHeading}
             onSaved={(next) => {
               onChange(next);
@@ -281,8 +392,17 @@ function SettlementView({
             }}
           />
         ) : null}
+        {/* What HR does by hand (T-0290 S-G): other amounts, additions, deductions, remarks. */}
+        {s.status !== 'CANCELLED' ? (
+          <>
+            <AmountsSection {...byHand} onRecalculated={recalculated} />
+            <EntriesSection {...byHand} />
+            <RemarksSection {...byHand} />
+          </>
+        ) : null}
       </div>
 
+      {s.status !== 'CANCELLED' ? <p className="mx-auto mb-4 max-w-3xl text-sm text-muted-foreground print:hidden">{t('detail.lastSalary')}</p> : null}
       {draft ? (
         <InlineMessage tone="warning" role="status" className="mb-4">
           {t('detail.provisional')}
@@ -354,7 +474,8 @@ function SettlementView({
         </section>
 
         <footer className="border-t border-border pt-3 text-xs text-muted-foreground">
-          {t('doc.footer', { date: dates.civil(s.rules_effective_from) })}
+          {/* An amount somebody set is not what the law and the rules give (q1092-1). */}
+          {t(s.award_edit || s.leave_edit ? 'doc.footerSet' : 'doc.footer', { date: dates.civil(s.rules_effective_from) })}
         </footer>
       </article>
 
@@ -366,18 +487,27 @@ function SettlementView({
           settlement={s}
           onClose={() => setDialog(null)}
           onDone={(next) => {
-            onChange(next);
+            recalculated(next);
             setDialog(null);
-            setExitBlocked(null);
-            setExitNotice(null);
             setNotice(t('detail.recalculated'));
-            setWageBlocked(null);
-            if (confirmationOutdated) {
-              // The new amounts are confirmed next: take HR there.
-              setConfirmationOutdated(false);
-              requestAnimationFrame(jumpToExitLines);
-            }
+            // The new amounts are confirmed next: take HR there.
+            if (confirmationOutdated) requestAnimationFrame(jumpToExitLines);
           }}
+        />
+      ) : null}
+      {dialog === 'send' ? (
+        <FormDialog
+          title={t('detail.sendTitle')}
+          description={t('detail.sendHint')}
+          saving={false}
+          failure={null}
+          hasErrors={false}
+          onClose={() => setDialog(null)}
+          onSubmit={() => {
+            void submit();
+            return false;
+          }}
+          submitLabel={t('detail.sendConfirm')}
         />
       ) : null}
       {dialog === 'cancel' ? (
@@ -479,7 +609,7 @@ function CancelDialog({ settlement, onClose, onDone }: { settlement: Settlement;
   return (
     <FormDialog
       title={t('detail.cancelTitle')}
-      description={t('detail.cancelHint')}
+      description={`${t('detail.cancelHint')} ${t(settlement.exit ? 'detail.cancelExit' : 'detail.cancelPerson')}`}
       saving={saving}
       failure={failure}
       hasErrors={false}

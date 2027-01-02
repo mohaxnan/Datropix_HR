@@ -155,7 +155,7 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
   }
 
   const settled = (result: EarlySettlement, problem: FileResult | null, changed: boolean) => saved(result.loan, doneText.settled(result, problem, 'inFile', changed), problem || changed ? 'warning' : undefined);
-  const forgiven = (result: LoanForgiving, changed: boolean, held: readonly number[]) => saved(result.loan, doneText.forgiven(held, result, changed), changed ? 'warning' : undefined);
+  const forgiven = (result: LoanForgiving, changed: boolean, held: readonly number[]) => saved(result.loan, doneText.forgiven(held, result, changed && 'otherReason'), changed ? 'warning' : undefined);
   const paidOut = (next: Loan) => saved(next, doneText.paidOut(loan, next));
   const wayChanged = (next: Loan) => saved(next, doneText.wayChanged(loan, next));
 

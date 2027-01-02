@@ -70,6 +70,8 @@ export function useEntryNames(kind: EntryKind, typed: string, labelOf: (code: st
     failed: answer !== null && answer.kind === kind && answer.q === q && answer.group === group && answer.list === null,
     /** Reads the names again: what was known of one is no longer so. */
     again: () => setVisit((n) => n + 1),
+    /** Another number each time they are read again. */
+    visit,
     /** The same name exists for the other kind: the two stay apart. */
     otherKind: settled ? current.list.other_kind : null,
   };

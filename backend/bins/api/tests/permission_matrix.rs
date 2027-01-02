@@ -377,15 +377,21 @@ const MONTH_ORDER_ELSEWHERE: [(&str, &str); 4] = [
 /// T-0278 S0: a salary change needs the version read just before it, so one body fits one caller only. Every default role
 /// (owner, hr_admin and hr_officer allowed through `people.employee.write` + `payroll.run.read`; manager, employee 403)
 /// and another company (404) are in crates/payroll tests/salary_db.rs.
-const SALARY_CHANGE_ELSEWHERE: [(&str, &str); 1] =
-    [("POST", "/v1/payroll/employees/{employee_id}/salary-changes")];
+const SALARY_CHANGE_ELSEWHERE: [(&str, &str); 2] = [
+    ("POST", "/v1/payroll/employees/{employee_id}/salary-changes"),
+    (
+        "POST",
+        "/v1/payroll/employees/{employee_id}/salary-changes/preview",
+    ),
+];
 
-/// T-0280 S2: a name exists once, and a deleted item is gone, so one request fits one caller only. Every default role (owner,
+/// T-0280 S2: a name exists once, and a deleted item is gone or waits to be put back once, so one request fits one caller only. Every default role (owner,
 /// hr_admin allowed through `payroll.component.manage`; hr_officer, manager, employee 403) and another company (404) are in
 /// crates/payroll tests/pay_items_db.rs.
-const PAY_ITEMS_ELSEWHERE: [(&str, &str); 2] = [
+const PAY_ITEMS_ELSEWHERE: [(&str, &str); 3] = [
     ("POST", "/v1/payroll/pay-items"),
     ("DELETE", "/v1/payroll/pay-items/{kind}/{code}"),
+    ("POST", "/v1/payroll/pay-items/{kind}/{code}/restore"),
 ];
 
 /// T-0282: the version that was read fits one change only. Every default role (owner, hr_admin allowed through
@@ -405,6 +411,13 @@ const TRIP_POLICIES_ELSEWHERE: [(&str, &str); 5] = [
     ("PUT", "/v1/payroll/trip-policies/{policy_id}"),
     ("DELETE", "/v1/payroll/trip-policies/{policy_id}"),
     ("POST", "/v1/payroll/trip-cities"),
+];
+
+/// T-0285: as the trip policies. In crates/payroll tests/hour_policies_db.rs.
+const HOUR_POLICIES_ELSEWHERE: [(&str, &str); 3] = [
+    ("POST", "/v1/payroll/hour-policies"),
+    ("PUT", "/v1/payroll/hour-policies/{policy_id}"),
+    ("DELETE", "/v1/payroll/hour-policies/{policy_id}"),
 ];
 
 /// T-0279 S4: a name exists once, and a deleted type is gone, so one request fits one caller only. Who may (owner, hr_admin;
@@ -890,6 +903,12 @@ struct EosIds {
     exit_employee: Uuid,
     /// T-0152: a DRAFT exit case of another employee: cancel.
     exit_to_cancel: Uuid,
+    /// T-0290 S-H: an exit case under way whose employee owes the company: close.
+    exit_to_close: Uuid,
+    /// T-0290 S-G: the calculated award of `draft`, and its entry and remark (version 1).
+    award: kernel::Money,
+    entry: Uuid,
+    remark: Uuid,
 }
 
 #[derive(Clone, Copy)]
@@ -923,6 +942,8 @@ struct PayrollIds {
     /// LOCKED (2026-03), the employee's payment recorded.
     paid: Uuid,
     paid_payslip: Uuid,
+    /// T-0280 S3m-3: both runs have an amount outside the run; in `paid` it is recorded as paid by hand.
+    paid_by_hand: Uuid,
     /// T-0229: a court decision of somebody else, to end.
     court_decision: Uuid,
     /// T-0244 S7: an open salary hold of that other employee (from 2030-01, so no run is touched), to release.
@@ -2052,6 +2073,7 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
         unpaid_payslip,
         paid,
         paid_payslip,
+        paid_by_hand,
         court_decision,
         salary_hold,
         salary_holder,
@@ -2279,6 +2301,21 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
                 "payslip_sharing": {"enabled": true, "share_after_days": null, "email": true},
                 "expected_version": 1,
             })),
+            ADMINS,
+        ),
+        // T-0288: the cut-off day looked at, and the window of a month without any set (null), so nothing changes.
+        case(
+            "GET",
+            "/v1/payroll/pay-groups/{pay_group_id}/settings/cutoff-preview",
+            format!("/v1/payroll/pay-groups/{pay_group}/settings/cutoff-preview?day=25"),
+            None,
+            HR,
+        ),
+        case(
+            "PUT",
+            "/v1/payroll/pay-groups/{pay_group_id}/windows/{month}",
+            format!("/v1/payroll/pay-groups/{pay_group}/windows/2000-01"),
+            Some(json!({"to": null, "expected_version": 1})),
             ADMINS,
         ),
         // T-0229: what stops the sending, the consent (null = none, so nothing changes), court decisions.
@@ -2648,6 +2685,20 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
         ),
         case(
             "GET",
+            "/v1/payroll/hour-policies",
+            "/v1/payroll/hour-policies".to_owned(),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/hour-policies/employees",
+            "/v1/payroll/hour-policies/employees".to_owned(),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
             "/v1/payroll/trip-cities",
             "/v1/payroll/trip-cities".to_owned(),
             None,
@@ -2824,6 +2875,31 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
                 "payslips": [{"payslip_id": paid_payslip, "expected_version": 5}],
                 "reason": "Synthetic reason", "idempotency_key": Uuid::now_v7()
             })),
+            ADMINS,
+        ),
+        // T-0280 S3m-3: what was paid by hand outside a locked run.
+        case(
+            "GET",
+            "/v1/payroll/runs/{run_id}/outside-payments",
+            format!("/v1/payroll/runs/{unpaid}/outside-payments"),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/payroll/runs/{run_id}/outside-payments/record",
+            format!("/v1/payroll/runs/{unpaid}/outside-payments/record"),
+            Some(json!({
+                "items": [{"employee_id": employee, "code": "ADD_READY_BUSINESS_TRIP", "expected_amount": 40_000}],
+                "paid_on": "2026-04-28", "idempotency_key": Uuid::now_v7()
+            })),
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/payroll/runs/{run_id}/outside-payments/take-back",
+            format!("/v1/payroll/runs/{paid}/outside-payments/take-back"),
+            Some(json!({ "payment_ids": [paid_by_hand], "reason": "Synthetic reason" })),
             ADMINS,
         ),
         case(
@@ -3116,6 +3192,25 @@ async fn payroll_ids(
             .await
             .unwrap()
             .id;
+        // T-0280 S3m-3: an amount he gets by hand outside the run.
+        let trip = payroll::runs::RunEntryInput {
+            employee_id,
+            kind: payroll::runs::EntryKind::Addition,
+            code: Some("ADD_READY_BUSINESS_TRIP".into()),
+            name_ar: None,
+            name_en: None,
+            amount: Some(kernel::Money::from_halalas(40_000)),
+            overtime_minutes: None,
+            days: None,
+            note: None,
+            idempotency_key: None,
+            consent_on: None,
+            payment_way: None,
+            reason: None,
+        };
+        payroll::runs::add_entry(&module, &as_owner, &meta, id, &trip)
+            .await
+            .unwrap();
         payroll::runs::calculate_run(&module, &as_owner, &meta, id)
             .await
             .unwrap();
@@ -3142,6 +3237,25 @@ async fn payroll_ids(
     let [(unpaid, unpaid_payslip), (paid, paid_payslip)] = locked[..] else {
         panic!("two locked runs");
     };
+    let by_hand = payroll::outside_payments::record(
+        &module,
+        &as_owner,
+        &meta,
+        paid,
+        &payroll::outside_payments::OutsidePaymentInput {
+            items: vec![payroll::outside_payments::OutsidePaymentTarget {
+                employee_id,
+                code: "ADD_READY_BUSINESS_TRIP".into(),
+                expected_amount: kernel::Money::from_halalas(40_000),
+            }],
+            paid_on: kernel::CivilDate::from_ymd(2026, 3, 30).unwrap(),
+            reference: None,
+            idempotency_key: Uuid::now_v7(),
+        },
+    )
+    .await
+    .unwrap();
+    let paid_by_hand = by_hand.items[0].payment.as_ref().unwrap().id;
     payroll::payments::record(
         &module,
         &as_owner,
@@ -3294,6 +3408,7 @@ async fn payroll_ids(
         unpaid_payslip,
         paid,
         paid_payslip,
+        paid_by_hand,
         court_decision,
         salary_hold,
         salary_holder: other,
@@ -3366,6 +3481,10 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
         exit_case,
         exit_employee,
         exit_to_cancel,
+        exit_to_close,
+        award,
+        entry,
+        remark,
     } = fixture.eos;
     // Today in Saudi Arabia (the payment date may not be in the future).
     let today = (chrono::Utc::now() + chrono::TimeDelta::hours(3)).date_naive();
@@ -3628,12 +3747,48 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
             Some(json!({"effective_from": "2031-01-01", "rules": rules})),
             ADMINS,
         ),
+        // T-0290 S-C: nothing is stated, so nothing changes.
+        case(
+            "GET",
+            "/v1/eos/settlement-settings",
+            "/v1/eos/settlement-settings".into(),
+            None,
+            HR,
+        ),
+        case(
+            "PUT",
+            "/v1/eos/settlement-settings",
+            "/v1/eos/settlement-settings".into(),
+            Some(
+                json!({"final_needs_sheet": false, "leave_needs_sheet": false, "advance_min_days": null,
+                        "expected_version": 0}),
+            ),
+            ADMINS,
+        ),
+        case(
+            "PUT",
+            "/v1/eos/settlement-settings/groups/{pay_group_id}",
+            format!(
+                "/v1/eos/settlement-settings/groups/{}",
+                fixture.payroll.pay_group
+            ),
+            Some(json!({"basis": "FULL", "allowance_codes": [], "expected_version": 0})),
+            ADMINS,
+        ),
         case(
             "GET",
             "/v1/eos/settlements",
             "/v1/eos/settlements".into(),
             None,
             HR,
+        ),
+        // T-0290 S-D.
+        case(
+            "GET",
+            "/v1/eos/settlements/xlsx",
+            "/v1/eos/settlements/xlsx?status=DRAFT,CONFIRMED&sort=EMPLOYEE".into(),
+            None,
+            ADMINS,
         ),
         case(
             "POST",
@@ -3658,6 +3813,85 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
             format!("/v1/eos/settlements/{draft}/document"),
             None,
             HR,
+        ),
+        // T-0290 S-G: what somebody puts into a draft by hand. Before the recalculation: the award is the one that was read.
+        case(
+            "GET",
+            "/v1/eos/settlements/{settlement_id}/items",
+            format!("/v1/eos/settlements/{draft}/items?kind=ADDITION"),
+            None,
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/eos/settlements/{settlement_id}/entries",
+            format!("/v1/eos/settlements/{draft}/entries"),
+            Some(json!({
+                "kind": "ADDITION", "code": "BONUS", "amount": 1_000, "idempotency_key": Uuid::now_v7()
+            })),
+            ADMINS,
+        ),
+        case(
+            "PUT",
+            "/v1/eos/settlements/{settlement_id}/entries/{entry_id}",
+            format!("/v1/eos/settlements/{draft}/entries/{entry}"),
+            Some(json!({"amount": 2_000, "expected_version": 1})),
+            ADMINS,
+        ),
+        case(
+            "DELETE",
+            "/v1/eos/settlements/{settlement_id}/entries/{entry_id}",
+            format!("/v1/eos/settlements/{draft}/entries/{entry}?expected_version=2"),
+            None,
+            ADMINS,
+        ),
+        case(
+            "PUT",
+            "/v1/eos/settlements/{settlement_id}/amounts",
+            format!("/v1/eos/settlements/{draft}/amounts"),
+            Some(json!({
+                "part": "AWARD", "amount": award.halalas() + 1, "seen_calculated": award,
+                "reason": "Synthetic matrix reason"
+            })),
+            ADMINS,
+        ),
+        // Back to the calculated amount, so that the draft is sent below after its recalculation.
+        case(
+            "PUT",
+            "/v1/eos/settlements/{settlement_id}/amounts",
+            format!("/v1/eos/settlements/{draft}/amounts"),
+            Some(json!({
+                "part": "AWARD", "amount": null, "seen_calculated": award, "reason": "Synthetic matrix reason"
+            })),
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/eos/settlements/{settlement_id}/amounts",
+            format!("/v1/eos/settlements/{draft}/amounts"),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/eos/settlements/{settlement_id}/remarks",
+            format!("/v1/eos/settlements/{draft}/remarks"),
+            Some(json!({"body": "Synthetic remark", "idempotency_key": Uuid::now_v7()})),
+            ADMINS,
+        ),
+        case(
+            "PUT",
+            "/v1/eos/settlements/{settlement_id}/remarks/{remark_id}",
+            format!("/v1/eos/settlements/{draft}/remarks/{remark}"),
+            Some(json!({"body": "Synthetic remark", "expected_version": 1})),
+            ADMINS,
+        ),
+        case(
+            "DELETE",
+            "/v1/eos/settlements/{settlement_id}/remarks/{remark_id}",
+            format!("/v1/eos/settlements/{draft}/remarks/{remark}?expected_version=2"),
+            None,
+            ADMINS,
         ),
         case(
             "POST",
@@ -3773,6 +4007,15 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
             "/v1/eos/exit-cases/{case_id}/cancel",
             format!("/v1/eos/exit-cases/{exit_to_cancel}/cancel"),
             Some(json!({"version": 1, "reason": "DECIDED_OTHERWISE"})),
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/eos/exit-cases/{case_id}/close",
+            format!("/v1/eos/exit-cases/{exit_to_close}/close"),
+            Some(
+                json!({"version": 2, "reason": "RECEIVED", "note": "Synthetic note of the matrix"}),
+            ),
             ADMINS,
         ),
         // T-0257 S1: resignation requests. The caller's own list needs `approvals.request.submit` (every role; no
@@ -4183,8 +4426,31 @@ async fn eos_ids(db: &TestDb, tenant: TenantContext, entity: Uuid, employee_id: 
         )
         .await
         .unwrap();
-        drafts.push(draft.id);
+        drafts.push((draft.id, draft.award_calculated));
     }
+    let (draft, award) = drafts[0];
+    // T-0290 S-G: an entry and a remark of the first one.
+    let entry: Uuid = sqlx::query_scalar(
+        "INSERT INTO eos_settlement_entries (tenant_id, settlement_id, kind, code, name_ar, amount, idempotency_key, \
+         created_by_membership_id) \
+         SELECT $1, $2, 'ADDITION', 'BONUS', 'إضافة', 100, gen_random_uuid(), m.id FROM user_memberships m \
+         WHERE m.tenant_id = $1 ORDER BY m.id LIMIT 1 RETURNING id",
+    )
+    .bind(t)
+    .bind(draft)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let remark: Uuid = sqlx::query_scalar(
+        "INSERT INTO eos_settlement_remarks (tenant_id, settlement_id, body, idempotency_key, created_by_membership_id) \
+         SELECT $1, $2, 'Synthetic', gen_random_uuid(), m.id FROM user_memberships m \
+         WHERE m.tenant_id = $1 ORDER BY m.id LIMIT 1 RETURNING id",
+    )
+    .bind(t)
+    .bind(draft)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
     // T-0152 S2: two settlements, each of an employee of its own (EOS06, EOS07), confirmed the way the approval
     // decision leaves them, with a net to pay. The second is paid: its payment is the one to reverse.
     let mut confirmed = Vec::new();
@@ -4245,6 +4511,37 @@ async fn eos_ids(db: &TestDb, tenant: TenantContext, entity: Uuid, employee_id: 
         .unwrap();
         cases.push(id);
     }
+    // T-0290 S-H: EOS08 owes the company 50.00 by his confirmed settlement, and his case is under way.
+    let owing: Uuid = sqlx::query_scalar(
+        "WITH e AS (INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+           family_name_en, nationality, gender, hire_date, legal_entity_id) \
+         VALUES ($1, 'EOS08', 'موظف', 'تجريبي', 'Synthetic', 'Employee', 'SAU', 'MALE', DATE '2022-01-01', $2) \
+         RETURNING id) \
+         INSERT INTO exit_cases (tenant_id, employee_id, initiated_by, legal_reason, notice_date, last_working_day, \
+           notice_required_days, notice_given_days) \
+         SELECT $1, e.id, 'NONE', 'RETIREMENT', DATE '2026-12-01', DATE '2026-12-31', 0, 30 FROM e RETURNING id",
+    )
+    .bind(t)
+    .bind(entity)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    for sql in [
+        "UPDATE exit_cases SET status = 'IN_PROGRESS', confirmed_at = now(), version = version + 1 WHERE id = $1",
+        "INSERT INTO eos_settlements (tenant_id, employee_id, exit_case_id, termination_type, last_working_day, \
+           service_days, wage_base, award_amount, leave_encashment, loan_deduction, net_amount, calculation) \
+         SELECT c.tenant_id, c.employee_id, c.id, 'RETIREMENT', DATE '2026-12-31', 1826, 500000, 0, 0, 5000, -5000, \
+           (SELECT s.calculation FROM eos_settlements s WHERE s.tenant_id = c.tenant_id LIMIT 1) \
+         FROM exit_cases c WHERE c.id = $1",
+        "UPDATE eos_settlements SET status = 'PENDING_APPROVAL' WHERE exit_case_id = $1",
+        "UPDATE eos_settlements SET status = 'CONFIRMED', confirmed_at = now() WHERE exit_case_id = $1",
+    ] {
+        sqlx::query(sql)
+            .bind(owing)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
     let loan_type: Uuid = sqlx::query_scalar("SELECT loan_type_id FROM loans WHERE id = $1")
         .bind(loan)
         .fetch_one(&mut *tx)
@@ -4258,8 +4555,11 @@ async fn eos_ids(db: &TestDb, tenant: TenantContext, entity: Uuid, employee_id: 
         loan_to_cancel: awaiting[1],
         loan_months: loan_months(db, tenant, entity).await,
         loan_type,
-        draft: drafts[0],
-        to_cancel: drafts[1],
+        draft,
+        award,
+        entry,
+        remark,
+        to_cancel: drafts[1].0,
         to_pay: confirmed[0],
         to_reverse: (confirmed[1], paid),
         free_employee: employees[1],
@@ -4267,6 +4567,7 @@ async fn eos_ids(db: &TestDb, tenant: TenantContext, entity: Uuid, employee_id: 
         exit_case: cases[0],
         exit_employee: employees[3],
         exit_to_cancel: cases[1],
+        exit_to_close: owing,
     }
 }
 
@@ -5185,7 +5486,10 @@ fn people_cases(fixture: &Fixture) -> Vec<Case> {
             "PUT",
             "/v1/people/employees/{employee_id}/payroll-details",
             format!("/v1/people/employees/{employee}/payroll-details"),
-            Some(json!({"salary_destination": "BANK_ACCOUNT_KSA", "gosi_prior_periods": true})),
+            Some(json!({
+                "salary_destination": "BANK_ACCOUNT_KSA", "gosi_prior_periods": true,
+                "gosi_change_reason": "As GOSI shows it"
+            })),
         ),
         // T-0116 s788-1: a whole account number has its own right, held by HR admin by default.
         Case {
@@ -7068,6 +7372,7 @@ fn the_matrix_lists_every_documented_operation() {
             unpaid_payslip: Uuid::nil(),
             paid: Uuid::nil(),
             paid_payslip: Uuid::nil(),
+            paid_by_hand: Uuid::nil(),
             court_decision: Uuid::nil(),
             salary_hold: Uuid::nil(),
             salary_holder: Uuid::nil(),
@@ -7085,12 +7390,16 @@ fn the_matrix_lists_every_documented_operation() {
             draft: Uuid::nil(),
             to_cancel: Uuid::nil(),
             to_pay: Uuid::nil(),
+            award: kernel::Money::from_halalas(0),
+            entry: Uuid::nil(),
+            remark: Uuid::nil(),
             to_reverse: (Uuid::nil(), Uuid::nil()),
             free_employee: Uuid::nil(),
             exit_free_employee: Uuid::nil(),
             exit_case: Uuid::nil(),
             exit_employee: Uuid::nil(),
             exit_to_cancel: Uuid::nil(),
+            exit_to_close: Uuid::nil(),
         },
         letter: Uuid::nil(),
         failed_letter: Uuid::nil(),
@@ -7139,6 +7448,7 @@ fn the_matrix_lists_every_documented_operation() {
         .chain(PAY_ITEMS_ELSEWHERE.iter())
         .chain(TICKET_POLICY_ELSEWHERE.iter())
         .chain(TRIP_POLICIES_ELSEWHERE.iter())
+        .chain(HOUR_POLICIES_ELSEWHERE.iter())
         .chain(LOAN_TYPES_ELSEWHERE.iter())
         .chain(ROSTER_FILE_OWNED.iter())
         .chain(FILE_UPDATE_OWNED.iter())

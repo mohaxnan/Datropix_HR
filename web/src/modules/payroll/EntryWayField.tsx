@@ -8,7 +8,7 @@ import type { EntryName, EntryPaymentWay, RunEntry } from './payrollTypes';
 import type { useEntryNames } from './useEntryNames';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
-// How one addition of a month is paid (T-0280 S3f): with the salary in the run, or by hand outside it.
+// How one addition of a month, or its overtime (S3o), is paid (T-0280 S3f): with the salary in the run, or by hand outside it.
 
 export const isOutside = (entry: Pick<RunEntry, 'payment_way'>): boolean => entry.payment_way === 'OUTSIDE_RUN';
 
@@ -25,7 +25,7 @@ export function useEntryWays({ asks, code, name, isNew, names, group }: { /** An
   /** The list has the newest names of the company, not every one: an older one is looked up by its words. */
   const [answer, setAnswer] = useState<{ key: string; ways: AdditionWays | null } | null>(null);
   const key = JSON.stringify([code, group]);
-  const looks = asks && code !== '' && listed === null && names.settled && answer?.key !== key;
+  const looks = asks && code !== '' && code !== 'OVERTIME' && listed === null && names.settled && answer?.key !== key;
   useEffect(() => {
     if (!looks) return;
     let active = true;
@@ -36,14 +36,35 @@ export function useEntryWays({ asks, code, name, isNew, names, group }: { /** An
       active = false;
     };
   }, [client, looks, key, code, name, group]);
+  const overtime = useOvertimeWays(asks && code === 'OVERTIME', group, names.visit);
   if (!asks) return { ways: null, failed: false };
+  if (code === 'OVERTIME') return overtime;
   if (isNew) return { ways: START_WAYS, failed: false };
   const ways = listed ?? (answer?.key === key ? answer.ways : null);
   return { ways, failed: ways === null && (names.failed || answer?.key === key) };
 }
 
+/** Overtime has no name to ask for: its ways come beside every list of names, also for somebody with rights in one pay group only (T-0280 S3o, s3o-9). */
+function useOvertimeWays(asks: boolean, group: string | undefined, visit: number): { ways: AdditionWays | null; failed: boolean } {
+  const client = useApiClient();
+  const [answer, setAnswer] = useState<{ group: string | undefined; ways: AdditionWays | null } | null>(null);
+  useEffect(() => {
+    if (!asks) return;
+    let active = true;
+    void callApi(() => payrollApi.entryNames(client, 'ADDITION', '', group)).then((outcome) => {
+      const ways = outcome.ok ? outcome.data.overtime_ways : undefined;
+      if (active) setAnswer({ group, ways: ways ? waysInForce(ways) : null });
+    });
+    return () => {
+      active = false;
+    };
+  }, [client, asks, group, visit]);
+  const known = answer?.group === group ? answer : null;
+  return { ways: known?.ways ?? null, failed: known !== null && known.ways === null };
+}
+
 /** The choice between the ways; with one way only the sentence that it is paid by hand, and nothing for the usual one. */
-export function EntryWayField({ options, standard, value, error, onChange }: { options: readonly EntryPaymentWay[]; /** The default of the item, named beside it. */ standard: EntryPaymentWay | null; value: EntryPaymentWay | null; error?: string; onChange: (way: EntryPaymentWay) => void }) {
+export function EntryWayField({ options, standard, value, error, overtime = false, onChange }: { options: readonly EntryPaymentWay[]; /** The default of the item, named beside it. */ standard: EntryPaymentWay | null; value: EntryPaymentWay | null; error?: string; overtime?: boolean; onChange: (way: EntryPaymentWay) => void }) {
   const { t } = usePayrollTranslation();
   const id = useId();
   const problem = error ? (
@@ -55,7 +76,7 @@ export function EntryWayField({ options, standard, value, error, onChange }: { o
     return value === 'OUTSIDE_RUN' || problem ? (
       <div role="status" className="flex flex-col gap-1.5" data-entry-way={value ?? ''}>
         {problem}
-        {value === 'OUTSIDE_RUN' ? <InlineMessage>{t('entries.way.onlyOutside')}</InlineMessage> : null}
+        {value === 'OUTSIDE_RUN' ? <InlineMessage>{t(overtime ? 'entries.way.onlyOutsideOvertime' : 'entries.way.onlyOutside')}</InlineMessage> : null}
       </div>
     ) : null;
   }
@@ -70,7 +91,7 @@ export function EntryWayField({ options, standard, value, error, onChange }: { o
             {standard === way ? <span className="text-muted-foreground">({t('entries.way.standard')})</span> : null}
           </label>
           <p id={`${id}-${way}`} className="ps-6 text-sm text-muted-foreground">
-            {t(`entries.way.about.${way}`)}
+            {t(`entries.way.${overtime ? 'aboutOvertime' : 'about'}.${way}`)}
           </p>
         </div>
       ))}

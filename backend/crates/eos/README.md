@@ -18,6 +18,19 @@ End-of-service settlements per Saudi Labour Law, as DATA-driven rules.
     keeps the formulas it was calculated with (ADR-0018, point 7); only another amount entered sends it back to DRAFT;
   - Art. 111 leave encashment: unused ANNUAL balance on the last working day × (BASIC + HOUSING + OTHER) / 30
     (configurable `leave_wage_components`, `leave_days_per_month`).
+  - **A new version may give more than the law, never less** (T-0290, `EosRules::below_legal_minimum`): 400 BELOW_LEGAL_MINIMUM
+    at each value, its article in the message. The company's award is compared with the law's (a year of 365 days) after any number of days, its
+    resignation parts on every day where one of the two changes. A version saved before the check is never changed: it stays in
+    force, `GET /v1/eos/rules` names what is below (`below_law`), and settlements keep the version they were calculated with.
+    A draft under such a version says RULES_BELOW_LAW (`rules_below_law`: value and article) and is not sent (409 `rules`) until a
+    lawful version starts later than that one and on or before the last working day. When that version starts on the last working
+    day itself, that version is corrected for its own day (two never start on one day). One calculated before
+    the check says it when it is read, until it is confirmed; the liability report names the same values (`below_law`).
+  - **A version is corrected for its own day** (T-0290, `rule_versions`, table `eos_rule_corrections`, migration 0160): `POST /v1/eos/rules` with
+    `replaces_id` and a reason. The newest correction of the day is in force; the version and earlier corrections stay readable, and
+    `used_by` counts the settlements calculated with each. A draft takes the correction at its next calculation. One already sent, confirmed
+    or paid keeps its version (`rules_version_id`) and its amounts; until it is confirmed it says RULES_CORRECTED. To take the correction
+    its approval is rejected or withdrawn: it is a draft then (a request that is only returned stays sent). `above_law` names what in a version gives more than the law.
 - **Settlement** (`/v1/eos/settlements`): DRAFT (calculated: award, leave encashment, outstanding loans
   deducted) → recalculate → submit (recalculated, then approvals type `eos_settlement`, default chain OWNER)
   → the decision job: APPROVED = CONFIRMED + loans settled by EOS; rejected / cancelled → DRAFT. A DRAFT can
@@ -64,6 +77,31 @@ Data comes only through `people::payroll` (contract), `leave::payroll::annual_av
   OPEN_CASE). Idempotent: the row is locked and leaves PENDING with the case.
 - Not yet: the screen, a request sent by HR for somebody else, papers, a company list of reasons, telling HR that a
   case was opened.
+
+## What the company states about settlements (T-0290 S-C, migration 0156)
+
+- `settlement_settings` (`GET/PUT /v1/eos/settlement-settings`, `PUT …/groups/{pay_group_id}`; read `eos.settlement.read`,
+  change `eos.rule.manage`, audited, `expected_version`): two switches (a confirmed attendance sheet is a condition of the
+  final / the leave settlement), the least days of leave for leave pay in advance, and per pay group what leave pay is
+  counted on.
+- **Stored only.** Nothing calculates or refuses by them yet; `not_in_effect` in every answer says which. The slice that
+  gives a setting its effect takes it out of `NOT_IN_EFFECT`.
+- The least days never decide what is paid at the end of service: unused leave is owed whatever its length (Art. 111;
+  `tests/settlement_settings_db.rs` proves it with the largest minimum).
+- Leave pay is counted on the full wage unless a group states otherwise (Art. 109). The basic salary alone is refused. A
+  choice that leaves out an allowance somebody has is saved and marked (`below_full_wage`, `left_out[].held`) until a lawyer answered whether it
+  may be paid. Allowances are named by item code: HOUSING and OTHER of the contract have no row of their own.
+
+## The list and its file (T-0290 S-D, migration 0157)
+
+- `settlement_list` (`GET /v1/eos/settlements`, `eos.settlement.read`): search, filters, order, `total`. Who matches comes from
+  `people::insights::ids_among`, in the order of the employee numbers; the rest is one statement. A cursor is the sort key and
+  the id of the last row, so it belongs to the same filters and order.
+- `GET /v1/eos/settlements/xlsx` (`reports::settlement_list`, `eos.settlement.export` beside the right to read): the same rows,
+  at most 5000, audited.
+- Overdue (`is_overdue`, and the same rule in SQL): past `due_by`, something owed, no live payment, not cancelled. Without an
+  exit case there is no `due_by`, so never overdue.
+- Every settlement names its employee, who recorded and took back payments, and `payment_methods`, the ways it may be paid in.
 
 ## Settlement exit lines and the payment record (T-0152 slice 2, migration 0118)
 

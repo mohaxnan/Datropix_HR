@@ -325,6 +325,9 @@ export function isBothLinesUnconfirmed(failure: Refusal): boolean {
   return failure.details.some((detail) => detail.code === 'NOTICE_AND_COMPENSATION_BOTH');
 }
 
+/** An amount set by hand was made for another calculated amount (409 `award` / `leave`, T-0290 S-G). Nothing of the recalculation is stored then. */
+export const isEditOutdated = (failure: Refusal): boolean => failure.details.some((detail) => detail.code === 'EDIT_OUTDATED');
+
 /** A salary that is not paid yet pays him a loan (409 `loans`, T-0279 S5): what he owes is not final. */
 export const isLoanPayoutInPayroll = (failure: Refusal): boolean => failure.details.some((detail) => detail.code === 'LOAN_PAYOUT_IN_PAYROLL');
 
@@ -337,10 +340,26 @@ const CLOSED_FACTS: readonly string[] = ['CUSTODY_WAIVED', 'LOANS_IN_PAYROLL', '
 /** What is still to be done once it is confirmed: agree how the employee pays the rest, and look after his open differences. */
 const LEFT_TO_DO: readonly string[] = ['NET_NEGATIVE', 'ATTENDANCE_DIFFERENCES_OPEN'];
 
-/** The warnings to show: a confirmed or cancelled settlement says nothing of what was to be done before. */
+/** The warnings to show: a draft whose rules were below the law and corrected since says both in one. A confirmed or cancelled settlement says nothing of what was to be done before. */
 export function shownWarnings(s: Pick<Settlement, 'status' | 'warnings' | 'notice_and_compensation_confirmed'>): string[] {
+  if (s.status === 'DRAFT' && s.warnings.includes('RULES_BELOW_LAW')) return s.warnings.filter((code) => code !== 'RULES_CORRECTED');
   if (s.status === 'DRAFT' || s.status === 'PENDING_APPROVAL') return s.warnings;
   return s.warnings.filter((code) => CLOSED_FACTS.includes(code) || (s.status === 'CONFIRMED' && LEFT_TO_DO.includes(code)) || (code === 'NOTICE_AND_COMPENSATION_BOTH' && s.notice_and_compensation_confirmed));
+}
+
+/** A value of the rules version is below the legal minimum (409 `rules`, T-0290): it is not sent under that version. */
+export const isRulesBelowLaw = (failure: Refusal): boolean => failure.details.some((detail) => detail.code === 'RULES_BELOW_LAW');
+
+/**
+ * What puts rules below the law right for this settlement. `sent`: it waits for a decision, and the rules stop nothing any
+ * more. `corrected`: done already, only calculate again. Else the version is corrected for its own day, or a new one starts
+ * in time; on the last working day itself (`same`) only the correction can.
+ */
+export function correctedRules(s: Pick<Settlement, 'rules_effective_from' | 'last_working_day' | 'status' | 'warnings'>): 'sent' | 'corrected' | 'between' | 'before' | 'same' {
+  if (s.status === 'PENDING_APPROVAL') return 'sent';
+  if (s.warnings.includes('RULES_CORRECTED')) return 'corrected';
+  if (s.rules_effective_from === s.last_working_day) return 'same';
+  return s.rules_effective_from < s.last_working_day ? 'between' : 'before';
 }
 
 /** The last wage is not known (409 `wage`, T-0280 S4a): no contract covers the last working day, or a formula stopped. */
@@ -368,6 +387,9 @@ export function wagePartsOf(s: Pick<Settlement, 'wage_parts'>) {
 export function isNotDraft(failure: Refusal): boolean {
   return failure.details.some((detail) => detail.code === 'NOT_DRAFT');
 }
+
+/** An amount of the exit lines is another one now (409 AMOUNTS_CHANGED); nothing was stored. */
+export const exitAmountsChanged = (failure: Refusal): boolean => failure.details.some((detail) => detail.code === 'AMOUNTS_CHANGED');
 
 /** What the settlement carries of the exit lines, read from the server's fields (nothing is calculated here). */
 export function exitLinesOf(s: Settlement) {
@@ -401,7 +423,10 @@ export function exitLinesDirty(s: Settlement, values: ExitLinesValues): boolean 
   return saved.deduct !== values.deduct || saved.both !== values.both || saved.contract !== values.contract.trim();
 }
 
-/** The PUT body: it replaces everything said before, so all three always go; a line that is not there is never confirmed. */
+/**
+ * The PUT body: it replaces everything said before, so all three always go; a line that is not there is never confirmed.
+ * With the amounts on the screen: the server stores nothing when they are not those of now.
+ */
 export function validateExitLines(s: Settlement, values: ExitLinesValues): { errors: ExitLinesErrors; body: SettlementExitLinesInput | null } {
   const lines = exitLinesOf(s);
   const text = lines.unlawful ? values.contract.trim() : '';
@@ -413,6 +438,9 @@ export function validateExitLines(s: Settlement, values: ExitLinesValues): { err
       deduct_notice_owed: lines.owed > 0 && values.deduct,
       confirm_notice_and_compensation: lines.both && values.both,
       contract_compensation: typed,
+      seen_notice_owed: lines.owed,
+      seen_notice_pay: lines.pay,
+      seen_compensation: lines.compensation,
     },
   };
 }

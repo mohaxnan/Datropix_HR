@@ -22,7 +22,8 @@
 --                    payroll run that was returned and sent again (T-0185: the older request stays as history);
 --   NO_RECORD        no record of the module belongs to this request.
 -- Not compared, because the record does not keep them: a loan's installment_share_bp, its band (T-0233b) and warnings
--- (the values of the request day), the legal entity names of a payroll run, the legal entity names and the number of
+-- (the values of the request day), the legal entity names of a payroll run and its figures beside the totals (above half,
+-- earlier salaries, outside the run), the legal entity names and the number of
 -- people of an attendance sheet review, and the answers to extra form fields (f1, f2 …).
 -- A payroll request sent before T-0185 has no gross_total / deduction_total: both are listed for it.
 -- A loan request sent before T-0194 has no first_month, one before T-0279 S3 no monthly_amount (the largest installment of
@@ -44,8 +45,20 @@ WITH record AS (
     FROM loan_change_requests
     UNION ALL
     SELECT 'eos_settlement', id, approval_request_id,
-           jsonb_build_object('termination_type', termination_type, 'service_days', service_days,
-                              'net_amount', net_amount)
+           -- T-0290 S-G: what somebody set by hand, each only when there is one. `calculation` holds the calculated amount only
+           -- beside another one.
+           jsonb_strip_nulls(jsonb_build_object(
+               'termination_type', termination_type, 'service_days', service_days, 'net_amount', net_amount,
+               'award_calculated', calculation -> 'award_calculated',
+               'award_edited', CASE WHEN calculation ? 'award_calculated' THEN award_amount END,
+               'award_below_calculated',
+                   NULLIF(greatest((calculation ->> 'award_calculated')::bigint - award_amount, 0), 0),
+               'leave_calculated', calculation -> 'leave_calculated',
+               'leave_edited', CASE WHEN calculation ? 'leave_calculated' THEN leave_encashment END,
+               'leave_below_calculated',
+                   NULLIF(greatest((calculation ->> 'leave_calculated')::bigint - leave_encashment, 0), 0),
+               'settlement_additions', NULLIF(additions_total, 0),
+               'settlement_deductions', NULLIF(deductions_total, 0)))
     FROM eos_settlements
     UNION ALL
     SELECT 'payroll_run', id, approval_request_id,
@@ -111,6 +124,9 @@ not_compared (type_code, fact_key) AS (
     VALUES ('loan', 'installment_share_bp'), ('loan', 'installment_share_band'), ('loan', 'warnings'),
            ('payroll_run', 'legal_entity_name_ar'), ('payroll_run', 'legal_entity_name_en'),
            ('payroll_run', 'above_half_count'), ('payroll_run', 'above_half_total'),
+           ('payroll_run', 'earlier_salary_people'), ('payroll_run', 'earlier_salary_total'),
+           ('payroll_run', 'outside_run_people'), ('payroll_run', 'outside_run_total'),
+           ('payroll_run', 'outside_run_excess_people'), ('payroll_run', 'outside_run_excess'),
            ('attendance_review', 'legal_entity_name_ar'), ('attendance_review', 'legal_entity_name_en'),
            ('attendance_review', 'employee_count')
 ),

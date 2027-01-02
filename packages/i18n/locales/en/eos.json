@@ -96,7 +96,12 @@
     "noticePay": "Notice pay (Article 76)",
     "compensation": "Compensation for termination without a valid reason (Article 77)",
     "noticeOwed": "Deduction for missing notice (Article 76)",
-    "leaveWage": "Monthly wage the leave balance is paid on"
+    "leaveWage": "Monthly wage the leave balance is paid on",
+    "awardCalculated": "Calculated award",
+    "awardSet": "Award paid",
+    "leaveCalculated": "Calculated leave balance pay ({{days}} days)",
+    "leaveSet": "Leave balance pay that is paid",
+    "setByHand": "Difference set by hand"
   },
   "col": {
     "tier": "Period",
@@ -107,7 +112,8 @@
     "type": "Reason",
     "endDate": "Last working day",
     "status": "Status",
-    "totalSar": "Net (SAR)"
+    "totalSar": "Net (SAR)",
+    "created": "Created"
   },
   "warning": {
     "NO_CONTRACT": "No contract covers this employee's last working day, so the wage counted as zero. The settlement cannot be sent for approval until you add the contract and recalculate.",
@@ -129,7 +135,12 @@
     "WAGE_CHANGED": "The employee's wage on the last working day is no longer the one this settlement was calculated with. Recalculate, check the amounts, then send it for approval.",
     "wageChangedSent": "The wage on the last working day is not the one this settlement was calculated with. If it is approved, it goes back to draft and is not confirmed, so that it is recalculated and sent again.",
     "NOTICE_CONFIRMATION_TAKEN_BACK": "HR had confirmed that the notice amount is deducted, then the amount changed, so that confirmation no longer counts and nothing is deducted. If the employee still owes an amount for notice, the settlement cannot be sent for approval until you decide under “Exit amounts” whether to deduct it, and save.",
-    "PAID_BEFORE_LAST_DAY": "The recorded payment date is before the employee's last working day. Check the date."
+    "PAID_BEFORE_LAST_DAY": "The recorded payment date is before the employee's last working day. Check the date.",
+    "RULES_CORRECTED": "The version of the end-of-service rules used here was corrected after the calculation. Recalculate to take the correction.",
+    "rulesCorrectedSent": "The version of the end-of-service rules used here was corrected after this settlement was calculated. Its amounts did not change. To take the correction, reject the settlement: then it is a draft and can be recalculated.",
+    "EDIT_OUTDATED": "The calculated amount changed after another one was set by hand. The settlement cannot be sent until you save the amount again or go back to the calculated one.",
+    "ENTRY_IN_OPEN_RUN": "An addition or deduction here also stands for this employee in a payroll run that is not locked yet, so it may be paid or deducted twice. Check the run and keep it in one place.",
+    "NO_FREE_APPROVER": "Everybody this settlement waits for had a hand in its amounts, so none of them can approve it. Somebody who may act for approvers hands the step to another person, or the account owner decides it."
   },
   "custody": {
     "title": "Unreturned custody",
@@ -196,9 +207,34 @@
     "filter": "Filter by status",
     "all": "All",
     "emptyTitle": "No settlements yet",
-    "emptyFiltered": "No settlements with this status",
+    "emptyFiltered": "No settlements match these filters",
     "emptyManage": "Start a new calculation for an employee; it is saved as a draft.",
-    "empty": "When HR saves a settlement it shows here."
+    "empty": "When HR saves a settlement it shows here.",
+    "exit": "End an employee's service",
+    "download": "Download Excel",
+    "downloading": "Preparing the file…",
+    "downloaded": "The file was downloaded with every settlement the filters find, in the same order.",
+    "tooMany": "There are more than 5,000 settlements, which do not fit in one file. Choose a shorter period of last working days and try again.",
+    "restarted": "The list changed while you were going through it, so it is shown from the start again.",
+    "view": "View",
+    "viewOf": "View the settlement of {{name}}",
+    "unitHint": "With every department below it.",
+    "overdueHint": "Only settlements of exit cases are found, because the last day to pay is known for those alone.",
+    "by": {
+      "payment": "Payment",
+      "entity": "Legal entity",
+      "unit": "Department",
+      "position": "Job title",
+      "location": "Work location",
+      "nationality": "Nationality"
+    },
+    "payment": {
+      "PAID": "Payment recorded",
+      "NOT_PAID": "No payment recorded",
+      "OVERDUE": "Past the last day to pay"
+    },
+    "total_one": "1 settlement",
+    "total_other": "{{count}} settlements"
   },
   "detail": {
     "back": "Back to settlements",
@@ -223,7 +259,13 @@
     "wageRefused": {
       "NO_CONTRACT": "The settlement was not sent: no contract covers the employee's last working day, so the last wage is not known. Add the contract, recalculate, then send it.",
       "FORMULA_STOPPED": "The settlement was not sent: a formula in the employee's pay cannot be worked out, so the last wage is not known. Correct the formula or the data it needs, recalculate, then send it."
-    }
+    },
+    "sendTitle": "Send the settlement for approval?",
+    "sendHint": "Once it is sent, nothing in the settlement can be changed until the request is decided.",
+    "sendConfirm": "Yes, send for approval",
+    "cancelPerson": "Cancelling does not change the employee's status.",
+    "cancelExit": "This does not cancel the exit case and does not change the employee's status.",
+    "lastSalary": "The salary of the last month is not part of this settlement: it is calculated in the payroll run. The same last day to pay applies to it (Article 88), so make sure it is paid in time."
   },
   "terms": {
     "title": "Recalculate",
@@ -250,7 +292,8 @@
       "finance": "Finance"
     },
     "signature": "Signature and date",
-    "footer": "Dues calculated under the Saudi Labour Law (Articles 84, 85 and 87) with the rules in force from {{date}}. Amounts in Saudi riyals."
+    "footer": "Dues calculated under the Saudi Labour Law (Articles 84, 85 and 87) with the rules in force from {{date}}. Amounts in Saudi riyals.",
+    "footerSet": "The calculated amounts follow the Saudi Labour Law (Articles 84, 85 and 87) and the rules in force from {{date}}. Amounts marked as set by hand were set by the company. Amounts in Saudi riyals."
   },
   "exitLines": {
     "title": "Exit amounts",
@@ -285,6 +328,7 @@
     "saving": "Saving…",
     "saved": "What you confirmed was saved and the settlement recalculated.",
     "savedChanged": "The confirmation was saved, but the amounts changed while saving because the employee's data changed. Check the new amounts before sending.",
+    "amountsChanged": "Nothing was saved: the amounts changed since the last calculation. Recalculate at the top of the page, check the new amounts, then confirm them here.",
     "notDraft": "Nothing was saved: the settlement is no longer a draft. This is how it stands now.",
     "unsaved": "The settlement was not sent: the exit amounts have a change that is not saved. Save it, then send.",
     "bothRefused": "The settlement was not sent: it has both the notice pay and the Article 77 compensation. Confirm that both are due and save, then send it. If you do not see both amounts, recalculate first.",
@@ -304,5 +348,773 @@
     "unnamed": "Monthly allowance",
     "byFormula": "What the formula gives for a full month. The amount entered:",
     "stopped": "Its formula cannot be worked out, so this is the amount entered."
+  },
+  "sentBack": {
+    "rejectedBy": "{{name}} rejected this settlement on {{date}}.",
+    "rejected": "This settlement was rejected on {{date}}.",
+    "returnedBy": "{{name}} returned this settlement for changes on {{date}}.",
+    "returned": "This settlement was returned for changes on {{date}}.",
+    "noComment": "No reason was written.",
+    "next": "Correct what is needed, recalculate, then send it again.",
+    "unreadable": "This settlement was sent for approval before, then went back to draft. You don't have access to the request, so ask the person who sent it for the reason.",
+    "failed": "The approval request couldn't be loaded, so this page can't show whether the settlement was rejected or returned for changes.",
+    "retry": "Try again",
+    "nextReturned": "Send the request again or cancel it on its page. If it is cancelled, the settlement goes back to draft."
+  },
+  "payment": {
+    "title": "Payment of the dues",
+    "badge": {
+      "paid": "Paid on {{date}}",
+      "unpaid": "No payment recorded",
+      "late": "Past the last day, no payment recorded"
+    },
+    "toPay": "Amount to pay",
+    "dueBy": "Last day to pay the dues (Article 88)",
+    "late_one": "{{count}} day past, and no payment recorded",
+    "late_other": "{{count}} days past, and no payment recorded",
+    "nothing": "This settlement has no amount to pay to the employee.",
+    "own": "This is your own settlement: somebody else records its payment or undoes the record.",
+    "amount": "Amount",
+    "paidOn": "Payment date",
+    "methodLabel": "Payment method",
+    "pickMethod": "Choose the method",
+    "method": {
+      "BANK_TRANSFER": "Bank transfer",
+      "CASH": "Cash",
+      "CHEQUE": "Cheque"
+    },
+    "cashHint": "Cash is accepted only if the company's exemption from paying through a bank is recorded in the payroll settings.",
+    "cashNotOffered": "Cash is not offered, because the company has not recorded its exemption from paying through a bank.",
+    "why": "Why it was not paid through a bank",
+    "whyHint": "10 to 300 characters.",
+    "reference": "Reference number",
+    "referenceHint": "The transfer number, up to 60 characters.",
+    "referenceHintCash": "Optional, such as the voucher number. Up to 60 characters.",
+    "note": "Note",
+    "noteHint": "Optional, up to {{max}} characters.",
+    "recordedAt": "Recorded at",
+    "recordedBy": "Recorded by",
+    "beforeLastDay": "This date is before the employee's last working day ({{date}}). It is accepted, so make sure it is right.",
+    "recordOnly": "This is a record only: the system transfers no money. Pay first, outside the system, then record it here. If you make a mistake, the record can be undone with a reason.",
+    "record": {
+      "open": "Record payment",
+      "title": "Record the payment of the dues",
+      "hint": "Record here that the company paid the dues of {{name}}:",
+      "save": "Save the payment record",
+      "done": "The payment was recorded.",
+      "doneOther": "The settlement has a recorded payment, but its details are not all as in your last form. Check the record."
+    },
+    "reverse": {
+      "open": "Undo the payment record",
+      "title": "Undo the payment record?",
+      "text": "Use this if the record is wrong. The record and your reason stay visible, the settlement stays confirmed, and the right payment can then be recorded. This does not bring back money that was really paid.",
+      "reason": "Reason",
+      "hint": "10 to 300 characters. Everyone who can see settlements can read it.",
+      "save": "Undo the record",
+      "keep": "Keep the record",
+      "done": "The payment record was undone. This settlement now has no recorded payment.",
+      "doneOther": "The payment record was undone, but the saved reason is not the one you typed last. Check it in the undone records."
+    },
+    "reversed": {
+      "title_one": "{{count}} undone payment record",
+      "title_other": "{{count}} undone payment records",
+      "at": "Undone at",
+      "why": "Reason it was undone",
+      "by": "Taken back by"
+    },
+    "doubt": {
+      "record": {
+        "unknown": "The server's answer did not arrive, and we don't know whether the payment was recorded. Nothing is sent again until we are sure.",
+        "notSaved": "The server's answer did not arrive, and when we checked, the payment was not recorded. You can try again in this window: it will not be recorded twice.",
+        "takenBack": "The payment was recorded, then somebody else undid the record. Close this window and check the records before doing anything else.",
+        "look": "Check whether it was recorded"
+      },
+      "reverse": {
+        "unknown": "The server's answer did not arrive, and we don't know whether the payment record was undone. Nothing is sent again until we are sure.",
+        "notSaved": "The server's answer did not arrive, and when we checked, the payment record was still there. You can try again in this window.",
+        "look": "Check whether it was undone"
+      }
+    },
+    "refused": {
+      "OWN_SETTLEMENT": "Nothing was saved: this is your own settlement, so somebody else records its payment or undoes the record.",
+      "NOT_CONFIRMED": "Nothing was saved: a payment is recorded only for a confirmed settlement.",
+      "ALREADY_PAID": "What you typed was not saved: a payment of this settlement is already recorded. Close this window and check the record.",
+      "NOTHING_TO_PAY": "Nothing was saved: this settlement has no amount to pay to the employee.",
+      "ALREADY_REVERSED": "What you typed was not saved: this payment record was already undone. Close this window and check the records.",
+      "NO_SUCH_PAYMENT": "Nothing was saved: this payment record was not found. Close this window and check the records."
+    },
+    "error": {
+      "FUTURE_DATE": "Record a payment after it was made, not before.",
+      "REFERENCE_REQUIRED": "Enter the transfer number.",
+      "METHOD_REASON_REQUIRED": "Say why it was not paid through a bank.",
+      "reasonShort": "Write a reason of 10 to 300 characters.",
+      "CASH_NOT_EXEMPT": "Cash cannot be recorded: the number or the date of the exemption is missing in the payroll settings. Nothing was saved.",
+      "NOT_OFFERED": "This method is not available. Choose another one. Nothing was saved."
+    },
+    "toExemption": "Open the exemption setting"
+  },
+  "exit": {
+    "status": {
+      "DRAFT": "Draft",
+      "IN_PROGRESS": "In progress",
+      "COMPLETED": "Completed",
+      "CANCELLED": "Cancelled"
+    },
+    "by": {
+      "EMPLOYEE": "The employee",
+      "EMPLOYER": "The employer",
+      "BOTH": "Both, by agreement",
+      "NONE": "Neither of them"
+    },
+    "byHint": {
+      "EMPLOYEE": "The employee resigned or left.",
+      "EMPLOYER": "The company decided to end the employment.",
+      "BOTH": "Both agreed in writing to end it.",
+      "NONE": "The contract term ended, or something ended it by law, such as retirement or death."
+    },
+    "reason": {
+      "RESIGNATION": "Resignation",
+      "RESIGNATION_FULL_AWARD": "Resignation with the full award",
+      "EMPLOYEE_LEAVES_ART_81": "Leaving because of the employer's breach",
+      "EMPLOYER_WITH_NOTICE": "Termination with notice for a valid reason",
+      "EMPLOYER_NO_VALID_REASON": "Termination without a valid reason",
+      "DISMISSAL_ART_80": "Dismissal without award or notice",
+      "PROBATION": "Ending during probation",
+      "CLOSURE": "Closure of the establishment or the activity",
+      "MUTUAL_AGREEMENT": "Mutual agreement",
+      "FIXED_TERM_END": "End of the contract term",
+      "RETIREMENT": "Retirement age",
+      "FORCE_MAJEURE": "Force majeure",
+      "DEATH_OR_INCAPACITY": "Death or total disability"
+    },
+    "reasonHint": {
+      "RESIGNATION": "The award is worked out here by the length of service.",
+      "RESIGNATION_FULL_AWARD": "A female worker's marriage or childbirth within the legal period, or force majeure beyond the worker's control.",
+      "EMPLOYEE_LEAVES_ART_81": "The employee leaves without notice for one of the cases of the article and keeps the full rights.",
+      "EMPLOYER_WITH_NOTICE": "For a contract without an end date, with written notice that states the reason.",
+      "EMPLOYER_NO_VALID_REASON": "The employee may be due compensation on top of the award.",
+      "DISMISSAL_ART_80": "Only for a case listed in the article, after the employee had the chance to object.",
+      "PROBATION": "Only if the probation is written in the contract and has not ended.",
+      "CLOSURE": "The establishment closes for good, or the activity the employee works in ends.",
+      "MUTUAL_AGREEMENT": "The employee's agreement must be in writing.",
+      "FIXED_TERM_END": "A fixed-term contract ended and was not renewed.",
+      "RETIREMENT": "The employee reached the legal retirement age.",
+      "FORCE_MAJEURE": "An event beyond the control of both that stops the work.",
+      "DEATH_OR_INCAPACITY": "The employee died or can no longer do the work at all."
+    },
+    "articles": {
+      "RESIGNATION": "Articles 74 (3 bis), 79 bis and 85",
+      "RESIGNATION_FULL_AWARD": "Article 87",
+      "EMPLOYEE_LEAVES_ART_81": "Article 81",
+      "EMPLOYER_WITH_NOTICE": "Articles 74 (3) and 75",
+      "EMPLOYER_NO_VALID_REASON": "Article 77",
+      "DISMISSAL_ART_80": "Article 80",
+      "PROBATION": "Articles 53, 54 and 80 (6)",
+      "CLOSURE": "Article 74 (6), (7) and (7 bis)",
+      "MUTUAL_AGREEMENT": "Article 74 (1)",
+      "FIXED_TERM_END": "Article 74 (2)",
+      "RETIREMENT": "Article 74 (4)",
+      "FORCE_MAJEURE": "Article 74 (5)",
+      "DEATH_OR_INCAPACITY": "Article 79"
+    },
+    "art87": {
+      "MARRIAGE": "Marriage of a female worker (within six months)",
+      "BIRTH": "Childbirth (within three months)",
+      "FORCE_MAJEURE": "Force majeure"
+    },
+    "access": {
+      "END_OF_LAST_DAY": "At the end of the last working day",
+      "ON_CONFIRM": "When the case is confirmed"
+    },
+    "rehire": {
+      "unsaid": "Not decided",
+      "yes": "Yes",
+      "no": "No"
+    },
+    "field": {
+      "initiated_by": "Who ended it",
+      "legal_reason": "Legal reason",
+      "resignation_submitted_on": "Resignation handed in on",
+      "notice_date": "Notice date",
+      "last_working_day": "Last working day",
+      "notice_days": "Longer notice in the contract (days)",
+      "deferred_until": "Acceptance deferred until",
+      "deferral_reason": "Reason for deferring",
+      "objection_heard_on": "Employee's objection heard on",
+      "consent_on": "Employee's written consent on",
+      "art87_case": "Article 87 case",
+      "art87_date": "Date of the event",
+      "rehire_eligible": "Can be hired again?",
+      "takeover_employee_id": "Who takes over the work",
+      "access_ends": "When system access ends",
+      "internal_reason": "Internal reason"
+    },
+    "days_one": "{{count}} day",
+    "days_other": "{{count}} days",
+    "step": {
+      "label": "Steps of opening the case",
+      "done": "done",
+      "type": "Reason",
+      "details": "Details",
+      "review": "Review",
+      "typeTitle": "Who ended the employment, and why?",
+      "detailsTitle": "Dates and details",
+      "reviewTitle": "Check before saving"
+    },
+    "notice": {
+      "given": "From the notice to the last working day: {{days}}.",
+      "none": "This reason has no notice period.",
+      "agreed": "The law sets no notice for a mutual agreement, only what was agreed.",
+      "law": {
+        "EMPLOYEE": "Under a contract without an end date the employee gives notice, here {{days}}. A fixed-term contract has none.",
+        "EMPLOYER": "Under a contract without an end date the employer gives notice, here {{days}}. A fixed-term contract has none.",
+        "AGREED": "Notice agreed under a contract without an end date: {{days}}."
+      },
+      "short": "If the contract has no end date, the notice is short by {{days}}. The system settles this from the contract after saving."
+    },
+    "form": {
+      "title": "Open an exit case",
+      "titleFor": "Open an exit case: {{name}}",
+      "subtitle": "The case is saved as a draft. Nothing changes for the employee until you confirm it.",
+      "denied": "Opening and confirming exit cases needs the right to manage exit cases.",
+      "ownTitle": "This is your own file",
+      "own": "Nobody opens or confirms their own exit case. A colleague who has the right does it.",
+      "who": "Who ended the employment?",
+      "reason": "Legal reason",
+      "days": "Dates and notice",
+      "needed": "What this reason needs",
+      "company": "Company decisions",
+      "noticeDateHint": "The day the other side was told.",
+      "noticeDateHintResignation": "The day the company was told. Filled with the day the resignation was handed in; you can change it.",
+      "noticeDaysHint": "Only if the contract sets a longer notice than the law.",
+      "objectionHint": "The day the employee was told in writing and could object. You can save without it, but not confirm.",
+      "art87Hint": "You can save without it, but not confirm.",
+      "notYet": "Not chosen yet",
+      "consentHint": "You can save without it, but not confirm.",
+      "consentHintResignation": "Only if the employee and the company agreed in writing that the employee leaves before the notice ends.",
+      "deferredHint": "Optional: at most 60 days after the resignation was handed in, with the reason (Article 79 bis).",
+      "deferralReasonHint": "{{min}} to {{max}} characters.",
+      "accessHint": "Only your choice is saved: the system does not close the access by itself yet, so close it yourself in time.",
+      "takeoverHint": "Only the name is saved: the system does not move the team and the roles by itself yet.",
+      "takeoverNone": "The direct manager",
+      "internalHint": "Optional, up to {{max}} characters. People who can see exit cases can read it; the employee cannot.",
+      "you": "you",
+      "peopleFailed": "The employees could not be loaded.",
+      "retry": "Try again",
+      "truncated": "The list does not show all employees because there are too many. To open a case for somebody who is not here, start from their file.",
+      "next": "Next",
+      "previous": "Previous",
+      "cancel": "Cancel",
+      "save": "Save the draft",
+      "saving": "Saving…",
+      "backToFile": "Back to the employee's file",
+      "plan": "Exit plan",
+      "draftOnly": "Saving opens a draft only. Then check the notice the system worked out from the contract and confirm the case: that makes the settlement and opens the tasks of the plan.",
+      "openTitle": "The employee has an open case",
+      "openText": "An employee has one open exit case at a time. Check that one instead of opening another.",
+      "openCase": "Open that case",
+      "endedTitle": "This employee is not active",
+      "ended": "The employee's file is closed, so no case is opened here.",
+      "savedTitle": "The exit case of {{name}} was saved",
+      "savedUnread": "It is saved as a draft. Opening it needs the right to see exit cases, which you do not have.",
+      "helpOnly": "These lines help you choose. They do not replace the text of the law or an expert's advice."
+    },
+    "missing": {
+      "DISMISSAL_ART_80": "The day the objection was heard is empty. The draft can be saved but not confirmed without it.",
+      "MUTUAL_AGREEMENT": "The day of the written consent is empty. The draft can be saved but not confirmed without it.",
+      "RESIGNATION_FULL_AWARD": "The Article 87 case is not chosen. The draft can be saved but not confirmed without it."
+    },
+    "trouble": {
+      "unknown": "The server's answer did not arrive, and we don't know whether the case was saved. You can save again: an employee never gets two open cases.",
+      "notSaved": "The case was not saved: when we checked, the employee had no open case. Try again.",
+      "exists": "What you typed now was not saved: the employee has an open case that differs from it or came before it. Check that one first.",
+      "maybeOurs": "The employee has an open case; it may be the one you just saved. We could not open it to check.",
+      "employee": "The case was not saved: the system does not accept a case for this employee. The employee's file, or your access to it, may have changed. Go back to the file and check."
+    },
+    "leave": {
+      "title": "Leave this page?",
+      "text": "What you typed is not saved and is lost if you leave.",
+      "go": "Leave the page",
+      "stay": "Stay here"
+    },
+    "error": {
+      "FUTURE_DATE": "This date cannot be in the future.",
+      "BEFORE_NOTICE_DATE": "The last working day is before the notice date.",
+      "BEFORE_SUBMISSION": "It must be after the day the resignation was handed in.",
+      "DEFERRAL_TOO_LONG": "At most 60 days after the resignation was handed in (Article 79 bis).",
+      "TOO_SHORT": "Write a reason of at least 10 characters.",
+      "OUT_OF_RANGE": "Enter a whole number of days from 0 to 365.",
+      "SHORTER_THAN_LAW": "The notice cannot be shorter than the law's.",
+      "NO_NOTICE": "This employee's contract is fixed-term, so it has no notice period. Leave the field empty.",
+      "NOT_FOR_GENDER": "This case is for a female worker only.",
+      "OUTSIDE_WINDOW": "The resignation is outside the legal period: six months from the marriage or three months from the birth (Article 87).",
+      "SAME_EMPLOYEE": "Choose somebody other than the employee who leaves."
+    },
+    "case": {
+      "title": "Exit case: {{name}}",
+      "saved": "The case was saved as a draft.",
+      "notFoundTitle": "Case not found",
+      "notFound": "This exit case was not found. The link may be wrong.",
+      "resignation": "Resignation",
+      "acceptedOn": "Accepted on",
+      "deemedOn": "Counts as accepted without a reply on",
+      "withdrawUntil": "Last day to withdraw it, unless accepted before",
+      "dueBy": "Last day to pay the dues (Article 88)",
+      "given": "Notice given",
+      "required": "Notice required",
+      "noNotice": "None for this reason or contract",
+      "shortfall": "Missing notice",
+      "owedBy": {
+        "EMPLOYEE": "Short on the employee's side",
+        "EMPLOYER": "Short on the employer's side",
+        "AGREED": "Of the agreed notice"
+      },
+      "warnings": "Please note",
+      "settlement": "Settlement",
+      "openSettlement": "Open the settlement",
+      "draft": "This is a draft: nothing has changed for the employee yet. Check the reason, the dates and the notice, then confirm the case.",
+      "inProgress": "The case is confirmed, but the employee's file is still active and the access is not closed: the system does not do that by itself yet. End the employment in the employee's file and close the access in time.",
+      "cancelled": "This case was cancelled.",
+      "ways": "Links of the case",
+      "backToList": "All exit cases",
+      "ownReason": "Employee's reason",
+      "ownWords": "In the employee's words",
+      "ownReasonFailed": "It could not be loaded. Refresh the page.",
+      "movedMaybe": "The case changed after you opened it; it may be your earlier try, whose answer did not arrive. This is how it stands now, so check it.",
+      "checklist": "Offboarding checklist",
+      "checklistText": "What it takes to complete the exit.",
+      "details": "Exit details",
+      "about": "About this case",
+      "aboutText": "The employee, and what led to this case.",
+      "employee": "Employee details",
+      "openFile": "View the file",
+      "code": "Employee number",
+      "position": "Job title",
+      "unit": "Department",
+      "manager": "Line manager",
+      "hired": "Start date",
+      "contract": "Contract type",
+      "contractEnd": "Contract end",
+      "settlementLater": "The draft settlement is made when the case is confirmed.",
+      "settlementFailed": "The settlement amounts could not be loaded.",
+      "sum": {
+        "award": "End-of-service award",
+        "leave": "Leave balance",
+        "notice": "Pay for missing notice",
+        "compensation": "Article 77 compensation",
+        "loans": "Loans deducted",
+        "custody": "Custody deducted",
+        "noticeOwed": "Notice owed by the employee",
+        "net": "Net"
+      }
+    },
+    "cancelReason": {
+      "WITHDRAWN": "Reason: the employee withdrew the resignation.",
+      "DECIDED_OTHERWISE": "Reason: it was decided otherwise.",
+      "ENTERED_IN_ERROR": "Reason: it was opened by mistake."
+    },
+    "confirm": {
+      "open": "Confirm the case",
+      "title": "Confirm the exit of {{name}}?",
+      "text": "Last working day: {{date}}. Confirming does this:",
+      "submit": "Confirm the case",
+      "does": {
+        "settlement": "Makes a draft end-of-service settlement with this reason and day. If the employee already has a draft settlement, it is taken over and recalculated.",
+        "plan": "Opens the tasks of the exit plan that fits the employee, if there is one.",
+        "loans": "No payroll run pays the employee a loan from now on.",
+        "accept": "Counts as accepting the resignation: its withdrawal can no longer be recorded."
+      },
+      "doesNot": "Confirming does not close the employee's file or system access: that stays with you, in time.",
+      "done": "The case was confirmed.",
+      "changed": "It was not confirmed from here: the case changed after you opened it. This is how it stands now, so check it.",
+      "unknown": "The server's answer did not arrive, and we don't know whether the case was confirmed. You can try again: it is never confirmed twice.",
+      "notSaved": "The server's answer did not arrive, and when we checked, the case was not confirmed. Try again.",
+      "refused": {
+        "SELF_EXIT_CASE": "Not confirmed: this is your own case, so somebody else confirms it.",
+        "LAST_ADMIN": "Not confirmed: this employee is the company's only owner in the system. Give the owner role to somebody else first.",
+        "OPEN_SETTLEMENT": "Not confirmed: the employee has an open settlement that belongs to something else. Cancel or finish it first.",
+        "SETTLEMENT_PENDING": "Not confirmed: the employee has a settlement waiting for approval. Take its request back first.",
+        "SETTLEMENT_CONFIRMED": "Not confirmed: the employee has a confirmed settlement.",
+        "incomplete": "Not confirmed: the case is incomplete, or its details are no longer accepted. Check its dates."
+      }
+    },
+    "warning": {
+      "NO_CONTRACT": "No contract covers the last working day, so the notice was worked out as if the contract had no end date. The notice may change once the contract is added, and the settlement cannot be sent without it.",
+      "MONTHLY_PAY_ASSUMED": "The notice was worked out as for an employee paid by the month.",
+      "JOB_SEARCH_DAY": "Reminder: during the employer's notice the employee has paid time to look for other work, a day a week or eight hours. See Article 78.",
+      "NOTICE_PAY_OWED": "The notice given is shorter than the notice the system worked out. The settlement adds the wage of the missing days for the employee (Article 76).",
+      "NOTICE_OWED_BY_EMPLOYEE": "The last working day is before the end of the notice the system worked out for the employee. The settlement shows the wage of the missing days (Article 76); it is deducted only when confirmed there.",
+      "RELEASED_BY_CONSENT": "The notice is short, with written consent, so the settlement counts nothing against the employee for it.",
+      "NOTICE_AND_COMPENSATION_BOTH": "The settlement may have both notice pay and the Article 77 compensation. Check them with an expert, then confirm that in the settlement.",
+      "OBJECTION_DATE_MISSING": "Cannot be confirmed: the day the employee's objection was heard is missing (Article 80).",
+      "CONSENT_DATE_MISSING": "Cannot be confirmed: the day of the employee's written consent is missing.",
+      "ART87_CASE_MISSING": "Cannot be confirmed: the Article 87 case is not chosen.",
+      "PAYMENT_OVERDUE": "The last day to pay the dues ({{date}}) has passed. Make sure they were paid.",
+      "ONLY_ADMIN": "This employee is the company's only owner in the system. Give the role to somebody else before confirming.",
+      "LOAN_PAYOUT_IN_PAYROLL": "A payroll run that is not paid yet pays this employee a loan. Send the run back, or record the payment of that salary, before the settlement is sent."
+    },
+    "list": {
+      "title": "Offboarding",
+      "subtitle": "Plan what happens when somebody leaves, and follow each case until the dues are paid.",
+      "new": "Start an exit",
+      "truncated": "There are too many cases to show them all. The counts cover only what is shown.",
+      "caption": "Exit cases",
+      "col": {
+        "employee": "Employee",
+        "reason": "Reason",
+        "lastDay": "Last working day",
+        "dueBy": "Last day to pay",
+        "status": "Status",
+        "settlement": "Settlement status",
+        "progress": "Progress",
+        "amount": "Settlement amount (SAR)",
+        "details": "View details",
+        "entity": "Legal entity"
+      },
+      "due": {
+        "late": "Late",
+        "check": "Check the payment"
+      },
+      "none": "None",
+      "emptyText": "Every exit case shows here from the day it is opened.",
+      "emptyFiltered": "No cases match this filter",
+      "wayIn": "Exit cases",
+      "addPlan": "Add a plan",
+      "parts": "Parts of offboarding",
+      "follow": "Cases",
+      "plans": "Plans",
+      "cardsLabel": "Filter the cases by state",
+      "cards": {
+        "week": "Last working day this week",
+        "DRAFT": "Waiting to be confirmed",
+        "IN_PROGRESS": "In progress",
+        "COMPLETED": "Completed",
+        "CANCELLED": "Cancelled"
+      },
+      "search": "Search by employee name or number",
+      "moneyFailed": "The settlement amounts and payments could not be loaded.",
+      "retry": "Try again",
+      "detailsOf": "View details of the case of {{name}}",
+      "near": {
+        "today": "Today",
+        "left": "Left: {{days}}",
+        "past": "Passed: {{days}}"
+      },
+      "empty": "No cases yet",
+      "notKnown": "Not known: {{stages}}",
+      "shown": "Cases matching: {{shown}} of {{all}}"
+    },
+    "requests": {
+      "title": "Resignation requests from employees",
+      "empty": "No employee has sent a resignation request.",
+      "col": {
+        "employee": "Employee",
+        "sentOn": "Sent on",
+        "lastDay": "Last working day asked for",
+        "reason": "Reason",
+        "status": "Status",
+        "next": "Follow up"
+      },
+      "reason": {
+        "BETTER_OPPORTUNITY": "Better opportunity",
+        "PERSONAL": "Personal reasons",
+        "FAMILY": "Family reasons",
+        "RELOCATION": "Moving elsewhere",
+        "STUDY": "Study",
+        "WORK_CONDITIONS": "Working conditions",
+        "OTHER": "Other"
+      },
+      "status": {
+        "PENDING": "Waiting for a decision",
+        "APPROVED": "Approved",
+        "REJECTED": "Rejected",
+        "WITHDRAWN": "Withdrawn",
+        "CANCELLED": "Cancelled"
+      },
+      "waiting": "Since it was sent: {{days}}",
+      "takenBack": "Recorded as withdrawn on {{date}}",
+      "open": "Open the request",
+      "problem": {
+        "OPEN_CASE": "The employee has another open case, so none was opened for this request."
+      }
+    },
+    "path": {
+      "label": "Stages of the exit",
+      "open": "not done yet",
+      "opened": "Open the case",
+      "confirmed": "Confirm the case",
+      "settlement": "Settlement approval",
+      "payment": "Record the payment",
+      "fileClosed": "Close the employee's file",
+      "title": "Progress",
+      "done": "{{done}} of {{all}} done",
+      "unknown": "not known",
+      "unknownCount": "Not known: {{number}}"
+    },
+    "history": {
+      "title": "History",
+      "empty": "empty",
+      "system": "the system",
+      "kind": {
+        "CREATED": "Opened",
+        "CHANGED": "Changed",
+        "CONFIRMED": "Confirmed",
+        "CANCELLED": "Cancelled"
+      },
+      "change": "{{field}}: from \"{{from}}\" to \"{{to}}\"",
+      "textChanged": "{{field}}: the text was changed",
+      "text": "Everything that happened to this case, newest first.",
+      "none": "Nothing is recorded yet.",
+      "close": "Close"
+    },
+    "edit": {
+      "open": "Edit",
+      "title": "Edit exit case: {{name}}",
+      "subtitle": "Nothing changes for the employee until the case is confirmed.",
+      "subtitleConfirmed": "The case is confirmed: a new reason, date or notice recalculates the draft settlement.",
+      "save": "Save the changes",
+      "back": "Back to the case",
+      "done": "The changes were saved.",
+      "closedTitle": "This case cannot be changed",
+      "closed": "Only an open case can be changed.",
+      "unknown": "The server's answer did not arrive, and we don't know whether the changes were saved. You can save again: they are never saved twice.",
+      "notSaved": "The server's answer did not arrive, and when we checked, the changes were not saved. Try again.",
+      "moved": "Your changes were not saved: the case changed after you opened it. Go back, check it, and edit again.",
+      "refused": {
+        "SETTLEMENT_PENDING": "Not saved: the settlement of this case is waiting for approval. Take its request back first.",
+        "SETTLEMENT_CONFIRMED": "Not saved: the settlement of this case is confirmed.",
+        "SELF_EXIT_CASE": "Not saved: this is your own case, so somebody else changes it."
+      },
+      "movedMaybe": "The case changed after you opened it; it may be your earlier save, whose answer did not arrive. Go back, check it, and edit what is still missing.",
+      "blocked": {
+        "SETTLEMENT_PENDING": "To change the case, take back the approval request of its settlement first.",
+        "SETTLEMENT_CONFIRMED": "The case can no longer be changed: its settlement is confirmed."
+      }
+    },
+    "cancel": {
+      "open": "Cancel the case",
+      "title": "Cancel the exit of {{name}}?",
+      "textDraft": "The draft is closed and stays on record with the reason.",
+      "textConfirmed": "The draft settlement is cancelled with it, and the open tasks of the exit plan end. The employee's file and system access do not change: if you closed them, restore them yourself.",
+      "submit": "Cancel the case",
+      "keep": "Go back",
+      "reason": "Reason for cancelling",
+      "pick": "Choose a reason",
+      "reasons": {
+        "WITHDRAWN": "The employee withdrew the resignation",
+        "DECIDED_OTHERWISE": "It was decided otherwise",
+        "ENTERED_IN_ERROR": "It was opened by mistake"
+      },
+      "approvedHint": "The company approved this resignation, so the case is cancelled only by recording that it was withdrawn.",
+      "note": "Note",
+      "noteHint": "Optional, up to {{max}} characters.",
+      "noteHintApproved": "Write how it was withdrawn and who agreed, up to {{max}} characters.",
+      "done": "The case was cancelled.",
+      "changed": "It was not cancelled from here: the case changed after you opened it. This is how it stands now, so check it.",
+      "unknown": "The server's answer did not arrive, and we don't know whether the case was cancelled. You can try again: it is never cancelled twice.",
+      "notSaved": "The server's answer did not arrive, and when we checked, the case was not cancelled. Try again.",
+      "blocked": {
+        "AFTER_LAST_DAY": "The case can no longer be cancelled: the last working day has passed.",
+        "SETTLEMENT_PENDING": "To change or cancel the case, take back the approval request of its settlement first.",
+        "SETTLEMENT_CONFIRMED": "The case can no longer be changed or cancelled: its settlement is confirmed."
+      },
+      "refused": {
+        "SELF_EXIT_CASE": "Not cancelled: this is your own case, so somebody else cancels it.",
+        "AFTER_LAST_DAY": "Not cancelled: the last working day has passed.",
+        "SETTLEMENT_PENDING": "Not cancelled: its settlement is waiting for approval. Take its request back first.",
+        "SETTLEMENT_CONFIRMED": "Not cancelled: its settlement is confirmed.",
+        "RESIGNATION_APPROVED_NEEDS_CASE": "Not cancelled: the company approved this resignation. Record its withdrawal, with a note.",
+        "ALREADY_ACCEPTED": "Not cancelled: the resignation was accepted, so its withdrawal cannot be recorded. Choose another reason.",
+        "WITHDRAWAL_CLOSED": "Not cancelled: the time to withdraw the resignation has passed. Choose another reason."
+      }
+    },
+    "filter": {
+      "title": "Filters",
+      "text": "All choices apply together.",
+      "active": "Filters ({{number}})",
+      "all": "All",
+      "from": "Last working day from",
+      "to": "To",
+      "toBeforeFrom": "This date is before the start.",
+      "reason": "Legal reason",
+      "by": "Who ended it",
+      "settlement": "Settlement status",
+      "paid": "Paid",
+      "source": "Where the case came from",
+      "sources": {
+        "request": "A resignation request",
+        "direct": "Without a resignation request"
+      },
+      "late": "The last day to pay has passed",
+      "clear": "Clear the filters",
+      "apply": "Apply"
+    },
+    "contract": {
+      "FIXED": "Fixed term",
+      "INDEFINITE": "No end date"
+    }
+  },
+  "rulesBelowLaw": {
+    "title": "The version of the end-of-service rules in force from {{from}} has a value below the legal minimum:",
+    "item": "{{value}}: below the minimum of Article {{article}}",
+    "field": {
+      "days_per_year": "Days of a service year",
+      "first_years": "Number of first years",
+      "first_rate_bp": "Share for the first years",
+      "after_rate_bp": "Share for the later years",
+      "wage_components": "Award wage",
+      "leave_wage_components": "Wage of the leave balance",
+      "leave_days_per_month": "Divisor of a leave day",
+      "resignation_tiers": "Resignation tiers"
+    },
+    "award": "Award for: {{type}}",
+    "other": "Another value",
+    "next": {
+      "between": "The settlement cannot be sent for approval until the rule is put right: this version is corrected for its own day, or a new version is added that starts after {{from}} and no later than {{last}}. Then recalculate the settlement.",
+      "before": "The settlement cannot be sent for approval until the rule is put right: this version is corrected for its own day, or a new version is added that starts on {{last}} or earlier. Then recalculate the settlement.",
+      "same": "The settlement cannot be sent for approval until the rule is put right. This version starts on the last working day itself, so it is corrected for the same day. Then recalculate the settlement. Do not change the last working day for this.",
+      "corrected": "This version was corrected after the settlement was calculated. Recalculate the settlement to take the correction.",
+      "sent": "This does not stop the approval, and the amounts of this settlement do not change. To calculate it with corrected rules, the settlement is rejected first: then it is a draft and can be recalculated."
+    },
+    "who": "Versions of the rules are added and corrected by whoever has the permission “Manage end-of-service rules”.",
+    "open": "Open the end-of-service rules",
+    "refused": "The settlement was not sent: the rules version it was calculated with has a value below the legal minimum. The notes under the amounts say which value and what to do.",
+    "refusedRecalculate": "The settlement was not sent: the rules version it is calculated with has a value below the legal minimum. Recalculate to see which value it is and what to do."
+  },
+  "adjust": {
+    "own": "This is your own settlement: somebody else prepares and sends it.",
+    "edit": "Edit",
+    "delete": "Delete",
+    "deleteYes": "Yes, delete",
+    "save": "Save",
+    "again": "Send again",
+    "close": "Close",
+    "reason": "Reason",
+    "by": "{{name}}, {{at}}",
+    "byUnknown": "On {{at}}",
+    "amountHint": "In riyals, for example 1,250.50",
+    "unsure": "The server's answer did not arrive, and we don't know whether what you sent was saved. Press “Send again”: exactly the same is sent, and it is not saved twice.",
+    "part": {
+      "AWARD": "End-of-service award",
+      "LEAVE": "Leave balance pay",
+      "COMPENSATION": "Article 77 compensation"
+    },
+    "amounts": {
+      "title": "Award and leave balance",
+      "hint": "The calculated amount is paid unless you enter another one with the reason.",
+      "calculated": "Calculated:",
+      "asCalculated": "As calculated by the system",
+      "below": "Below the calculated amount by",
+      "outdated": "The calculated amount changed after this edit, so the settlement cannot be sent until you save the amount again or go back to the calculated one. Calculated at the time of the edit:",
+      "edit": "Edit amount",
+      "dialog": {
+        "AWARD": "Edit the award",
+        "LEAVE": "Edit the leave balance pay"
+      },
+      "what": "What is paid?",
+      "other": "An amount I enter",
+      "back": "The calculated amount",
+      "amount": "Amount to pay",
+      "reasonHint": "10 to 500 characters. Whoever reads the settlement here sees it. It is not printed.",
+      "belowNow": "This is SAR {{amount}} below the calculated amount. The difference is the first thing the approver sees in the request.",
+      "aboveNow": "This is SAR {{amount}} above the calculated amount.",
+      "accept": "I know the amount is below the calculated one, and I want to save it",
+      "save": "Save amount",
+      "saved": "The amount was saved and the net recalculated.",
+      "refused": "The settlement was not sent: the calculated amount changed after another one was set by hand. Save the amount again under “Award and leave balance”, or go back to the calculated one, then send it.",
+      "refusedRecalculate": "The settlement was not sent: the calculated amount changed after another one was set by hand. Recalculate, save the amount again or go back to the calculated one, then send it.",
+      "recalculate": "Recalculate",
+      "recalculated": "The settlement was recalculated with today's data. Check what you typed against the amount calculated now, then save it."
+    },
+    "history": {
+      "open": "Edit history",
+      "title": "Edit history",
+      "hint": "Oldest first.",
+      "none": "No amount was set by hand.",
+      "system": "Calculated by the system",
+      "set": "Set by hand",
+      "back": "Back to the calculated amount",
+      "calculatedThen": "Calculated at that time:"
+    },
+    "entries": {
+      "title": "Additions and deductions",
+      "hint": "Paid or deducted with this settlement and in no payroll run.",
+      "kind": {
+        "ADDITION": "Additions",
+        "DEDUCTION": "Deductions"
+      },
+      "none": {
+        "ADDITION": "No additions.",
+        "DEDUCTION": "No deductions."
+      },
+      "add": {
+        "ADDITION": "Add an amount for the employee",
+        "DEDUCTION": "Add a deduction"
+      },
+      "paidHere": "The amount counts in the net of this settlement only.",
+      "name": "Name",
+      "nameHint": "Type to search, then choose a name from the list.",
+      "noMatch": "No name in the list has these letters.",
+      "amount": "Amount",
+      "note": "Note (optional)",
+      "noteHint": "Up to {{max}} characters. It is printed in the settlement beside the amount.",
+      "full": "The settlement has reached the limit of {{n}} additions and deductions.",
+      "editTitle": "Edit “{{name}}”",
+      "editHint": "To change the name, delete the item and add another one.",
+      "deleteTitle": "Delete “{{name}}”?",
+      "deleteHint": "It is deleted with its files, and the net is recalculated.",
+      "added": "The item was added and the net recalculated.",
+      "changed": "The item was saved and the net recalculated.",
+      "deleted": "The item was deleted and the net recalculated."
+    },
+    "remarks": {
+      "title": "Remarks",
+      "hint": "Whoever reads the settlement here sees them. They are not on the printed settlement.",
+      "add": "Add a remark",
+      "none": "No remarks.",
+      "nth": "Remark {{n}}",
+      "full": "The settlement has reached the limit of {{n}} remarks.",
+      "files": "Files of the remark",
+      "body": "Remark",
+      "bodyHint": "Up to {{max}} characters.",
+      "editTitle": "Edit the remark",
+      "deleteTitle": "Delete this remark?",
+      "deleteHint": "It is deleted with its files.",
+      "added": "The remark was added.",
+      "changed": "The remark was saved.",
+      "deleted": "The remark was deleted."
+    },
+    "files": {
+      "count": "Files: {{n}}",
+      "unusable": "Files nobody can open: {{n}}",
+      "add": "Add a file",
+      "title": "Files of “{{name}}”",
+      "field": "Files",
+      "audience": "Everybody who may read end-of-service settlements can open these files.",
+      "hint": "They can be changed until the settlement is sent for approval.",
+      "readOnly": "The files can be opened, but not changed here.",
+      "savedUploading": "What you wrote is saved, and the files are being uploaded. Keep this window open until the upload ends.",
+      "savedNotUploaded": "What you wrote is saved, but not every file was uploaded. Try again here, or press “Done” and attach them later while the settlement is a draft.",
+      "done": "Done"
+    },
+    "error": {
+      "amount": "Enter the amount in digits, for example 1,250.50.",
+      "range": "The amount is outside the allowed limits.",
+      "same": "This is the calculated amount itself.",
+      "reason": "Write a reason of 10 to 500 characters.",
+      "accept": "Confirm that you know the difference.",
+      "pick": "Choose a name from the list.",
+      "nameGone": "This name is not available for this employee now. Choose another one."
+    },
+    "refused": {
+      "OWN_SETTLEMENT": "Nothing was saved: this is your own settlement, so somebody else prepares it.",
+      "NOT_DRAFT": "Nothing was saved: the settlement is no longer a draft. Close this window and check it.",
+      "STALE_VERSION": "What you typed was not saved: somebody else changed this item. Close this window and check it as it is now.",
+      "GONE": "Nothing was saved: this item is no longer there. Close this window and check the list.",
+      "AMOUNTS_CHANGED": "Nothing was saved: the calculated amount changed since the last calculation. Recalculate here, check the difference, then save. What you typed stays.",
+      "NOTHING_TO_UNDO": "There is no edit: the calculated amount is the one that is paid. Close this window.",
+      "KEY_REUSED": "What you sent the first time was saved, then somebody else changed it. Close this window and check the list.",
+      "TOO_MANY": "Nothing was saved: the settlement has reached the limit. Delete an item first."
+    }
   }
 }

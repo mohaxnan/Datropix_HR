@@ -17,10 +17,14 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use crate::attendance_month::PayslipAttendance;
-use crate::calc::{DaysX100, GosiTerms, LineKind, PayLine, mul_div};
+use crate::calc::{
+    DaysX100, GosiTerms, LineKind, PayLine, is_paid_leave, is_salary_change, mul_div,
+};
 use crate::deduction_limit::PayslipDeductionLimit;
 use crate::entry_ways::OutsideRunAmount;
-use crate::gosi::{GosiRegime, terms_on};
+use crate::gosi::{
+    GosiBasis, GosiBranch, GosiBranchRate, GosiReduction, GosiRegime, split_share, terms_on,
+};
 use crate::group_rights::{GroupRight, groups_with, holds, on_run};
 use crate::one_calculation::{Attempts, stands};
 use crate::pay_group_settings::shown_to_employees;
@@ -103,19 +107,32 @@ pub struct PayslipFacts {
     /// instead. Not sent for payslips calculated before, and without GOSI terms.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub insurable_wage: Option<i64>,
+    /// Whether the social insurance shares rest on what HR recorded about him (T-0291). Not sent without a contract, and for
+    /// payslips calculated before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gosi_basis: Option<GosiBasis>,
+    /// What of the usual shares he does not have: NOT_REGISTERED = none at all, HAZARDS_ONLY = a pensioner, only the employer's
+    /// hazards share (T-0291). Not sent when he has the usual ones, and for payslips calculated before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gosi_reduction: Option<GosiReduction>,
+    /// The rates of each insurance branch his shares were counted with (T-0291). Read `social_insurance.branches` of the payslip
+    /// for the amounts. Not sent when his rate was entered without a split, without a share, and for payslips calculated before.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gosi_branches: Vec<GosiBranchRate>,
     /// Additions recorded in the run and paid by hand outside it (T-0280), one per entry, and overtime that is: for information only. They are in no
-    /// line and no total of this payslip, are printed apart on its PDF, and nothing says that they were handed over. Not sent when there
+    /// line and no total of this payslip, are printed apart on its PDF. Whether they were handed over is in [`crate::outside_payments`]. Not sent when there
     /// are none, and for payslips calculated before.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub outside_run: Vec<OutsideRunAmount>,
     /// Which words of ours the payslip is printed with: 0 (not sent) = «حسم», as payslips calculated before T-0278 S10 were
-    /// printed and stay; 1 = «خصم»; 2 = also the names of basic, housing and transport since T-0280 S3c.
+    /// printed and stay; 1 = «خصم»; 2 = also the names of basic, housing and transport since T-0280 S3c; 3 = also
+    /// those of the attendance items and of the ready additions and deductions since T-0280 S3q.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub words: u8,
 }
 
 /// [`PayslipFacts::words`] of a payslip calculated now.
-pub(crate) const PRINTED_WORDS: u8 = 2;
+pub(crate) const PRINTED_WORDS: u8 = 3;
 
 /// The words the lines of `payslips` are named with together: the oldest of theirs, those of today without a payslip (q1009-2).
 pub fn words_of(payslips: &[Payslip]) -> u8 {
@@ -185,7 +202,7 @@ impl PayslipSource {
 }
 
 /// The social insurance of one payslip (T-0278 S10), from what its calculation kept.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct PayslipSocialInsurance {
     /// The wage both shares are counted on: basic + housing within the bounds, for the days employed. Null when a payslip
@@ -199,12 +216,26 @@ pub struct PayslipSocialInsurance {
     pub employer_share: Money,
     /// Both shares together.
     pub total: Money,
+    /// Both shares by insurance branch (T-0291), adding up to them exactly: every amount is rounded down to the halala, and the
+    /// branch with the highest rate of that side (the annuities in every ready Saudi rate) takes the rest. Not sent when the rate
+    /// was entered without a split, and for payslips calculated before.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub branches: Vec<PayslipInsuranceBranch>,
+}
+
+/// What both shares of one payslip hold for one insurance branch (T-0291).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PayslipInsuranceBranch {
+    pub branch: GosiBranch,
+    pub employee_share: Money,
+    pub employer_share: Money,
 }
 
 impl PayslipSocialInsurance {
     /// `None` for a payslip without social insurance. What its calculation did not keep stays null here: see
     /// [`show_old_insurable_wages`].
-    fn of(lines: &[PayLine], kept_wage: Option<i64>) -> Option<Self> {
+    fn of(lines: &[PayLine], kept_wage: Option<i64>, rates: &[GosiBranchRate]) -> Option<Self> {
         let is_share = |line: &&PayLine| {
             matches!(
                 (line.kind, line.code.as_str()),
@@ -220,11 +251,27 @@ impl PayslipSocialInsurance {
             of_kind.map(|line| line.amount).sum()
         };
         let (employee, employer) = (of(LineKind::Deduction), of(LineKind::Employer));
+        let split = |share, rate: fn(&GosiBranchRate) -> i32| {
+            let rates: Vec<i32> = rates.iter().map(rate).collect();
+            split_share(share, &rates)
+        };
+        let of_employee = split(employee, |one| one.employee_rate_bp);
+        let of_employer = split(employer, |one| one.employer_rate_bp);
+        let branches = rates
+            .iter()
+            .zip(of_employee.into_iter().zip(of_employer))
+            .map(|(one, (employee, employer))| PayslipInsuranceBranch {
+                branch: one.branch,
+                employee_share: Money::from_halalas(employee),
+                employer_share: Money::from_halalas(employer),
+            })
+            .collect();
         Some(PayslipSocialInsurance {
             insurable_wage: kept_wage.map(Money::from_halalas),
             employee_share: Money::from_halalas(employee),
             employer_share: Money::from_halalas(employer),
             total: Money::from_halalas(employee + employer),
+            branches,
         })
     }
 }
@@ -240,7 +287,7 @@ fn old_insurable_wage(payslip: &Payslip, terms: Option<GosiTerms>) -> Option<i64
         .lines
         .iter()
         .filter(|line| line.kind == LineKind::Earning && line.correction.is_none())
-        .filter(|line| ["BASIC", "HOUSING"].contains(&line.code.as_str()))
+        .filter(|line| ["BASIC", "HOUSING"].contains(&line.component()))
         .map(|line| line.amount)
         .sum();
     let share_of = |kind: LineKind, code: &str, rate: i32| {
@@ -270,6 +317,7 @@ async fn show_old_insurable_wages(
     let is_old = |payslip: &Payslip| {
         payslip
             .social_insurance
+            .as_ref()
             .is_some_and(|insurance| insurance.insurable_wage.is_none())
     };
     let Some(run_id) = payslips
@@ -1081,7 +1129,8 @@ fn to_payslip(row: &sqlx::postgres::PgRow) -> Result<Payslip, sqlx::Error> {
         .filter(|l| l.code == crate::holds::LINE_CODE && l.kind == LineKind::Deduction)
         .map(|l| l.amount)
         .sum();
-    let social_insurance = PayslipSocialInsurance::of(&lines, facts.insurable_wage);
+    let social_insurance =
+        PayslipSocialInsurance::of(&lines, facts.insurable_wage, &facts.gosi_branches);
     let held_amount = (held > 0).then(|| Money::from_halalas(held));
     Ok(Payslip {
         id: row.try_get("id")?,
@@ -1518,7 +1567,8 @@ pub struct ComparisonItem {
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub current_gross: Option<Money>,
     /// The line codes whose amount differs, sorted. A name that was joined into another one counts as that
-    /// one, also in a month that still carries it.
+    /// one, also in a month that still carries it. PAID_LEAVE_BASIC and PAID_LEAVE_ALLOWANCE count as the component they are a
+    /// part of: leave shown apart changes nothing (T-0280 S7). SALARY_CHANGE_BASIC and SALARY_CHANGE_ALLOWANCE too.
     pub changed_codes: Vec<String>,
 }
 
@@ -1683,7 +1733,14 @@ fn changed_codes(old: Option<&Payslip>, new: Option<&Payslip>) -> Vec<String> {
     let sums = |p: Option<&Payslip>| -> HashMap<(String, LineKind), i64> {
         let mut map = HashMap::new();
         for line in p.map_or(&[][..], |p| p.lines.as_slice()) {
-            *map.entry((line.code.clone(), line.kind)).or_default() += line.amount;
+            // The days of annual leave shown apart are still that pay (T-0280 S7): a month of leave is no cut of it.
+            // The days before a salary change belong to it in the same way.
+            let code = if is_paid_leave(&line.code) || is_salary_change(&line.code) {
+                line.component()
+            } else {
+                &line.code
+            };
+            *map.entry((code.to_owned(), line.kind)).or_default() += line.amount;
         }
         map
     };
@@ -1735,6 +1792,24 @@ mod tests {
         assert_eq!(serde_json::from_value::<PayslipFacts>(sent).unwrap(), half);
     }
 
+    #[test]
+    fn leave_shown_apart_is_no_change_of_pay() {
+        use crate::calc::{PaidLeaveDifference, leave_lines};
+        let with = |way: PaidLeaveDifference| Payslip {
+            lines: leave_lines(way),
+            ..slip(1, "E-1", 1_320_000, 0)
+        };
+        let month = with(PaidLeaveDifference::InPay);
+        let apart = with(PaidLeaveDifference::OwnLines);
+        assert_ne!(month.lines, apart.lines);
+        assert!(changed_codes(Some(&month), Some(&apart)).is_empty());
+        // A cut of the basic wage is one, and named as the basic wage.
+        let mut less = apart.clone();
+        let leave = less.lines.iter_mut().find(|l| l.code == "PAID_LEAVE_BASIC");
+        leave.unwrap().amount -= 1;
+        assert_eq!(changed_codes(Some(&apart), Some(&less)), ["BASIC"]);
+    }
+
     fn run() -> PayrollRun {
         let start = NaiveDate::from_ymd_opt(2026, 11, 1).unwrap();
         PayrollRun {
@@ -1743,6 +1818,10 @@ mod tests {
             month: "2026-11".to_owned(),
             period_start: CivilDate::from_naive(start),
             period_end: CivilDate::from_naive(NaiveDate::from_ymd_opt(2026, 11, 30).unwrap()),
+            attendance_window: crate::windows::AttendanceWindow {
+                from: CivilDate::from_naive(start),
+                to: CivilDate::from_naive(NaiveDate::from_ymd_opt(2026, 11, 30).unwrap()),
+            },
             status: RunStatus::Calculated,
             skipped_at: None,
             skip_reason: None,
@@ -1842,6 +1921,9 @@ mod tests {
                 component_names: Vec::new(),
                 formula_stops: Vec::new(),
                 insurable_wage: None,
+                gosi_basis: None,
+                gosi_reduction: None,
+                gosi_branches: Vec::new(),
                 words: 1,
             },
             warnings: vec![],

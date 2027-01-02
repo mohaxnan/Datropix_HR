@@ -595,6 +595,8 @@ async fn guard_changed(
     };
     let him = std::slice::from_ref(facts);
     guard_past(module, tx, caller, him, from).await?;
+    // With hours per week the last days may stand in the next month, which can be locked too (q1032-6).
+    let to = schedules.last_changed(tx, him, to).await?;
     let today = module.today();
     if old.is_some_and(|rule| rule.effective_from.as_naive() < today) {
         // Open ends: no month is locked after this day.
@@ -604,7 +606,6 @@ async fn guard_changed(
             refuse_locked_days(module, tx, him, from.max(today), last).await?;
         }
     }
-    let to = schedules.last_changed(tx, him, to).await?;
     refuse_confirmed_days(tx, Affected::Employees(him), from, to).await?;
     module
         .payroll_locks

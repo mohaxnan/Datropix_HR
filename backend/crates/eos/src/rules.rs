@@ -13,8 +13,10 @@
 //! The wage base is the last contract's components listed in `wage_components`: by default the last
 //! ACTUAL wage (Arts. 2, 84) = basic + housing + the other regular cash allowances (T-0128; before:
 //! basic + housing). The recurring allowances of the employee beyond the contract always count (T-0280 S4a, [`crate::wage`]).
-//! A company leaves a contract component out per counsel's reading. Every value is stored per tenant in `eos_rules` (effective-dated) and seeded from
-//! [`default_rules`], flagged "verify before production".
+//! Every value is stored per tenant in `eos_rules` (effective-dated) and seeded from [`default_rules`], flagged "verify before production".
+//!
+//! A new version may give more than the law, never less ([`EosRules::below_legal_minimum`], T-0290). A version saved
+//! before that check keeps its values and is listed with what is below.
 
 use std::collections::BTreeMap;
 
@@ -113,6 +115,16 @@ impl TerminationType {
         }
     }
 
+    /// The article that gives this type its award.
+    const fn award_article(self) -> &'static str {
+        match self {
+            TerminationType::Resignation => "85",
+            TerminationType::Art81EmployeeExit => "81",
+            TerminationType::ResignationArt87 => "87",
+            _ => "84",
+        }
+    }
+
     pub fn from_db(value: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|t| t.db_value() == value)
     }
@@ -144,12 +156,22 @@ pub struct ResignationTier {
     pub exceeding: bool,
 }
 
+/// One value of a rules version that gives the employee less than the Labour Law (T-0290).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct EosRuleBelowLaw {
+    /// The value inside `rules`: `first_rate_bp`, `resignation_tiers`, `awards.RETIREMENT` …
+    pub field: String,
+    /// The article of the Labour Law it goes below, e.g. "84".
+    pub article: String,
+}
+
 /// The rules (one version).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(deny_unknown_fields)]
 pub struct EosRules {
-    /// Days of a service year (pro rata of partial years), 360–366.
+    /// Days of a service year (pro rata of partial years), 360–366; a new version 365 at most.
     pub days_per_year: i64,
     /// Years paid at `first_rate_bp` (Art. 84: 5).
     pub first_years: i64,
@@ -157,13 +179,13 @@ pub struct EosRules {
     pub first_rate_bp: i64,
     /// Share of a month's wage per later year, basis points (Art. 84: 10000 = full month).
     pub after_rate_bp: i64,
-    /// The wage base of the award (default the last actual wage: basic + housing + other). Recurring allowances beyond the
+    /// The wage base of the award (default the last actual wage: basic + housing + other; a new version names all three). Recurring allowances beyond the
     /// contract always count as well.
     pub wage_components: Vec<WageComponent>,
-    /// The wage the unused annual leave is paid at (default basic + housing + other). Recurring allowances beyond
+    /// The wage the unused annual leave is paid at (default basic + housing + other; a new version names all three). Recurring allowances beyond
     /// the contract always count as well.
     pub leave_wage_components: Vec<WageComponent>,
-    /// The day wage of the leave encashment = monthly wage / this (default 30).
+    /// The day wage of the leave encashment = monthly wage / this (default 30, the most a new version may have).
     pub leave_days_per_month: i64,
     /// Art. 85, ascending by `min_years`; the first tier must start at 0.
     pub resignation_tiers: Vec<ResignationTier>,
@@ -288,6 +310,146 @@ impl EosRules {
             bad("awards", "MISSING_TYPE");
         }
         problems
+    }
+
+    /// Every value that gives less than the Labour Law (empty = none; T-0290). Only for a version without
+    /// [`EosRules::problems`]: a value out of range has no meaning to compare.
+    ///
+    /// - Art. 84: a service year is 365 days at most (366 would pay a year of 365 days less than a year); the award
+    ///   before any reduction is never below half a month for each of the first five years and a month for each later
+    ///   one, after any number of days: a version with a shorter year reaches every step earlier, so a slightly lower rate can
+    ///   still be enough (q1059-4); its wage has every part of the contract;
+    /// - Art. 85: on resignation never a smaller part than nothing / 1/3 / 2/3 / all; only a resignation is reduced, and
+    ///   only an Art. 80 dismissal and the end of a probation may have no award;
+    /// - Arts. 109, 111: the leave balance is paid at the full wage, a day = a month / 30 at most.
+    pub fn below_legal_minimum(&self) -> Vec<EosRuleBelowLaw> {
+        let mut below = Vec::new();
+        let mut less = |field: String, article: &str| {
+            below.push(EosRuleBelowLaw {
+                field,
+                article: article.to_owned(),
+            });
+        };
+        let law = default_rules();
+        if self.days_per_year > law.days_per_year {
+            less("days_per_year".to_owned(), "84");
+        }
+        // The law's year is 365 days. A longer one of the company has its own check, so the rest is compared with that one.
+        let year = law.days_per_year.max(self.days_per_year);
+        // Both awards are straight lines over the days that bend once: the company's after `first_years` of its years, the law's
+        // after 5 of 365 days. So it is enough to compare how they start, how they go on, and the company's bend when it comes
+        // later than the law's. Every rate is per its own year, so the sides are multiplied with the other one's days.
+        let first_rate_low = self.first_years > 0
+            && self.first_rate_bp * year < law.first_rate_bp * self.days_per_year;
+        let later_rate_low = self.after_rate_bp * year < law.after_rate_bp * self.days_per_year;
+        let bend = self.first_years * self.days_per_year;
+        let law_bend = law.first_years * year;
+        let at_the_bend =
+            law.first_years * law.first_rate_bp * year + (bend - law_bend) * law.after_rate_bp;
+        // A first rate that is too low is judged as if it were just enough: when the years are still too many then, both are
+        // named at once (q1059-8).
+        let enough = (law.first_rate_bp * self.days_per_year + year - 1) / year;
+        if bend > law_bend && self.first_years * self.first_rate_bp.max(enough) * year < at_the_bend
+        {
+            less("first_years".to_owned(), "84");
+        }
+        if first_rate_low {
+            less("first_rate_bp".to_owned(), "84");
+        }
+        if later_rate_low {
+            less("after_rate_bp".to_owned(), "84");
+        }
+        let full = |components: &[WageComponent]| {
+            law.wage_components
+                .iter()
+                .all(|component| components.contains(component))
+        };
+        if !full(&self.wage_components) {
+            less("wage_components".to_owned(), "84");
+        }
+        if !full(&self.leave_wage_components) {
+            less("leave_wage_components".to_owned(), "111");
+        }
+        if self.leave_days_per_month > law.leave_days_per_month {
+            less("leave_days_per_month".to_owned(), "111");
+        }
+        if self.resigning_gives_less_than(&EosRules {
+            days_per_year: year,
+            ..law.clone()
+        }) {
+            less("resignation_tiers".to_owned(), "85");
+        }
+        for (termination, policy) in &self.awards {
+            let enough = match termination.default_policy() {
+                AwardPolicy::None => true,
+                AwardPolicy::ResignationTiers => *policy != AwardPolicy::None,
+                AwardPolicy::Full => *policy == AwardPolicy::Full,
+            };
+            if !enough {
+                less(
+                    format!("awards.{}", termination.db_value()),
+                    termination.award_article(),
+                );
+            }
+        }
+        below
+    }
+
+    /// The values that give more than the Labour Law asks for, named as in [`EosRules::below_legal_minimum`]: a correction that
+    /// lowers one of them takes something the company had given (q1079-5).
+    pub fn above_legal_minimum(&self) -> Vec<String> {
+        let law = default_rules();
+        let mut above = Vec::new();
+        let mut more = |field: &str, yes: bool| {
+            if yes {
+                above.push(field.to_owned());
+            }
+        };
+        more("days_per_year", self.days_per_year < law.days_per_year);
+        more("first_years", self.first_years < law.first_years);
+        more(
+            "first_rate_bp",
+            self.first_years > 0 && self.first_rate_bp > law.first_rate_bp,
+        );
+        more("after_rate_bp", self.after_rate_bp > law.after_rate_bp);
+        more(
+            "leave_days_per_month",
+            self.leave_days_per_month < law.leave_days_per_month,
+        );
+        // In the years of this version: a shorter year is named by itself.
+        let law = EosRules {
+            days_per_year: self.days_per_year,
+            ..law
+        };
+        more("resignation_tiers", law.resigning_gives_less_than(self));
+        for (termination, policy) in &self.awards {
+            let yes = match termination.default_policy() {
+                AwardPolicy::None => *policy != AwardPolicy::None,
+                AwardPolicy::ResignationTiers => *policy == AwardPolicy::Full,
+                AwardPolicy::Full => false,
+            };
+            more(&format!("awards.{}", termination.db_value()), yes);
+        }
+        above
+    }
+
+    /// Is there a number of days after which a resignation pays a smaller part than under `law`? The part changes only at a
+    /// tier of one of the two, on that day or on the day after it, each in its own years.
+    fn resigning_gives_less_than(&self, law: &EosRules) -> bool {
+        let steps = |rules: &EosRules| {
+            let year = rules.days_per_year;
+            let tiers = rules.resignation_tiers.iter();
+            tiers.map(|tier| tier.min_years * year).collect::<Vec<_>>()
+        };
+        [steps(self), steps(law)]
+            .concat()
+            .into_iter()
+            .flat_map(|day| [day, day + 1])
+            .any(|days| {
+                let own = fraction_for(self, AwardPolicy::ResignationTiers, days);
+                let due = fraction_for(law, AwardPolicy::ResignationTiers, days);
+                own.0 * due.1 < due.0 * own.1
+            })
     }
 }
 
@@ -824,6 +986,295 @@ mod tests {
                 "rules.awards"
             ]
         );
+    }
+
+    /// (field, article) of what `change` puts below the law.
+    fn below(change: impl FnOnce(&mut EosRules)) -> Vec<(String, String)> {
+        let mut rules = default_rules();
+        change(&mut rules);
+        assert_eq!(rules.problems(), vec![], "in range");
+        let below = rules.below_legal_minimum();
+        below.into_iter().map(|b| (b.field, b.article)).collect()
+    }
+
+    fn one(field: &str, article: &str) -> Vec<(String, String)> {
+        vec![(field.to_owned(), article.to_owned())]
+    }
+
+    fn tier(min_years: i64, numerator: i64, denominator: i64, exceeding: bool) -> ResignationTier {
+        ResignationTier {
+            min_years,
+            numerator,
+            denominator,
+            exceeding,
+        }
+    }
+
+    /// T-0290: every floor, each broken by the smallest step.
+    #[test]
+    fn a_value_below_the_law_is_named_with_its_article() {
+        use WageComponent::{Basic, Housing, Other};
+        assert_eq!(below(|_| {}), vec![]);
+        assert_eq!(below(|r| r.days_per_year = 366), one("days_per_year", "84"));
+        assert_eq!(
+            below(|r| r.first_rate_bp = 4_999),
+            one("first_rate_bp", "84")
+        );
+        assert_eq!(
+            below(|r| r.after_rate_bp = 9_999),
+            one("after_rate_bp", "84")
+        );
+        assert_eq!(below(|r| r.first_years = 6), one("first_years", "84"));
+        for short in [vec![Basic], vec![Basic, Housing], vec![Housing, Other]] {
+            assert_eq!(
+                below(|r| r.wage_components = short.clone()),
+                one("wage_components", "84")
+            );
+            assert_eq!(
+                below(|r| r.leave_wage_components = short),
+                one("leave_wage_components", "111")
+            );
+        }
+        assert_eq!(
+            below(|r| r.leave_days_per_month = 31),
+            one("leave_days_per_month", "111")
+        );
+        // Everything at once: each is named once.
+        let all = below(|r| {
+            r.days_per_year = 366;
+            r.first_rate_bp = 0;
+            r.after_rate_bp = 0;
+            r.wage_components = vec![Basic];
+            r.leave_wage_components = vec![Basic];
+            r.leave_days_per_month = 31;
+            r.resignation_tiers = vec![tier(0, 0, 1, false)];
+        });
+        assert_eq!(all.len(), 7);
+    }
+
+    /// q1079-5: what gives more is named, so that a correction which lowers it can be seen before it is saved.
+    #[test]
+    fn a_value_above_the_law_is_named() {
+        let above = |change: fn(&mut EosRules)| {
+            let mut rules = default_rules();
+            change(&mut rules);
+            rules.above_legal_minimum()
+        };
+        assert!(above(|_| {}).is_empty());
+        assert_eq!(above(|r| r.days_per_year = 360), ["days_per_year"]);
+        assert_eq!(above(|r| r.first_years = 4), ["first_years"]);
+        assert_eq!(above(|r| r.first_rate_bp = 5_001), ["first_rate_bp"]);
+        assert_eq!(above(|r| r.after_rate_bp = 10_001), ["after_rate_bp"]);
+        assert_eq!(
+            above(|r| r.leave_days_per_month = 29),
+            ["leave_days_per_month"]
+        );
+        assert_eq!(
+            above(|r| r.resignation_tiers = vec![tier(0, 1, 1, false)]),
+            ["resignation_tiers"]
+        );
+        let full = |r: &mut EosRules| {
+            for policy in r.awards.values_mut() {
+                *policy = AwardPolicy::Full;
+            }
+        };
+        assert_eq!(
+            above(full),
+            [
+                "awards.ART_80_DISMISSAL",
+                "awards.RESIGNATION",
+                "awards.PROBATION"
+            ]
+        );
+    }
+
+    /// More than the law is the company's choice.
+    #[test]
+    fn a_version_that_gives_more_is_not_below_the_law() {
+        use WageComponent::{Basic, Housing, Other};
+        assert_eq!(below(|r| r.days_per_year = 360), vec![]);
+        assert_eq!(below(|r| r.first_years = 0), vec![]);
+        // No first period: its rate pays nobody.
+        assert_eq!(
+            below(|r| {
+                r.first_years = 0;
+                r.first_rate_bp = 0;
+            }),
+            vec![]
+        );
+        assert_eq!(
+            below(|r| r.wage_components = vec![Other, Basic, Housing]),
+            vec![]
+        );
+        assert_eq!(below(|r| r.leave_days_per_month = 28), vec![]);
+        // Three quarters of a month for ten years is never less than 5 × ½ and then a month; for eleven years it is.
+        assert_eq!(
+            below(|r| {
+                r.first_years = 10;
+                r.first_rate_bp = 7_500;
+            }),
+            vec![]
+        );
+        assert_eq!(
+            below(|r| {
+                r.first_years = 11;
+                r.first_rate_bp = 7_500;
+            }),
+            one("first_years", "84")
+        );
+        // q1059-4: with a year of 360 days a rate of 49.32 % pays more per day than half a month for 365 days.
+        let short_year = |first_rate_bp, after_rate_bp| {
+            below(|r| {
+                r.days_per_year = 360;
+                r.first_rate_bp = first_rate_bp;
+                r.after_rate_bp = after_rate_bp;
+            })
+        };
+        assert_eq!(short_year(4_932, 9_864), vec![]);
+        assert_eq!(short_year(4_931, 9_864), one("first_rate_bp", "84"));
+        assert_eq!(short_year(4_932, 9_863), one("after_rate_bp", "84"));
+        // Later than 2 years of 365 days, although it is "2 years and more" in both.
+        assert_eq!(
+            below(|r| {
+                r.days_per_year = 360;
+                r.resignation_tiers[1] = tier(3, 1, 3, false);
+            }),
+            one("resignation_tiers", "85")
+        );
+    }
+
+    /// q1059-8: both values are named at once, so that putting one right is not refused at the other.
+    #[test]
+    fn a_low_rate_over_too_many_years_names_both() {
+        let found = below(|r| {
+            r.first_years = 10;
+            r.first_rate_bp = 4_000;
+        });
+        let both = [one("first_years", "84"), one("first_rate_bp", "84")].concat();
+        assert_eq!(found, both);
+        assert_eq!(
+            below(|r| {
+                r.first_years = 5;
+                r.first_rate_bp = 4_000;
+            }),
+            one("first_rate_bp", "84")
+        );
+    }
+
+    /// Art. 85: 0, 1/3, 2/3 and all, from 2, over 5 and from 10 years.
+    #[test]
+    fn a_resignation_is_never_reduced_more_than_the_law() {
+        let tiers = |tiers: Vec<ResignationTier>| below(|r| r.resignation_tiers = tiers);
+        let short = one("resignation_tiers", "85");
+        let law = default_rules().resignation_tiers;
+        // Later than the law by a day, by a year, or a smaller part.
+        for (index, worse) in [
+            (1, tier(2, 1, 3, true)),
+            (1, tier(3, 1, 3, false)),
+            (1, tier(2, 33, 100, false)),
+            (2, tier(6, 2, 3, false)),
+            (2, tier(5, 66, 100, true)),
+            (3, tier(10, 1, 1, true)),
+            (3, tier(10, 99, 100, false)),
+        ] {
+            let mut changed = law.clone();
+            changed[index] = worse;
+            assert_eq!(tiers(changed), short, "{worse:?}");
+        }
+        // A tier that falls back after it was enough, and a missing one.
+        let mut falls = law.clone();
+        falls.push(tier(20, 1, 2, false));
+        assert_eq!(tiers(falls), short);
+        assert_eq!(tiers(law[..3].to_vec()), short);
+        // Better: two thirds at exactly 5 years, the same part written otherwise, never reduced.
+        let mut better = law.clone();
+        better[2].exceeding = false;
+        better[1] = tier(2, 2, 6, false);
+        assert_eq!(tiers(better), vec![]);
+        assert_eq!(tiers(vec![tier(0, 1, 1, false)]), vec![]);
+    }
+
+    /// Only a resignation is reduced; no award only where the law gives none.
+    #[test]
+    fn a_reason_never_gets_a_smaller_award_than_the_law() {
+        for termination in TerminationType::ALL {
+            for policy in [
+                AwardPolicy::Full,
+                AwardPolicy::ResignationTiers,
+                AwardPolicy::None,
+            ] {
+                let found = below(|r| {
+                    r.awards.insert(termination, policy);
+                });
+                let allowed = policy == AwardPolicy::Full
+                    || policy == termination.default_policy()
+                    || termination.default_policy() == AwardPolicy::None;
+                assert_eq!(found.is_empty(), allowed, "{termination:?} {policy:?}");
+            }
+        }
+        assert_eq!(
+            below(|r| {
+                r.awards
+                    .insert(TerminationType::Resignation, AwardPolicy::None);
+            }),
+            one("awards.RESIGNATION", "85")
+        );
+        assert_eq!(
+            below(|r| {
+                r.awards.insert(
+                    TerminationType::Art81EmployeeExit,
+                    AwardPolicy::ResignationTiers,
+                );
+            }),
+            one("awards.ART_81_EMPLOYEE_EXIT", "81")
+        );
+    }
+
+    /// The check against the arithmetic: a version it lets through never pays less than the law, for any length of
+    /// service, and one it refuses does for some.
+    #[test]
+    fn the_floors_agree_with_what_is_paid() {
+        let law = default_rules();
+        let days: Vec<i64> = (0..=25 * 73).map(|n| n * 5).collect();
+        // Large amounts, so that rounding to a halala hides nothing.
+        let pays = |rules: &EosRules, days: i64| {
+            let mut i = input(days, TerminationType::ContractEnd);
+            i.wage.basic = 1_000_000_000_000;
+            calculate(rules, &i).award
+        };
+        let years = [
+            (365, 0),
+            (365, 1),
+            (365, 5),
+            (365, 6),
+            (365, 8),
+            (365, 10),
+            (365, 12),
+            (365, 20),
+        ];
+        let shorter = [(360, 1), (360, 5), (360, 6), (360, 10), (360, 20)];
+        for (days_per_year, first_years) in years.into_iter().chain(shorter) {
+            for first_rate_bp in [0, 4_000, 4_931, 4_932, 5_000, 6_000, 7_500, 10_000, 12_000] {
+                for after_rate_bp in [9_000, 9_863, 9_864, 10_000, 15_000] {
+                    let rules = EosRules {
+                        days_per_year,
+                        first_years,
+                        first_rate_bp,
+                        after_rate_bp,
+                        ..default_rules()
+                    };
+                    // Ten halalas: the two periods are rounded apart.
+                    let less = days.iter().any(|d| pays(&rules, *d) + 10 < pays(&law, *d));
+                    // A later rate below a month always loses in the end, after however many years.
+                    let less = less || after_rate_bp * 365 < 10_000 * days_per_year;
+                    assert_eq!(
+                        !rules.below_legal_minimum().is_empty(),
+                        less,
+                        "{days_per_year} {first_years} {first_rate_bp} {after_rate_bp}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

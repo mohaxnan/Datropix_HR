@@ -5,6 +5,8 @@ import { grantedPermissions } from '@/lib/permissions';
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { createPayrollDb, createPayrollHandlers } from '@/mocks/payrollHandlers';
 import { createPeopleDb } from '@/mocks/peopleData';
+// Loaded with the file: the page loads it late, and the wait of the first test would pay for that.
+import '@/modules/payroll/paySettings/PaySections';
 import { SettingsRoutePage } from '@/modules/settings/SettingsRoutePage';
 import { renderScreen } from '@/test/fakeApi';
 
@@ -50,7 +52,7 @@ describe('the payment card of an addition', () => {
     expect(inRun).toBeDisabled();
     expect(pay.getByRole('checkbox', { name: OUT })).not.toBeChecked();
     // Nothing says that money outside the run was paid.
-    expect(pay.getByRole('checkbox', { name: OUT })).toHaveAccessibleDescription(/لا يدخل في صافي الراتب.*ولا يُسجَّل هنا أنه دُفع/);
+    expect(pay.getByRole('checkbox', { name: OUT })).toHaveAccessibleDescription(/لا يدخل في صافي الراتب.*تسجّل دفعه بعد قفل المسير/);
     await user.click(pay.getByRole('button', { name: new RegExp(OUT) }));
     expect(pay.getByRole('checkbox', { name: OUT })).toBeDisabled();
     await save(user);
@@ -112,6 +114,20 @@ describe('the payment card of an addition', () => {
     expect((await api.client.GET('/v1/payroll/pay-items/{kind}/{code}/setting', path)).data).toMatchObject({ enabled: false, enabled_inherited: false, payment_way: 'BOTH' });
   });
 
+  it.each(['ADD_READY_EXPENSE_CLAIM', 'ADD_READY_BUSINESS_TRIP'])('the switch of %s is locked: a pay group can still choose how it is paid (q1102-1)', async (code) => {
+    const api = setup();
+    const group = (await api.client.POST('/v1/payroll/pay-groups', { body: { legal_entity_id: api.db.runs[0]!.legal_entity_id, name_ar: 'مجموعة الفروع' } })).data!.id;
+    const { user } = open(api, code);
+    const pay = await card();
+    await user.selectOptions(await pay.findByRole('combobox', { name: 'يسري على' }), group);
+    await user.selectOptions(await pay.findByRole('combobox', { name: 'طريقة الدفع لهذه المجموعة' }), 'OWN');
+    await user.click(pay.getByRole('button', { name: new RegExp(IN) }));
+    await save(user);
+    await screen.findByText(/^حُفظ «/);
+    // It follows the company's switch, and says so: left out the server refuses it.
+    expect(api.puts.at(-1)).toMatchObject({ group, body: { enabled: null, default_payment_way: 'IN_RUN' } });
+  });
+
   it('a new addition: its name is saved first, then how it is paid; a failure of the second is said as it is', async () => {
     let down = true;
     const api = setup([http.put(SETTING, () => (down ? refusal(503, 'SERVICE_UNAVAILABLE') : undefined))]);
@@ -161,11 +177,16 @@ describe('the ready additions', () => {
     const view = open(api, null);
     const row = (code: string) => document.querySelector<HTMLElement>(`[data-item="${code}"]`);
     await waitFor(() => expect(row('ADD_READY_EID')).not.toBeNull());
-    expect(row('ADD_READY_EID')).toHaveTextContent('مكافأة العيد');
+    expect(row('ADD_READY_EID')).toHaveTextContent('بدل العيد');
     expect(row('ADD_READY_EID')).toHaveTextContent('مكافأة بمناسبة العيد');
-    expect(document.querySelectorAll('[data-item^="ADD_READY_"]')).toHaveLength(8);
+    expect(document.querySelectorAll('[data-item^="ADD_READY_"]')).toHaveLength(10);
+    const codes = [...document.querySelectorAll<HTMLElement>('[data-item]')].map(({ dataset }) => dataset.item!);
+    // After overtime, in its own card: the two that come from other parts, then the names from Z to A.
+    expect(codes.slice(codes.indexOf('OVERTIME') + 1).slice(0, 3)).toEqual(['ADD_READY_EXPENSE_CLAIM', 'ADD_READY_BUSINESS_TRIP', 'PRIOR_UNDERPAYMENT']);
+    expect(row('ADD_READY_BUSINESS_TRIP')).toHaveTextContent('ما يستحقه الموظف عن رحلة عمل كلفه بها صاحب العمل');
+    expect(row('ADD_READY_EXPENSE_CLAIM')).toHaveTextContent('مبلغ دفعه الموظف عن العمل ويُعاد إليه');
     view.unmount();
-    api.db.entryNames.push({ code: 'NAME_EID', kind: 'ADDITION', name_ar: 'مكافأة العيد', name_en: null, listed: false });
+    api.db.entryNames.push({ code: 'NAME_EID', kind: 'ADDITION', name_ar: 'بدل العيد', name_en: null, listed: false });
     open(api, null);
     await waitFor(() => expect(row('NAME_EID')).not.toBeNull());
     expect(row('ADD_READY_EID')).toBeNull();

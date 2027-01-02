@@ -356,11 +356,16 @@
     "deactivate": {
       "action": "End employment",
       "title": "End employment of {{name}}",
-      "description": "The employee record is closed and its history kept. This cannot be undone from this screen.",
+      "description": "This closes the employee's file at once and keeps its history. It opens no exit case and no settlement. It cannot be undone from this screen.",
       "endDate": "Last working day",
       "reason": "Reason (optional)",
       "confirm": "End employment",
-      "done": "Employment ended."
+      "done": "Employment ended.",
+      "toCase": "Open an exit case instead"
+    },
+    "exitCase": {
+      "open": "Open an exit case",
+      "show": "Show the exit case"
     }
   },
   "form": {
@@ -567,7 +572,8 @@
       "nonSaudiFixed": "A non-Saudi's contract is always fixed term (Art. 37). Choose fixed term.",
       "partTimeFixed": "A part-time contract is always fixed term. Choose fixed term.",
       "workDays": "Enter a number from 1 to 7.",
-      "eosFullTime": "End-of-service award is the worker's right under the Labor Law (Arts. 84 and 8); a contract term cannot remove it."
+      "eosFullTime": "End-of-service award is the worker's right under the Labor Law (Arts. 84 and 8); a contract term cannot remove it.",
+      "housingOff": "Housing is turned off in the pay components, so no amount is saved for it. Enter 0, or turn it on in the payroll settings."
     },
     "warning": {
       "PART_TIME_HOURS_NOT_BELOW_HALF": "The hours are not less than half the company's usual working day, so this may not count as part time. Check the hours or the kind.",
@@ -2574,9 +2580,8 @@
     "loading": "Loading where the salary goes…",
     "edit": "Edit salary destination",
     "editTitle": "Where the salary goes",
-    "editAbout": "Choose how he is paid and enter the account of that choice. GOSI facts are below.",
+    "editAbout": "Choose how he is paid and enter the account of that choice.",
     "saved": "Salary destination saved.",
-    "gosi": "GOSI",
     "field": {
       "salary_destination": "Salary goes to",
       "iban": "IBAN",
@@ -2589,7 +2594,13 @@
       "gosi_registered_wage_on": "Registered wage confirmed on",
       "gosi_registered_basic": "Basic wage registered at GOSI (SAR)",
       "gosi_registered_housing": "Housing registered at GOSI (SAR)",
-      "gosi_registered_commission": "Commission registered at GOSI (SAR)"
+      "gosi_registered_commission": "Commission registered at GOSI (SAR)",
+      "gosi_registered": "Registered at GOSI",
+      "gosi_number": "GOSI number",
+      "gosi_registered_on": "Registered on",
+      "gosi_case": "Status at GOSI",
+      "gosi_change_reason": "Reason for the change",
+      "gosi_last_reason": "Reason for the last change"
     },
     "destination": {
       "BANK_ACCOUNT_KSA": "Bank account in the Kingdom",
@@ -2611,7 +2622,11 @@
       "prior": "Decides which GOSI scheme applies to a Saudi employee. Leave it to the hire date when unknown.",
       "wage": "Enter them as GOSI shows them for him: basic and housing together, commission if any, then the date they were confirmed. The total is worked out from them.",
       "keepNumber": "Leave empty to keep the number on file (ends in {{last4}}).",
-      "commission": "Leave empty if he has none."
+      "commission": "Leave empty if he has none.",
+      "gosiNumber": "Digits only, up to 15.",
+      "registeredOn": "For the record only; it changes no amount.",
+      "reason": "Shown in his file and kept in the change log. Do not write an ID, GOSI or account number here, or anything about his health.",
+      "keepNumberShort": "Leave empty to keep the number on file."
     },
     "prior": {
       "DERIVE": "Decide from the hire date",
@@ -2639,7 +2654,13 @@
       "CASH_NOT_EXEMPT": "Cash needs the company's recorded exemption from paying through a bank. Record it in the payroll settings first.",
       "partsPair": "Enter the basic wage and housing together, or neither.",
       "WITHOUT_BASIC": "Enter the commission only together with the basic wage and housing.",
-      "TOTAL_MISMATCH": "The total wage doesn't equal basic + housing + commission. Enter the parts again."
+      "TOTAL_MISMATCH": "The total wage doesn't equal basic + housing + commission. Enter the parts again.",
+      "gosiNumber": "Enter digits only, up to 15.",
+      "IN_FUTURE": "Enter today or an earlier date.",
+      "NOT_SAUDI": "This status is for Saudis only.",
+      "WITHOUT_REGISTRATION": "This is recorded only for somebody registered at GOSI.",
+      "reason": "Write the reason for the change.",
+      "reasonLong": "Enter at most 500 characters."
     },
     "dropCard": "Saving removes the payroll card number on file.",
     "dropForeign": "Saving removes the account abroad on file, with its SWIFT code and bank name.",
@@ -2655,7 +2676,51 @@
     "clearCard": "Remove the payroll card number on file (ends in {{last4}}) when saving",
     "clearForeign": "Remove the account abroad on file (ends in {{last4}}) when saving",
     "clearNumberEffect": "With no number he is left out of the bank file until a new one is recorded.",
-    "gosiWage": "Wage registered at GOSI"
+    "gosiWage": "Wage registered at GOSI",
+    "registered": {
+      "UNKNOWN": "Not recorded",
+      "YES": "Registered",
+      "NO": "Not registered"
+    },
+    "registeredHint": {
+      "UNKNOWN": "As long as it is not recorded, his insurance is calculated as if he were registered.",
+      "YES": "His insurance is calculated.",
+      "NO": "No share is calculated, neither his nor the company’s. This only changes the pay calculation; it does not say whether he has to be registered."
+    },
+    "case": {
+      "UNKNOWN": "Not recorded",
+      "ACTIVE": "Contributor",
+      "PENSIONER": "Pensioner who works"
+    },
+    "caseHint": {
+      "other": "As long as it is not recorded, his insurance is calculated as for any contributor.",
+      "PENSIONER": "If he has reached the pension age used in the calculation on the first day of the month, he has no share and the company has only the occupational hazards share. That age is 60 under the previous scheme and 65 under the new one here; an expert has not confirmed them yet. Before that age, or without a birth date, the usual shares stay."
+    },
+    "clearGosi": "Remove his GOSI number on file (ends in {{last4}}) when saving",
+    "insurance": {
+      "title": "Social insurance (GOSI) details",
+      "about": "What is taken from his pay for GOSI, and what the company pays for him, is calculated from this.",
+      "edit": "Edit GOSI details",
+      "editAbout": "Record it as it is at GOSI. Leave what you do not know as “Not recorded”.",
+      "saved": "GOSI details saved.",
+      "savedShares": "GOSI details saved. If his pay is already calculated in an open run, calculate that run again. A locked run does not change unless it is corrected or reopened.",
+      "effect": "Saving calculates nothing. If his pay is already calculated in an open run, that run will ask to be calculated again. A locked run does not change unless it is corrected or reopened.",
+      "kept": "The number and date recorded here stay on file and are not used in the calculation.",
+      "noShare": "No share is calculated, neither his nor the company’s, because he is recorded here as not registered at GOSI. If he has to be registered, register him at GOSI and then change his details here: a missing registration may delay his salary and affect the company’s compliance.",
+      "assumed": "Whether he is registered at GOSI is not recorded, so his insurance is calculated as if he were.",
+      "assumedLaw": "Whether he had periods before 3 July 2024 is not recorded, so his GOSI scheme is chosen by his hire date.",
+      "whichMonths": "It applies to every month that is not locked, and to a closed month if it is corrected or reopened."
+    },
+    "refused": {
+      "unread": "Nothing was saved: the details on file could not be read before saving. Press save again.",
+      "busy": "Nothing was saved: a run that pays him is being processed now. Try again in a moment.",
+      "changed": "Nothing was saved: after you opened this window, somebody else changed details that you are changing here. Close it to see what is on file now, then open it again.",
+      "unknown": "No answer came, and his details may have been saved. Press save again: what is on file is read first, and the change is never saved twice. Or close this window to see what is on file now.",
+      "changedAfterLost": "Nothing was saved just now, and we do not know whether your earlier try was: what is on file is neither what it was when you opened this window nor what you entered. Close it to see what is on file, then open it again."
+    },
+    "clearCardShort": "Remove the payroll card number on file when saving",
+    "clearForeignShort": "Remove the account abroad on file when saving",
+    "clearGosiShort": "Remove his GOSI number on file when saving"
   },
   "maskedNumber": "Hidden number ending in {{last4}}",
   "fileUpdate": {
@@ -2825,5 +2890,6 @@
       "clearedPay_other": "{{count}} of them say where the salary goes.",
       "submit": "Yes, save"
     }
-  }
+  },
+  "maskedNumberShort": "Hidden number"
 }

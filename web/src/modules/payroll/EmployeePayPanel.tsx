@@ -10,13 +10,14 @@ import { EntryList, type EntryListProps } from './EntryList';
 import { entriesOfLine, lineSource } from './lineSource';
 import { OvertimeRow, byUsualHour } from './OvertimeExplanation';
 import { LineFormulaRow, WarningDetail } from './formula/LineFormula';
+import { PersonByHand } from './outsidePayments/outsidePaymentsUi';
 import { OutsideRunSection } from './OutsideRun';
 import { PAYROLL_PATHS } from './paths';
 import { PaymentBlock } from './payments/PaymentBlock';
 import { isOpenRun } from './entryMonth';
 import { carriedOf, formatHours, linesOfKind, warningText } from './payrollModel';
 import { ENTRY_KINDS, type EntryKind, type PayLine, type Payslip, type RunEntry } from './payrollTypes';
-import { Sar } from './payrollUi';
+import { Sar, quantityText } from './payrollUi';
 import { AddEntryButton } from './RunTableEntries';
 import type { UncalculatedChanges } from './runEntries';
 import { RiyalText } from './RiyalText';
@@ -101,7 +102,7 @@ export function EmployeePayPanel({
                 </span>
               </div>
               <PayLines {...pay} payslip={payslip} lineLabel={lineLabel} />
-              <OutsideRunSection facts={payslip.facts} heading="h2" />
+              <OutsideRunSection facts={payslip.facts} heading="h2">{pay.run.status === 'LOCKED' ? <PersonByHand run={pay.run} employeeId={pay.employeeId} /> : null}</OutsideRunSection>
             </>
           ) : null}
           <PayDetails {...pay} />
@@ -223,12 +224,6 @@ export function Lines({
   lineLabel: (line: PayLine) => string;
 }) {
   const { t } = usePayrollTranslation();
-  const quantity = (line: PayLine) =>
-    line.quantity === null || line.unit === null
-      ? null
-      : line.unit === 'DAYS'
-        ? t('payslip.days', { count: line.quantity })
-        : t('payslip.hours', { h: formatHours(line.quantity) });
   /** Two lines of one code: the note belongs to the one with its amount. */
   const notesOf = (line: PayLine) => {
     const found = entriesOfLine(line, entries);
@@ -257,7 +252,7 @@ export function Lines({
                 <th scope="row" className="py-2 text-start font-normal wrap-anywhere">
                   {lineLabel(line)}{' '}
                   <span className="block text-xs text-muted-foreground">
-                    {[t(`panel.source.${lineSource(line, entries, facts)}`), quantity(line), line.rate_bp === null ? null : t('payslip.rate', { rate: (line.rate_bp / 100).toFixed(2) })]
+                    {[t(`panel.source.${lineSource(line, entries, facts)}`), quantityText(line, t), line.rate_bp === null ? null : t('payslip.rate', { rate: (line.rate_bp / 100).toFixed(2) })]
                       .filter(Boolean)
                       .join(' · ')}
                   </span>{' '}

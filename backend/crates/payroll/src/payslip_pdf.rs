@@ -16,8 +16,10 @@ use uuid::Uuid;
 
 use crate::calc::{
     JOINER_DIFFERENCE_ALLOWANCE, JOINER_DIFFERENCE_BASIC, LineKind, LineUnit, OvertimeBasis,
-    PayLine,
+    PAID_LEAVE_ALLOWANCE, PAID_LEAVE_BASIC, PayLine, SALARY_CHANGE_ALLOWANCE, SALARY_CHANGE_BASIC,
+    is_salary_change,
 };
+use crate::columns::OutsideSum;
 use crate::entry_ways::OutsideRunAmount;
 use crate::payments::PayslipEarlierSalary;
 use crate::payslips::{CarryReason, PayComponentName, Payslip};
@@ -71,40 +73,101 @@ fn label_of(code: &str, header: &PayslipHeader, language: PayslipLanguage) -> St
             PayslipLanguage::En => name.name_en.clone(),
         };
     }
-    let own = |code: &str| header.component_names.iter().any(|(own, _, _)| own == code);
-    if header.words < 2
-        && let Some(name) = pick_label(OLD_NAMES, code, language)
-    {
-        return name;
+    let own = || header.component_names.iter().any(|(own, _, _)| own == code);
+    // As ever, a component of the company keeps its own name before an entry type.
+    match old_label(code, header.words).filter(|_| always_ours(code, header.words) || !own()) {
+        Some((ar, _)) if language == PayslipLanguage::Ar => ar.to_owned(),
+        Some((_, en)) => en.to_owned(),
+        None => label_with(code, &header.component_names, language),
     }
-    if header.old_words() && language == PayslipLanguage::Ar {
-        let old = OLD_WORDS.iter().find(|(old, _)| *old == code);
-        // As ever, a component of the company keeps its own name before an entry type.
-        if let Some((_, name)) = old.filter(|_| code != OTHER_DEDUCTION || !own(code)) {
-            return (*name).to_owned();
-        }
+}
+
+/// A line whose name of then no name of the company replaces: one the system writes, and on a payslip of before T-0280 S3c the
+/// allowances of [`OLD_NAMES`], which printed our name also for who had a component with that code (q1088-1).
+fn always_ours(code: &str, words: u8) -> bool {
+    let named = |names: &[(&str, &str, &str)]| names.iter().any(|(ours, _, _)| *ours == code);
+    named(SYSTEM_LABELS) || (words < 2 && named(OLD_NAMES))
+}
+
+/// The (Arabic, English) name that payslips of `words` ([`crate::payslips::PayslipFacts::words`]) print for `code`. None: the one
+/// of today.
+fn old_label(code: &str, words: u8) -> Option<(&'static str, &'static str)> {
+    let find = |names: &'static [(&str, &str, &str)]| {
+        let found = names.iter().find(|(old, _, _)| *old == code);
+        found.map(|(_, ar, en)| (*ar, *en))
+    };
+    let named = (words < 2)
+        .then(|| find(OLD_NAMES))
+        .flatten()
+        .or_else(|| (words < 3).then(|| find(OLD_ITEM_NAMES)).flatten());
+    let worded = OLD_WORDS
+        .iter()
+        .find(|(old, _)| words == 0 && *old == code)
+        .map(|(_, ar)| *ar);
+    match (worded, named) {
+        (Some(ar), Some((_, en))) => Some((ar, en)),
+        (Some(ar), None) => Some((ar, crate::entry_names::label(code)?.1)),
+        (None, named) => named,
     }
-    label_with(code, &header.component_names, language)
+}
+
+/// What the item was called until T-0280 S3q renamed it (Arabic, English): such a name still finds it.
+pub(crate) fn name_before(code: &str) -> Option<(&'static str, &'static str)> {
+    let found = OLD_ITEM_NAMES.iter().find(|(old, _, _)| *old == code);
+    found.map(|(_, ar, en)| (*ar, *en))
 }
 
 /// The (Arabic, English) name of a line on a payslip of `words` ([`crate::payslips::PayslipFacts::words`]), when `today` is what
 /// it is called now: what [`label_of`] prints, for lists beside payslips (q1009-2). A frozen name is not looked at here.
 pub(crate) fn name_then(code: &str, words: u8, today: (String, String)) -> (String, String) {
-    if words < 2
-        && let Some((_, ar, en)) = OLD_NAMES.iter().find(|(old, _, _)| *old == code)
-    {
-        return ((*ar).to_owned(), (*en).to_owned());
-    }
-    let old = OLD_WORDS
-        .iter()
-        .find(|(old, _)| words == 0 && *old == code)
-        // A component of the company keeps its own name before an entry type.
-        .filter(|_| code != OTHER_DEDUCTION || today.0 == line_label(code, PayslipLanguage::Ar));
-    match old {
-        Some((_, ar)) => ((*ar).to_owned(), today.1),
+    // A component of the company keeps its own name before an entry type.
+    let ours = || always_ours(code, words) || today.0 == line_label(code, PayslipLanguage::Ar);
+    match old_label(code, words).filter(|_| ours()) {
+        Some((ar, en)) => (ar.to_owned(), en.to_owned()),
         None => today,
     }
 }
+
+/// What payslips calculated before T-0280 S3q call the items that were renamed then. Never add to it.
+const OLD_ITEM_NAMES: &[(&str, &str, &str)] = &[
+    ("OVERTIME", "العمل الإضافي", "Overtime"),
+    ("UNPAID_LEAVE", "إجازة بدون راتب", "Unpaid leave"),
+    (
+        "SICK_LEAVE_REDUCED",
+        "خصم الإجازة المرضية",
+        "Sick leave deduction",
+    ),
+    ("LATE", "خصم التأخير", "Late arrival"),
+    ("EARLY_LEAVE", "خصم الخروج المبكر", "Early leave"),
+    ("MISSING_PUNCH", "خصم البصمة الناقصة", "Missing punch"),
+    ("ABSENCE", "خصم الغياب", "Absence"),
+    ("OTHER_ADDITION", "إضافة أخرى", "Other addition"),
+    (OTHER_DEDUCTION, "خصم آخر", "Other deduction"),
+    (
+        "DAMAGE_OR_LOSS",
+        "تلف أو فقدان عهدة",
+        "Damage or loss of company property",
+    ),
+    (
+        "ADD_READY_SALES_INCENTIVE",
+        "حافز المبيعات",
+        "Sales incentive",
+    ),
+    ("ADD_READY_PERFORMANCE", "مكافأة الأداء", "Performance bonus"),
+    (
+        "ADD_READY_RETENTION",
+        "مكافأة الاستمرار في العمل",
+        "Retention bonus",
+    ),
+    ("ADD_READY_RAMADAN", "مكافأة رمضان", "Ramadan bonus"),
+    ("ADD_READY_EID", "مكافأة العيد", "Eid bonus"),
+    (
+        "ADD_READY_TRIP_EXPENSES",
+        "مصاريف رحلة عمل",
+        "Business trip expenses",
+    ),
+    ("DED_READY_ADJUSTMENT", "تسوية يدوية", "Manual adjustment"),
+];
 
 /// What payslips calculated before T-0280 S3c call the lines that were renamed then. Never add to it.
 const OLD_NAMES: &[(&str, &str, &str)] = &[
@@ -138,6 +201,22 @@ fn line_name(line: &PayLine, header: &PayslipHeader, language: PayslipLanguage) 
                 PayslipLanguage::En => format!("{JOINER_EN}: {of}"),
             }
         }
+        // The days before a salary change, of which allowance (T-0280 S7).
+        (None, _, _) if line.code == SALARY_CHANGE_ALLOWANCE => {
+            let of = label_of(line.component(), header, language);
+            match language {
+                PayslipLanguage::Ar => format!("{CHANGE_AR}: {of}"),
+                PayslipLanguage::En => format!("{CHANGE_EN}: {of}"),
+            }
+        }
+        // The days of annual leave, of which allowance (T-0280 S7).
+        (None, _, _) if line.code == PAID_LEAVE_ALLOWANCE => {
+            let of = label_of(line.component(), header, language);
+            match language {
+                PayslipLanguage::Ar => format!("{LEAVE_AR}: {of}"),
+                PayslipLanguage::En => format!("{LEAVE_EN}: {of}"),
+            }
+        }
         (None, _, _) => label_of(&line.code, header, language),
     }
 }
@@ -145,6 +224,11 @@ fn line_name(line: &PayLine, header: &PayslipHeader, language: PayslipLanguage) 
 /// What the lines of the days before joining are called; the names in [`SYSTEM_LABELS`] start with it.
 const JOINER_AR: &str = "فرق الأيام قبل المباشرة";
 const JOINER_EN: &str = "Days before joining";
+/// The same of the lines of the days of annual leave.
+const CHANGE_AR: &str = "فرق الأيام قبل تغيير الراتب";
+const CHANGE_EN: &str = "Days before the salary change";
+const LEAVE_AR: &str = "الإجازة السنوية";
+const LEAVE_EN: &str = "Annual leave";
 
 /// [`label_of`] with the company's component names given (also the payroll report, T-0168).
 pub(crate) fn label_with(
@@ -243,12 +327,8 @@ pub(crate) const ENTRY_LABELS: &[(&str, &str, &str)] = &[
         "فرق راتب لم يُصرف في شهر سابق",
         "Underpaid in an earlier month",
     ),
-    ("OTHER_ADDITION", "إضافة أخرى", "Other addition"),
-    (
-        "DAMAGE_OR_LOSS",
-        "تلف أو فقدان عهدة",
-        "Damage or loss of company property",
-    ),
+    ("OTHER_ADDITION", "إضافات أخرى", "Other additions"),
+    ("DAMAGE_OR_LOSS", "أضرار في أصول", "Asset Damage"),
     ("TRAFFIC_FINE", "مخالفة مرورية", "Traffic fine"),
     ("PHONE_BILL", "فاتورة هاتف", "Phone bill"),
     (
@@ -256,7 +336,7 @@ pub(crate) const ENTRY_LABELS: &[(&str, &str, &str)] = &[
         "استرداد مبلغ صُرف بالزيادة سابقًا",
         "Overpaid in an earlier month",
     ),
-    ("OTHER_DEDUCTION", "خصم آخر", "Other deduction"),
+    ("OTHER_DEDUCTION", "أخرى", "Other"),
 ];
 
 /// Lines the system writes (calculation, loans, discipline); they win over a company's names.
@@ -264,6 +344,17 @@ pub(crate) const SYSTEM_LABELS: &[(&str, &str, &str)] = &[
     ("BASIC", "الراتب الأساسي", "Basic Salary"),
     ("HOUSING", "بدل سكن", "Housing"),
     ("OTHER", "بدلات أخرى", "Other allowances"),
+    // The days of annual leave, when the company shows them on lines of their own (T-0280 S7).
+    (
+        PAID_LEAVE_BASIC,
+        "الإجازة السنوية: الراتب الأساسي",
+        "Annual leave: basic salary",
+    ),
+    (
+        PAID_LEAVE_ALLOWANCE,
+        "الإجازة السنوية: البدلات",
+        "Annual leave: allowances",
+    ),
     // What a joiner is not paid of the full month, when the company shows it on lines of its own (T-0278 S7).
     (
         JOINER_DIFFERENCE_BASIC,
@@ -275,7 +366,18 @@ pub(crate) const SYSTEM_LABELS: &[(&str, &str, &str)] = &[
         "فرق الأيام قبل المباشرة: البدلات",
         "Days before joining: allowances",
     ),
-    ("OVERTIME", "العمل الإضافي", "Overtime"),
+    // What the days before a salary change inside the month move, when the run pays a change from its day (T-0280 S7).
+    (
+        SALARY_CHANGE_BASIC,
+        "فرق الأيام قبل تغيير الراتب: الراتب الأساسي",
+        "Days before the salary change: basic salary",
+    ),
+    (
+        SALARY_CHANGE_ALLOWANCE,
+        "فرق الأيام قبل تغيير الراتب: البدلات",
+        "Days before the salary change: allowances",
+    ),
+    ("OVERTIME", "وقت إضافي", "Overtime"),
     // Days HR adds or takes off by hand (T-0198d).
     ("WORK_DAYS_ADDED", "إضافة أيام عمل", "Work days added"),
     ("WORK_DAYS_DEDUCTED", "خصم أيام عمل", "Work days deducted"),
@@ -292,19 +394,19 @@ pub(crate) const SYSTEM_LABELS: &[(&str, &str, &str)] = &[
     ),
     // What a court hold keeps back of the month (T-0244).
     ("SALARY_HELD", "حجز بأمر قضائي", "Held by court order"),
-    ("ABSENCE", "خصم الغياب", "Absence"),
-    ("UNPAID_LEAVE", "إجازة بدون راتب", "Unpaid leave"),
+    ("ABSENCE", "غياب", "Absence"),
+    ("UNPAID_LEAVE", "إجازة غير مدفوعة", "Unpaid Leave"),
     (
         "SICK_LEAVE_REDUCED",
-        "خصم الإجازة المرضية",
-        "Sick leave deduction",
+        "خصومات الإجازات المرضية",
+        "Sick leave deductions",
     ),
-    ("LATE", "خصم التأخير", "Late arrival"),
+    ("LATE", "تأخير", "Late Arrival"),
     // Minutes the attendance sheet deducts, when the company chose it (T-0149).
-    ("EARLY_LEAVE", "خصم الخروج المبكر", "Early leave"),
+    ("EARLY_LEAVE", "خروج مبكر", "Early Departure"),
     ("SHORT_HOURS", "خصم نقص الساعات", "Short hours"),
     // A day with a missing punch, settled as not worked (T-0280).
-    ("MISSING_PUNCH", "خصم البصمة الناقصة", "Missing punch"),
+    ("MISSING_PUNCH", "نسيان بصمة", "Missing Punch"),
     (
         "GOSI_EMPLOYEE",
         "التأمينات الاجتماعية (حصة الموظف)",
@@ -385,10 +487,15 @@ fn detail(line: &PayLine, language: PayslipLanguage) -> String {
 
 /// How an OVERTIME line was calculated, in the steps and words of the screen (T-0218). Every figure is
 /// the one stored with the payslip; nothing is calculated here but hours out of minutes.
-fn explained(basis: &OvertimeBasis, line: &PayLine, ar: bool) -> Value {
+fn explained(basis: &OvertimeBasis, line: &PayLine, ar: bool, words: u8) -> Value {
     let pick = |a: &'static str, e: &'static str| if ar { a } else { e };
     let sar = |halalas: i64| ltr(&documents::format_money(halalas));
-    let title = pick("كيف حُسب العمل الإضافي", "How the overtime was calculated");
+    let in_arabic = if words < 3 {
+        "كيف حُسب العمل الإضافي"
+    } else {
+        "كيف حُسب الوقت الإضافي"
+    };
+    let title = pick(in_arabic, "How the overtime was calculated");
     let rounded = pick(
         "المبالغ هنا مقرّبة للعرض، وقد تختلف عن مبلغ البند بهللات قليلة.",
         "The amounts here are rounded for reading and can differ from the item's amount by a few halalas.",
@@ -438,7 +545,8 @@ fn explained(basis: &OvertimeBasis, line: &PayLine, ar: bool) -> Value {
             pick("من", "of")
         ),
     ];
-    let raised = line.formula.as_ref().and_then(|rule| rule.raised_to);
+    let by_rule = line.formula.as_ref().and_then(|rule| rule.raised_to);
+    let raised = by_rule.or(basis.raised_to);
     if let Some(amount) = raised {
         steps.push(format!(
             "{} = {}",
@@ -456,6 +564,10 @@ fn explained(basis: &OvertimeBasis, line: &PayLine, ar: bool) -> Value {
     // The result stays beside its "=" when the line breaks.
     let steps: Vec<String> = steps.iter().map(|s| s.replace("= ", "=\u{a0}")).collect();
     let rule = match basis.day_rule {
+        _ if basis.policy_hours.is_some() => pick(
+            "ساعات اليوم في سياسة أجر الساعة للموظف، على ألا تزيد على 8",
+            "the hours of the employee's hour policy, at most 8",
+        ),
         OvertimeDayRule::EightOrContract => pick(
             "8 ساعات، أو ساعات يوم العقد إن كانت أقل",
             "8 hours, or the contract's day when it is shorter",
@@ -524,6 +636,28 @@ pub fn reference(id: Uuid) -> String {
     format!("PS-{}", &simple[..8])
 }
 
+/// How days and hours were priced in a month whose pay changed inside it (T-0280 S7), when there are any; (Arabic, English).
+fn change_note<'a>(
+    lines: &[PayLine],
+    word: impl Fn(&'a str, &'a str) -> &'a str,
+) -> Option<(&'a str, &'a str)> {
+    let changed = lines.iter().any(|line| is_salary_change(&line.code));
+    let counted = lines.iter().any(|line| {
+        line.code == "OVERTIME"
+            || line.code == "WORK_DAYS_ADDED"
+            || (line.kind == LineKind::Deduction && line.unit.is_some())
+    });
+    (changed && counted).then(|| {
+        (
+            word(
+                "تغيّر الراتب خلال الشهر: الأيام والدقائق المخصومة تؤخذ من أيام الراتب الأقل أولًا، وساعات العمل الإضافي بسعر الأيام التي تعطي أعلى أجر للساعة، وأيام العمل المضافة بالراتب الأعلى.",
+                "تغيّر الراتب خلال الشهر: الأيام والدقائق المحسومة تؤخذ من أيام الراتب الأقل أولًا، وساعات العمل الإضافي بسعر الأيام التي تعطي أعلى أجر للساعة، وأيام العمل المضافة بالراتب الأعلى.",
+            ),
+            "The salary changed inside the month: days and minutes taken off are taken from the days of the lower pay first, overtime is paid at the days that give the most for an hour, and work days added are paid at the higher pay.",
+        )
+    })
+}
+
 /// What every page of a payslip says while its run is not locked; empty afterwards. A trial run (T-0244 S9) says
 /// TRIAL: it is never locked.
 fn draft_note(run: &PayrollRun, language: PayslipLanguage) -> &'static str {
@@ -576,7 +710,11 @@ pub fn layout_inputs(
                     json!(money(l.amount)),
                 ];
                 // A payslip from before T-0218 has no figures and prints as it did.
-                row.extend(l.overtime.as_ref().map(|basis| explained(basis, l, ar)));
+                row.extend(
+                    l.overtime
+                        .as_ref()
+                        .map(|basis| explained(basis, l, ar, header.words)),
+                );
                 Value::Array(row)
             })
             .collect()
@@ -607,7 +745,7 @@ pub fn layout_inputs(
             "total": money(payslip.employer_contribution.halalas()),
         }));
     }
-    let notes: Vec<String> = payslip
+    let mut notes: Vec<String> = payslip
         .facts
         .carried_forward
         .iter()
@@ -658,6 +796,9 @@ pub fn layout_inputs(
             }
         })
         .collect();
+    notes.extend(
+        change_note(&payslip.lines, word).map(|(in_ar, in_en)| pick(in_ar, in_en).to_owned()),
+    );
     let title = if ar {
         header.job_title_ar.clone()
     } else {
@@ -740,6 +881,8 @@ fn outside_inputs(outside: &[OutsideRunAmount], language: PayslipLanguage) -> Va
         text.to_owned()
     };
     let money = documents::format_money;
+    // Nothing takes the excess back, so it is not taken off what is to be paid (s3m4-1).
+    let sum = OutsideSum::of(outside);
     let rows: Vec<[String; 2]> = outside
         .iter()
         .map(|one| {
@@ -757,8 +900,12 @@ fn outside_inputs(outside: &[OutsideRunAmount], language: PayslipLanguage) -> Va
     json!({
         "title": pick("إضافات مسجلة تُصرف يدويًا خارج المسير", "Additions on record, to be paid by hand outside the payroll run"),
         "rows": rows,
-        "total_label": pick("مجموعها", "Their total"),
-        "total": money(outside.iter().map(|one| one.amount).sum()),
+        "total_label": if sum.excess > 0 {
+            pick("مجموعها دون المبالغ السالبة", "Their total, without the amounts below zero")
+        } else {
+            pick("مجموعها", "Their total")
+        },
+        "total": money(sum.due),
         "note": pick(
             "ليست ضمن صافي الراتب ولا ضمن أي مجموع في هذه القسيمة، والقسيمة ليست إثباتًا لتسليمها.",
             "Not part of the net pay or of any total on this payslip. The payslip is no proof that they were handed over.",
@@ -1100,6 +1247,24 @@ mod tests {
         }
     }
 
+    /// T-0280 S7: only a month whose pay changed inside it, and only when a day or an hour was priced, says where it was taken from.
+    #[test]
+    fn a_change_of_pay_says_from_which_days_it_takes() {
+        let word = |new: &'static str, _: &'static str| new;
+        let change = line(SALARY_CHANGE_BASIC, LineKind::Earning, -150_000);
+        let mut absence = line("ABSENCE", LineKind::Deduction, 20_000);
+        (absence.quantity, absence.unit) = (Some(1), Some(LineUnit::Days));
+        let basic = line("BASIC", LineKind::Earning, 900_000);
+        assert!(change_note(&[basic.clone(), change.clone()], word).is_none());
+        assert!(change_note(&[basic.clone(), absence.clone()], word).is_none());
+        // Days added by hand alone are enough: they are paid at the higher pay (q1056-12).
+        let added = line("WORK_DAYS_ADDED", LineKind::Earning, 60_000);
+        let (ar, en) = change_note(&[basic.clone(), change.clone(), added], word).unwrap();
+        assert!(ar.contains("أيام العمل المضافة") && en.contains("work days added"));
+        let (ar, en) = change_note(&[basic, change, absence], word).unwrap();
+        assert!(ar.contains("الراتب الأقل أولًا") && en.contains("lower pay first"));
+    }
+
     /// T-0253 S2: a line with half a day says so in both languages; a whole day reads as before.
     #[test]
     fn half_a_day_is_written_as_a_decimal() {
@@ -1123,6 +1288,10 @@ mod tests {
             month: "2026-11".to_owned(),
             period_start: CivilDate::from_ymd(2026, 11, 1).unwrap(),
             period_end: CivilDate::from_ymd(2026, 11, 30).unwrap(),
+            attendance_window: crate::windows::AttendanceWindow {
+                from: CivilDate::from_ymd(2026, 11, 1).unwrap(),
+                to: CivilDate::from_ymd(2026, 11, 30).unwrap(),
+            },
             status,
             skipped_at: None,
             skip_reason: None,
@@ -1209,6 +1378,9 @@ mod tests {
                 component_names: Vec::new(),
                 formula_stops: Vec::new(),
                 insurable_wage: None,
+                gosi_basis: None,
+                gosi_reduction: None,
+                gosi_branches: Vec::new(),
                 outside_run: Vec::new(),
                 words: 1,
             },
@@ -1235,6 +1407,8 @@ mod tests {
             hourly_basic: 5_000,
             premium_bp: 5_000,
             hour_amount: 9_521,
+            policy_hours: None,
+            raised_to: None,
             whole_formula: false,
         });
         overtime
@@ -1261,7 +1435,7 @@ mod tests {
             lowered_to: None,
         });
         let steps = |own: &PayLine, ar: bool| {
-            explained(own.overtime.as_ref().unwrap(), own, ar)["steps"]
+            explained(own.overtime.as_ref().unwrap(), own, ar, 3)["steps"]
                 .as_array()
                 .unwrap()
                 .iter()
@@ -1345,7 +1519,10 @@ mod tests {
     fn a_list_names_a_line_as_the_payslip_of_its_month() {
         let codes = OLD_NAMES.iter().map(|(code, _, _)| *code);
         let codes = codes.chain(OLD_WORDS.iter().map(|(code, _)| *code));
-        for code in codes.chain(["OVERTIME", "BONUS"]) {
+        for code in codes
+            .chain(OLD_ITEM_NAMES.iter().map(|(code, _, _)| *code))
+            .chain(["BONUS"])
+        {
             for words in 0..=crate::payslips::PRINTED_WORDS {
                 let header = PayslipHeader { words, ..header() };
                 let today = (
@@ -1361,6 +1538,46 @@ mod tests {
         }
         let own = ("مخالفات".to_owned(), "Fines".to_owned());
         assert_eq!(name_then(OTHER_DEDUCTION, 0, own.clone()), own);
+    }
+
+    /// q1088-1: an old payslip without a frozen name keeps «بدل النقل», whatever his transport component is called today.
+    #[test]
+    fn an_old_payslip_keeps_its_transport_name_beside_a_component() {
+        for (ar, en) in [
+            ("بدل مواصلات", "Transportation"),
+            ("بدل نقل الفرع", "Branch transport"),
+        ] {
+            let own = (ar.to_owned(), en.to_owned());
+            for words in 0..=crate::payslips::PRINTED_WORDS {
+                // Since T-0280 S2, so on every payslip with words of 2 or more, the calculation freezes the company's name.
+                let frozen = (words >= 2).then(|| PayComponentName {
+                    code: "TRANSPORT".to_owned(),
+                    name_ar: own.0.clone(),
+                    name_en: own.1.clone(),
+                });
+                let header = PayslipHeader {
+                    words,
+                    component_names: vec![("TRANSPORT".to_owned(), own.0.clone(), own.1.clone())],
+                    frozen_names: frozen.into_iter().collect(),
+                    ..header()
+                };
+                let printed = (
+                    label_of("TRANSPORT", &header, PayslipLanguage::Ar),
+                    label_of("TRANSPORT", &header, PayslipLanguage::En),
+                );
+                let wanted = if words < 2 {
+                    ("بدل النقل".to_owned(), "Transport allowance".to_owned())
+                } else {
+                    own.clone()
+                };
+                assert_eq!(printed, wanted, "{words}");
+                assert_eq!(
+                    name_then("TRANSPORT", words, own.clone()),
+                    wanted,
+                    "{words}"
+                );
+            }
+        }
     }
 
     #[test]
@@ -1381,10 +1598,7 @@ mod tests {
             assert!(ENTRY_LABELS.iter().any(|(entry, _, _)| *entry == code));
         }
         assert_eq!(line_label("BONUS", PayslipLanguage::Ar), "مكافأة");
-        assert_eq!(
-            line_label("OTHER_DEDUCTION", PayslipLanguage::En),
-            "Other deduction"
-        );
+        assert_eq!(line_label("OTHER_DEDUCTION", PayslipLanguage::En), "Other");
         // T-0154: the code the loans crate writes for a salary advance has a label.
         assert_eq!(
             line_label(
@@ -1404,11 +1618,11 @@ mod tests {
         assert_eq!(detail(&sick, PayslipLanguage::En), "5 days × 25.00%");
         assert_eq!(
             line_label(&sick.code, PayslipLanguage::Ar),
-            "خصم الإجازة المرضية"
+            "خصومات الإجازات المرضية"
         );
         assert_eq!(
             line_label(&sick.code, PayslipLanguage::En),
-            "Sick leave deduction"
+            "Sick leave deductions"
         );
         assert_eq!(detail(&slip.lines[1], PayslipLanguage::En), "");
         assert_eq!(reference(slip.id), "PS-ABCDEF12");
@@ -1455,6 +1669,7 @@ mod tests {
         let plain = inputs(&slip, PayslipLanguage::En);
         assert!(plain.get("outside").is_none());
         let amount = |name_ar: &str, name_en: &str, amount| OutsideRunAmount {
+            correction: None,
             code: "BONUS".to_owned(),
             name_ar: name_ar.to_owned(),
             name_en: name_en.to_owned(),
@@ -1485,9 +1700,10 @@ mod tests {
             json!([format!("Overtime ({})", ltr("2:00")), "190.42"])
         );
         // Too much by hand in an earlier month is said in words, not by the sign alone.
-        slip.facts
-            .outside_run
-            .push(amount("فرق", "Overtime difference", -7_083));
+        slip.facts.outside_run.push(OutsideRunAmount {
+            code: "ATTENDANCE_DIFFERENCE_2026_11".to_owned(),
+            ..amount("فرق", "Overtime difference", -7_083)
+        });
         let less = inputs(&slip, PayslipLanguage::En);
         assert_eq!(
             less["outside"]["rows"][3],
@@ -1495,6 +1711,13 @@ mod tests {
                 "Overtime difference (more on record by hand than is due)",
                 "-70.83"
             ])
+        );
+        // It is not taken off what is to be paid.
+        assert_eq!(hours["outside"]["total"], "690.43");
+        assert_eq!(less["outside"]["total"], "690.43");
+        assert_eq!(
+            less["outside"]["total_label"],
+            "Their total, without the amounts below zero"
         );
         for language in [PayslipLanguage::Ar, PayslipLanguage::En] {
             let file = json!({
@@ -1526,7 +1749,7 @@ mod tests {
         let (old, new) = (text(true), text(false));
         for (was, is) in [
             ("إجمالي الحسميات", "إجمالي الخصومات"),
-            ("حسم الغياب", "خصم الغياب"),
+            ("حسم الغياب", "\"غياب\""),
             ("لا تُحسم", "لا تُخصم"),
         ] {
             assert!(old.contains(was) && !old.contains(is), "{was}");
@@ -1547,8 +1770,22 @@ mod tests {
             );
         }
         for (code, name) in OLD_WORDS {
-            let now = line_label(code, PayslipLanguage::Ar);
-            assert_eq!(now.replace("خصم", "حسم"), *name, "{code}");
+            let then = old_label(code, 1).map(|(ar, _)| ar.to_owned());
+            let then = then.unwrap_or_else(|| line_label(code, PayslipLanguage::Ar));
+            assert_eq!(then.replace("خصم", "حسم"), *name, "{code}");
+        }
+        // The names of T-0280 S3q, in both languages.
+        for (words, late, late_en, sick_en) in [
+            (0, "حسم التأخير", "Late arrival", "Sick leave deduction"),
+            (1, "خصم التأخير", "Late arrival", "Sick leave deduction"),
+            (2, "خصم التأخير", "Late arrival", "Sick leave deduction"),
+            (3, "تأخير", "Late Arrival", "Sick leave deductions"),
+        ] {
+            let header = PayslipHeader { words, ..header() };
+            assert_eq!(label_of("LATE", &header, PayslipLanguage::Ar), late);
+            assert_eq!(label_of("LATE", &header, PayslipLanguage::En), late_en);
+            let sick = label_of("SICK_LEAVE_REDUCED", &header, PayslipLanguage::En);
+            assert_eq!(sick, sick_en);
         }
     }
 
@@ -1647,7 +1884,7 @@ mod tests {
         let before = inputs(&old, PayslipLanguage::Ar);
         assert_eq!(
             before["sections"][0]["rows"][3],
-            json!(["العمل الإضافي", "120 دقيقة", "190.42"])
+            json!(["وقت إضافي", "120 دقيقة", "190.42"])
         );
         assert_eq!(
             (&before["net"], &before["sections"][0]["total"]),
@@ -1910,5 +2147,41 @@ mod tests {
         assert!(crate::entry_names::is_reserved_code(
             JOINER_DIFFERENCE_ALLOWANCE
         ));
+    }
+
+    /// T-0280 S7: the days of annual leave in both languages, each allowance by its name.
+    #[test]
+    fn the_days_of_annual_leave_are_named_on_the_payslip() {
+        use crate::calc::{PaidLeaveDifference, leave_lines};
+        let mut slip = payslip();
+        slip.lines = leave_lines(PaidLeaveDifference::OwnLines);
+        slip.facts.carried_forward.clear();
+        slip.gross_amount = Money::from_halalas(1_320_000);
+        slip.deduction_amount = Money::from_halalas(0);
+        slip.net_amount = Money::from_halalas(1_320_000);
+        let today = NaiveDate::from_ymd_opt(2026, 12, 30).unwrap();
+        for (language, basic, housing, counted) in [
+            (
+                PayslipLanguage::Ar,
+                "الإجازة السنوية: الراتب الأساسي",
+                "الإجازة السنوية: بدل سكن",
+                "10 يوم",
+            ),
+            (
+                PayslipLanguage::En,
+                "Annual leave: basic salary",
+                "Annual leave: Housing",
+                "10 days",
+            ),
+        ] {
+            let inputs = layout_inputs(&slip, &run(RunStatus::Locked), &header(), language, today);
+            let rows = &inputs["sections"][0]["rows"];
+            assert_eq!(rows[3], json!([basic, counted, "3,333.33"]));
+            assert_eq!(rows[4], json!([housing, counted, "833.33"]));
+            assert_eq!(inputs["sections"][0]["total"], "13,200.00");
+        }
+        for code in [PAID_LEAVE_BASIC, PAID_LEAVE_ALLOWANCE] {
+            assert!(crate::entry_names::is_reserved_code(code));
+        }
     }
 }
