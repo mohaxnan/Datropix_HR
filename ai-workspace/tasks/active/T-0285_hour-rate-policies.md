@@ -1,0 +1,82 @@
+# T-0285 — Hour rate policies: hours a day per group of employees
+
+| Field | Value |
+|-------|-------|
+| Phase | Phase 4 — Core HR (parity slices) |
+| Deliverable | Named policies with the hours of a day, one of them the default |
+| Role | claude-backend → claude-web |
+| Owner | claude-backend |
+| Status | IN PROGRESS (server) |
+| Priority | P1 |
+| Size | L |
+| Depends on | T-0280 S3, ADR-0018 |
+| Reviewer | claude-qa |
+| Branch | `task/T-0285-hour-policies-server` (from #1048's head) |
+| Created / Started / Done | 2027-01-02 / 2027-01-02 / — |
+| Source | Build sheet of the pay group settings (private, with claude-orch) |
+
+## Goal
+A company with more than one length of working day can price an hour for each group of employees. This is S5 of T-0280, written out as its own card because it changes pay.
+
+**Today (corrected, s6b-4):** no number of hours holds for the company. The day is the contract's: weekly hours ÷ the work days of his week. `payroll.overtime_day_hours` is a choice, not a number: overtime counts at
+most 8 of those hours (EIGHT_OR_CONTRACT, built in), or all of them (CONTRACT). That setting stays and holds for whoever has no policy.
+
+## Scope
+- In: policies with a name, hours a day, at most one default, and their employees. Without a default: as in the contract.
+- In: the run, the estimate and the formula variable `hours_in_day` read the policy of the employee.
+- In: web: first tab of the attendance policies page: table, form, employees of a policy, delete.
+- Out: overtime rates by sort of day (T-0280 S3); working hours of the schedule (attendance).
+
+## Contract (as built)
+`HourPolicy { id, name_ar, name_en|null, hours, is_default, member_count, version }`; `hours` whole, 3 to 12. (Changed from `hours_minutes`: whole hours only, so the number says itself.)
+
+| Call | What |
+|---|---|
+| `GET /v1/payroll/hour-policies` | `items` by hours, with `may_change`. Empty, or none the default = the contract decides; the web shows that as the first row |
+| `POST /v1/payroll/hour-policies` | `name_ar`, `name_en`, `hours`, `is_default`, `employee_ids[]` or `all_employees: true` (everybody active now) |
+| `PUT /v1/payroll/hour-policies/{id}` | names, hours, `is_default`, `add_employee_ids[]`, `remove_employee_ids[]` or `all_employees`, `expected_version`. Who is not named stays |
+| `DELETE /v1/payroll/hour-policies/{id}?expected_version=` | its employees go to the default, else to their contract; 409 `policy_id` DEFAULT_POLICY for the default: take the default off it first |
+| `GET /v1/payroll/hour-policies/employees?policy_id=&q=` | paged. Without `policy_id`: every active employee with the policy he was placed in, for choosing. With it: the employees of that policy |
+
+POST and PUT answer `{ policy, moved[] }`; `moved` = who left another policy for this one, and which. 409 NAME_TAKEN (`name_ar`, `name_en`), HOURS_TAKEN, STALE_VERSION. Making one the default takes it off the other;
+`is_default: false` on the default goes back to the contract. Read `payroll.run.read`, change `payroll.component.manage`.
+On the payslip line: `overtime.policy_hours` and `overtime.raised_to`, only with a policy; `facts.attendance.rates.policy_hours`.
+
+## Effect on pay
+- **Nothing changes until the company adds a policy and gives it somebody.**
+- Overtime: base ÷ 30 ÷ the hours of the policy, at most 8 of them, and never below what the law gives for his contract's day (at most 8 hours; 150 %). The company's choice of the overtime day does not count for him.
+- Lateness, early leave and short hours: base ÷ days ÷ the hours of the policy **or of his real day, whichever is longer**: an hour late never costs more than an hour of his day. A shorter policy makes overtime dearer, never lateness.
+- The formula variable `hours_in_day` is the hours of the policy.
+- A change marks the calculated runs for a new calculation. A run that was sent, or was ever locked, keeps its hours, and so do its corrections and later differences.
+
+Worked out by hand (7,200.00 a month, all basic, contract day 8 hours; 2 hours of overtime, 1 hour late):
+
+| Policy | Overtime | Late |
+|---|---|---|
+| none, or 8 | 7,200 ÷ 30 ÷ 8 × 1.5 × 2 = 90.00 | 30.00 |
+| 6 | 7,200 ÷ 30 ÷ 6 × 1.5 × 2 = 120.00 | 30.00 (÷ 8, his real day) |
+| 12 | 90.00 (8 of 12 count) | 7,200 ÷ 30 ÷ 12 = 20.00 |
+| 12, contract day 6 | 120.00 (raised to the law) | 20.00 |
+
+## Files / areas
+- backend: `payroll` (policies, run, estimate, formula variable), migration 0150, OpenAPI
+- web: `modules/payroll/paySettings`, i18n
+
+## Acceptance and tests
+- [ ] One employee with a 6 hour policy and one with a 12 hour policy, same wage, two hours of overtime and one hour of lateness: amounts as worked out by hand in the test.
+- [ ] With 12 hours the overtime equals that of 8 hours.
+- [ ] Without a policy, and after the last one is taken away, a run gives the same payslips as before.
+- [ ] Two requests that make a default at the same moment leave one default; the company can have none.
+- [ ] An employee is never in two policies; deleting a policy moves its employees to the default, else to the contract.
+- [ ] A locked and reopened run keeps the old hours.
+- [ ] Tenant isolation on both tables; rights on every call.
+
+## Decided, and open
+- Decided (claude-orch, 2027-01-02): the default is "as in the contract"; overtime at most 8 and never below the law; lateness never more than by his real day.
+- Built: the real day is the contract's (weekly hours ÷ work days), as every late minute is priced today. Open: the hours of his schedule on that very day would be exact for somebody with days of different length. That is a
+  change for everybody, with or without a policy, so it is not part of this card.
+- Built: a new employee is in no policy by himself; the default, else his contract, holds for him.
+- Open for the web: the payslip page explains the overtime hour from `day_rule`; with `policy_hours` it has to say the policy, and `raised_to` when it is there.
+
+## Related
+T-0280 S5, T-0251, ADR-0018

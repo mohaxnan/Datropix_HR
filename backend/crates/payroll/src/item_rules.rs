@@ -324,7 +324,7 @@ impl SpokenRules<'_> {
             };
             values.push(value_of(Variable::DaysInMonth, Exact::whole(days)));
             if rule.by_the_hour() {
-                values.push(value_of(Variable::HoursInDay, month.hours_in_day()));
+                values.push(value_of(Variable::HoursInDay, month.hours_taken_off()));
             }
             let base = ItemBase {
                 monthly,
@@ -792,6 +792,7 @@ mod tests {
             days_wage: None,
             weekly_hours: 48,
             work_days_per_week: 6,
+            policy_hours: None,
             absent_days: 2,
             not_worked_days: 0,
             late_minutes: 35,

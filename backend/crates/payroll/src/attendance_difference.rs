@@ -367,6 +367,7 @@ impl Taken {
             days_wage: rates.days_wage,
             weekly_hours: rates.weekly_hours,
             work_days_per_week: rates.work_days_per_week,
+            policy_hours: rates.policy_hours,
             absent_days: self.absent,
             not_worked_days: self.not_worked,
             late_minutes,
@@ -681,6 +682,7 @@ mod tests {
         monthly_basic: 500_000,
         weekly_hours: 40,
         work_days_per_week: 5,
+        policy_hours: None,
         overtime_day: OvertimeDayRule::EightOrContract,
         overtime_premium_bp: crate::calc::LEGAL_OVERTIME_PREMIUM_BP,
         bases: BTreeMap::new(),
@@ -699,6 +701,25 @@ mod tests {
         let unpaid = HashSet::from(["unpaid".to_owned()]);
         let policy = policy(SheetDeductionRule::MinuteRate);
         Taken::of(&policy, &days, &unpaid, &HashMap::new()).pay(&policy, &RATES)
+    }
+
+    /// T-0285: 40 minutes late given back in a month that took them at 12 hours a day: 6 000 / 30 / 12 x 40/60, not 16.67.
+    #[test]
+    fn a_difference_is_priced_with_the_hour_policy_of_its_month() {
+        let rates = AttendanceRates {
+            policy_hours: Some(12),
+            ..RATES
+        };
+        // As the payslip keeps it.
+        let kept = serde_json::from_value(serde_json::to_value(&rates).unwrap()).unwrap();
+        assert_eq!(rates, kept);
+        let policy = policy(SheetDeductionRule::MinuteRate);
+        let late = Taken {
+            minutes: vec![[40, 0, 0]],
+            ..Taken::default()
+        };
+        let gap = |rates| Taken::default().pay(&policy, rates) - late.pay(&policy, rates);
+        assert_eq!((gap(&kept), gap(&RATES)), (1_111, 1_667));
     }
 
     /// A month priced from the basic salary: a day given back is the 166.67 that were taken, not the 200.00 of the full wage.

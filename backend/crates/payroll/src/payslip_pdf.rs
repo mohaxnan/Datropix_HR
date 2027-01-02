@@ -414,7 +414,8 @@ fn explained(basis: &OvertimeBasis, line: &PayLine, ar: bool) -> Value {
             pick("من", "of")
         ),
     ];
-    let raised = line.formula.as_ref().and_then(|rule| rule.raised_to);
+    let by_rule = line.formula.as_ref().and_then(|rule| rule.raised_to);
+    let raised = by_rule.or(basis.raised_to);
     if let Some(amount) = raised {
         steps.push(format!(
             "{} = {}",
@@ -432,6 +433,10 @@ fn explained(basis: &OvertimeBasis, line: &PayLine, ar: bool) -> Value {
     // The result stays beside its "=" when the line breaks.
     let steps: Vec<String> = steps.iter().map(|s| s.replace("= ", "=\u{a0}")).collect();
     let rule = match basis.day_rule {
+        _ if basis.policy_hours.is_some() => pick(
+            "ساعات اليوم في سياسة أجر الساعة للموظف، على ألا تزيد على 8",
+            "the hours of the employee's hour policy, at most 8",
+        ),
         OvertimeDayRule::EightOrContract => pick(
             "8 ساعات، أو ساعات يوم العقد إن كانت أقل",
             "8 hours, or the contract's day when it is shorter",
@@ -1194,6 +1199,8 @@ mod tests {
             hourly_basic: 5_000,
             premium_bp: 5_000,
             hour_amount: 9_521,
+            policy_hours: None,
+            raised_to: None,
         });
         overtime
     }

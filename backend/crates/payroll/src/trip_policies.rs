@@ -43,6 +43,7 @@ pub const TRIP_CITY_CREATED: Action = Action::new("payroll.trip_city.create");
 /// 409 detail code (field `employee_ids[n]`): this employee has another trip policy.
 pub const IN_OTHER_POLICY: &str = "IN_OTHER_POLICY";
 
+const ENTITY: &str = "payroll_trip_policy";
 /// Longest name of a policy or a city (migration 0136 CHECK).
 const MAX_NAME: usize = 100;
 /// Most days of travel to a city (migration 0136 CHECK).
@@ -401,7 +402,7 @@ impl Wanted {
 }
 
 /// The name as it is stored, and what is wrong with it.
-fn checked_name(name: &str) -> (String, Option<&'static str>) {
+pub(crate) fn checked_name(name: &str) -> (String, Option<&'static str>) {
     let name = clean(name);
     let problem = if name.is_empty() {
         Some("REQUIRED")
@@ -913,7 +914,8 @@ pub async fn create(
         wanted.employees.as_slice(),
     );
     let parts = audit_parts(None, Some(after));
-    record_parts(&mut tx, caller, meta, (TRIP_POLICY_CREATED, id), parts).await?;
+    let what = (TRIP_POLICY_CREATED, ENTITY, id);
+    record_parts(&mut tx, caller, meta, what, parts).await?;
     let policy = one(&mut tx, id).await?;
     tx.commit().await?;
     Ok(policy)
@@ -966,7 +968,8 @@ pub async fn replace(
         Some(("employees_removed", before.as_json(), &removed)),
         Some(("employees_added", wanted.as_json(), &added)),
     );
-    record_parts(&mut tx, caller, meta, (TRIP_POLICY_UPDATED, id), parts).await?;
+    let what = (TRIP_POLICY_UPDATED, ENTITY, id);
+    record_parts(&mut tx, caller, meta, what, parts).await?;
     let policy = one(&mut tx, id).await?;
     tx.commit().await?;
     Ok(policy)
@@ -993,7 +996,8 @@ pub async fn delete(
     let gone = Wanted::of(&policy);
     let before = ("employee_ids", gone.as_json(), gone.employees.as_slice());
     let parts = audit_parts(Some(before), None);
-    record_parts(&mut tx, caller, meta, (TRIP_POLICY_DELETED, id), parts).await?;
+    let what = (TRIP_POLICY_DELETED, ENTITY, id);
+    record_parts(&mut tx, caller, meta, what, parts).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -1034,11 +1038,11 @@ pub async fn add_city(
 }
 
 /// One side of a change: the name of its list of employees, the policy, and the employees.
-type Side<'a> = (&'static str, Value, &'a [Uuid]);
+pub(crate) type Side<'a> = (&'static str, Value, &'a [Uuid]);
 
 /// The audit rows of one change: the policy with the first [`AUDITED_PEOPLE`] employees of each side, then rows with only the
 /// next ones, as `part` 2, 3 and so on.
-fn audit_parts(
+pub(crate) fn audit_parts(
     before: Option<Side<'_>>,
     after: Option<Side<'_>>,
 ) -> Vec<(Option<Value>, Option<Value>)> {
@@ -1072,16 +1076,16 @@ fn audit_parts(
         .collect()
 }
 
-async fn record_parts(
+pub(crate) async fn record_parts(
     tx: &mut TenantTx,
     caller: &Caller<'_>,
     meta: &RequestMeta,
-    (action, id): (Action, Uuid),
+    (action, entity_type, id): (Action, &'static str, Uuid),
     parts: Vec<(Option<Value>, Option<Value>)>,
 ) -> Result<(), AppError> {
     for (before, after) in parts {
         let change = (action, before, after);
-        record(tx, caller, meta, ("payroll_trip_policy", id), change).await?;
+        record(tx, caller, meta, (entity_type, id), change).await?;
     }
     Ok(())
 }

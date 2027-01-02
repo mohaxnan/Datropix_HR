@@ -93,6 +93,7 @@ async fn full_months(
     let mut facts = people::directory::employees_employed_between(tx, first, on).await?;
     facts.retain(|e| ids.contains(&e.id));
     let work_days = attendance::book::work_days_per_week(tx, &facts, on).await?;
+    let policy_hours = crate::hour_policies::in_force(tx, &ids).await?;
 
     // Each legal entity, then each pay group of it, once.
     let mut by_entity: BTreeMap<Uuid, Vec<Uuid>> = BTreeMap::new();
@@ -136,6 +137,7 @@ async fn full_months(
                 .get(&employee.id)
                 .copied()
                 .unwrap_or(company_work_days),
+            policy_hours: policy_hours.get(&employee.id).copied(),
             absent_days: 0,
             not_worked_days: 0,
             late_minutes: 0,

@@ -52,7 +52,7 @@ const NO_INPUT: [&str; 7] = [
 /// thought of counts and costs a second look, never a wrong payslip. Whoever makes the calculation
 /// read more takes its name out. The attendance sheet is missing on purpose: payroll will read it
 /// (T-0149 part 3).
-const NO_INPUT_ACTIONS: [&str; 53] = [
+const NO_INPUT_ACTIONS: [&str; 56] = [
     "discipline.violation.acknowledge",
     "discipline.violation.record",
     "discipline.violation.statement",
@@ -62,6 +62,9 @@ const NO_INPUT_ACTIONS: [&str; 53] = [
     "loans.loan.statement",
     "payroll.calculation_setting.update",
     "payroll.entry_file.template",
+    "payroll.hour_policy.create",
+    "payroll.hour_policy.delete",
+    "payroll.hour_policy.update",
     "payroll.pay_group.create",
     "payroll.pay_group.update",
     "payroll.pay_group.update_approval",
@@ -473,6 +476,7 @@ mod tests {
             days_wage: None,
             weekly_hours: 48,
             work_days_per_week: 6,
+            policy_hours: None,
             absent_days: 1,
             not_worked_days: 0,
             late_minutes: 0,

@@ -397,6 +397,14 @@ pub struct OvertimeBasis {
     pub premium_bp: i32,
     /// What one hour of overtime pays.
     pub hour_amount: i64,
+    /// The hours of his hour policy when the run was calculated, 3 to 12 (T-0285); `day_minutes` counts at most 8 of them, and
+    /// `day_rule` did not matter. Not sent when he had none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub policy_hours: Option<i64>,
+    /// Halalas: the hours of the policy gave less than the law, so the line is this amount (T-0285). Not sent otherwise; with
+    /// `formula` on the line, its `raised_to` says it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raised_to: Option<i64>,
 }
 
 /// One GOSI rate version as the calculation needs it.
@@ -435,6 +443,9 @@ pub struct EmployeeMonth {
     pub bases: BTreeMap<String, ItemBase>,
     pub weekly_hours: i64,
     pub work_days_per_week: i64,
+    /// Hours of a day of his hour policy (T-0285); None = he has none, and the contract decides everywhere, as in the two
+    /// fields above. See [`EmployeeMonth::overtime_day_of_his`] and [`EmployeeMonth::hours_taken_off`].
+    pub policy_hours: Option<i64>,
     /// Whole days; see `days_x100`.
     pub absent_days: i64,
     /// Whole days with a missing punch that somebody settled as not worked, where the company or the pay group takes them
@@ -904,9 +915,30 @@ impl EmployeeMonth {
         i128::from(self.rules.day_divisor(self.days_in_period))
     }
 
-    /// Hours of his day. A contract without hours or days counts as one, as in [`day_minutes`].
+    /// Hours of his day, as a formula reads them: of his hour policy, else of the contract. A contract without hours or days
+    /// counts as one, as in [`day_minutes`].
     pub(crate) fn hours_in_day(&self) -> Exact {
-        item_base::hours_in_day(self.weekly_hours, self.work_days_per_week)
+        match self.policy_hours {
+            Some(hours) => Exact::whole(hours.max(1)),
+            None => item_base::hours_in_day(self.weekly_hours, self.work_days_per_week),
+        }
+    }
+
+    /// Hours of the day that a minute taken off is priced from: of his hour policy or of his real day, whichever is longer. A
+    /// shorter policy would take more for an hour than he earns in one (ADR-0018, T-0285).
+    pub(crate) fn hours_taken_off(&self) -> Exact {
+        let (day, days) = self.day_taken_off();
+        Exact::new(day, days * 60).unwrap_or(Exact::ZERO)
+    }
+
+    /// [`Self::hours_taken_off`] in minutes, as a fraction (numerator, denominator).
+    fn day_taken_off(&self) -> (i128, i128) {
+        let week = i128::from(self.weekly_hours.max(1)) * 60;
+        let days = i128::from(self.work_days_per_week.max(1));
+        match self.policy_hours.map(|hours| i128::from(hours) * 60) {
+            Some(day) if day * days > week => (day, 1),
+            _ => (week, days),
+        }
     }
 
     /// `days` taken off by hand.
@@ -1057,13 +1089,6 @@ impl EmployeeMonth {
         }
     }
 
-    /// The month in minutes (× work days): contract weekly hours spread over his work days.
-    fn minutes_per_month_basis(&self) -> i128 {
-        // 30 days × daily minutes = 30 × weekly_hours × 60 / work_days  → kept as a fraction. The days of the
-        // month instead of 30 when the run's day basis says so (T-0251).
-        self.day_divisor() * i128::from(self.weekly_hours.max(1)) * 60
-    }
-
     /// Minutes of the day an overtime hour is priced with, as a fraction (numerator, denominator).
     fn overtime_day(&self, rule: OvertimeDayRule) -> (i128, i128) {
         let week = i128::from(self.weekly_hours.max(1)) * 60;
@@ -1074,13 +1099,22 @@ impl EmployeeMonth {
         }
     }
 
+    /// Minutes of the day his overtime hour is priced with, as a fraction: the hours of his policy, at most 8 (T-0285), else
+    /// what the company chose for the contract's day.
+    fn overtime_day_of_his(&self) -> (i128, i128) {
+        match self.policy_hours {
+            Some(hours) => ((i128::from(hours.max(1)) * 60).min(EIGHT_HOURS), 1),
+            None => self.overtime_day(self.overtime_day),
+        }
+    }
+
     /// The OVERTIME line. Art. 107: the hourly wage + at least 50 % of the hourly basic wage; the policy may
     /// give more (T-0237).
     fn overtime_line(&self) -> PayLine {
         let wage = i128::from(self.monthly_wage());
         let basic = i128::from(self.basic);
         let premium = self.overtime_premium_bp.max(LEGAL_OVERTIME_PREMIUM_BP);
-        let (day, days) = self.overtime_day(self.overtime_day);
+        let (day, days) = self.overtime_day_of_his();
         // A monthly amount in basis points for `minutes`: one exact fraction, one rounding.
         let priced = |amount_bp: i128, minutes: i64| {
             mul_div(
@@ -1100,20 +1134,35 @@ impl EmployeeMonth {
             hourly_basic: priced(basic * WHOLE_BP, 60),
             premium_bp: premium,
             hour_amount: priced(with_premium, 60),
+            policy_hours: self.policy_hours,
+            raised_to: None,
         };
+        let amount = priced(with_premium, self.overtime_minutes);
         let line = PayLine {
             overtime: Some(basis),
             ..counted(
                 OVERTIME,
                 LineKind::Earning,
-                priced(with_premium, self.overtime_minutes),
+                amount,
                 self.overtime_minutes,
                 LineUnit::Minutes,
             )
         };
-        match self.bases.get(OVERTIME) {
-            Some(base) => self.overtime_at(line, base),
-            None => line,
+        if let Some(base) = self.bases.get(OVERTIME) {
+            return self.overtime_at(line, base);
+        }
+        // A policy longer than his real day may give less than the law.
+        let least = self.least_overtime(self.overtime_minutes);
+        if self.policy_hours.is_none() || amount >= least {
+            return line;
+        }
+        PayLine {
+            amount: least,
+            overtime: line.overtime.map(|basis| OvertimeBasis {
+                raised_to: Some(least),
+                ..basis
+            }),
+            ..line
         }
     }
 
@@ -1130,7 +1179,7 @@ impl EmployeeMonth {
     /// `line` priced from the base the company or the pay group chose, never below [`Self::least_overtime`] (T-0280 S3h). The
     /// basis says how the base prices the hour; `raised_to` of the rule says when the law gave more.
     fn overtime_at(&self, line: PayLine, base: &ItemBase) -> PayLine {
-        let (day, days) = self.overtime_day(self.overtime_day);
+        let (day, days) = self.overtime_day_of_his();
         let premium = self.overtime_premium_bp.max(LEGAL_OVERTIME_PREMIUM_BP);
         let least = self.least_overtime(self.overtime_minutes);
         let exact = |over: i128, under: i128| Exact::new(over, under).unwrap_or(Exact::ZERO);
@@ -1193,11 +1242,10 @@ impl EmployeeMonth {
 
     /// The amount of `minutes` at the minute wage of `wage` (exact fraction, one rounding).
     fn minutes_at(&self, wage: i128, minutes: i64) -> i64 {
-        mul_div(
-            wage,
-            i128::from(minutes) * i128::from(self.work_days_per_week.max(1)),
-            self.minutes_per_month_basis(),
-        )
+        // 30 days × the minutes of the day, which are a fraction; the days of the month instead of 30 when the run's day
+        // basis says so (T-0251).
+        let (day, days) = self.day_taken_off();
+        mul_div(wage, i128::from(minutes) * days, self.day_divisor() * day)
     }
 }
 
@@ -1303,7 +1351,7 @@ pub fn calculate(input: &EmployeeMonth) -> Calculated {
                 line,
                 base,
                 input.rules.day_divisor(input.days_in_period),
-                input.hours_in_day(),
+                input.hours_taken_off(),
             ),
             _ => line,
         })
@@ -1375,6 +1423,7 @@ pub(crate) fn joiner_lines(joiner_difference: JoinerDifference) -> Vec<PayLine> 
         days_wage: None,
         weekly_hours: 48,
         work_days_per_week: 6,
+        policy_hours: None,
         absent_days: 0,
         not_worked_days: 0,
         late_minutes: 0,
@@ -1418,6 +1467,7 @@ mod tests {
             days_wage: None,
             weekly_hours: 48,
             work_days_per_week: 6,
+            policy_hours: None,
             absent_days: 0,
             not_worked_days: 0,
             late_minutes: 0,
@@ -1680,6 +1730,8 @@ mod tests {
                 hourly_basic: 5_000,
                 premium_bp: 5_000,
                 hour_amount: 9_521,
+                policy_hours: None,
+                raised_to: None,
             })
         );
         assert!(
@@ -1709,6 +1761,7 @@ mod tests {
             housing: 200_000,
             other: 0,
             work_days_per_week: 6,
+            policy_hours: None,
             overtime_minutes: 180,
             ..month()
         };
@@ -1731,6 +1784,92 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// T-0285: 7 200.00 a month, all of it basic salary, so an hour of a day of 8 hours is 30.00. Worked out by hand.
+    #[test]
+    fn the_hours_of_a_policy_price_overtime_and_lateness_within_the_law() {
+        let priced = |policy_hours, (weekly_hours, work_days_per_week)| {
+            let input = EmployeeMonth {
+                basic: 720_000,
+                housing: 0,
+                other: 0,
+                weekly_hours,
+                work_days_per_week,
+                policy_hours,
+                overtime_minutes: 120,
+                late_minutes: 60,
+                late_rule: LateRule {
+                    by_minute: true,
+                    allowance_minutes: 0,
+                },
+                ..month()
+            };
+            let result = calculate(&input);
+            let of = |code: &str| result.lines.iter().find(|l| l.code == code).unwrap();
+            let basis = of("OVERTIME").overtime.clone().unwrap();
+            assert_eq!(basis.policy_hours, policy_hours);
+            (
+                of("OVERTIME").amount,
+                of("LATE").amount,
+                basis.day_minutes,
+                basis.raised_to,
+            )
+        };
+        let eight = (48, 6);
+        // Two hours at 30.00 + 50 %; one hour late 30.00.
+        assert_eq!(priced(None, eight), (9_000, 3_000, 480, None));
+        assert_eq!(priced(Some(8), eight), (9_000, 3_000, 480, None));
+        // 7 200 / 30 / 6 = 40.00 an hour. Lateness keeps his real day of 8 hours.
+        assert_eq!(priced(Some(6), eight), (12_000, 3_000, 360, None));
+        // Overtime counts 8 of the 12 hours; lateness 7 200 / 30 / 12 = 20.00.
+        assert_eq!(priced(Some(12), eight), (9_000, 2_000, 480, None));
+        // His real day is 6 hours: the law gives 40.00 + 50 % whatever the policy says.
+        let six = (36, 6);
+        assert_eq!(priced(None, six), (12_000, 4_000, 360, None));
+        assert_eq!(priced(Some(12), six), (12_000, 2_000, 480, Some(12_000)));
+        // A day of 9.6 hours: 25.00 an hour late without a policy, and with one of 9 hours no more than that.
+        let long = (48, 5);
+        assert_eq!(priced(None, long), (9_000, 2_500, 480, None));
+        assert_eq!(priced(Some(9), long), (9_000, 2_500, 480, None));
+    }
+
+    /// T-0285: a base of its own is priced with the same hours, overtime never below the law and lateness never above it.
+    #[test]
+    fn a_base_is_priced_with_the_hours_of_the_policy() {
+        let base = ItemBase {
+            monthly: Exact::whole(3_600),
+            rule: crate::item_rules::LineFormula {
+                sentence: crate::formula::Sentence {
+                    ar: String::new(),
+                    en: String::new(),
+                },
+                values: Vec::new(),
+                raised_to: None,
+                lowered_to: None,
+            },
+            problem: None,
+        };
+        let mut input = EmployeeMonth {
+            basic: 720_000,
+            housing: 0,
+            other: 0,
+            weekly_hours: 48,
+            work_days_per_week: 6,
+            policy_hours: Some(12),
+            late_minutes: 60,
+            late_rule: LateRule {
+                by_minute: true,
+                allowance_minutes: 0,
+            },
+            ..month()
+        };
+        input.bases.insert("LATE".to_owned(), base);
+        // 3 600 / 30 / 12.
+        assert_eq!(amount(&calculate(&input), "LATE"), Some(1_000));
+        // 3 600 / 30 / 8: the policy is shorter than his real day.
+        input.policy_hours = Some(6);
+        assert_eq!(amount(&calculate(&input), "LATE"), Some(1_500));
     }
 
     #[test]

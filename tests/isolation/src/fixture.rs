@@ -135,6 +135,7 @@ pub struct Tenant {
     pub pay_group: Uuid,
     /// T-0283: a trip policy and a trip city of this tenant (trip policy FK probes).
     pub trip_policy: Uuid,
+    pub hour_policy: Uuid,
     pub trip_city: Uuid,
     /// T-0250 S3: an approval chain that belongs to that pay group.
     pub approval_chain: Uuid,
@@ -650,6 +651,7 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
         async_operation: Uuid::nil(),
         pay_group: Uuid::nil(),
         trip_policy: Uuid::nil(),
+        hour_policy: Uuid::nil(),
         trip_city: Uuid::nil(),
         approval_chain: Uuid::nil(),
         only_user: Uuid::nil(),
@@ -1333,6 +1335,15 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .fetch_one(&mut *tx)
     .await
     .expect("trip policy");
+    // T-0285: an hour policy, as well.
+    tenant.hour_policy = sqlx::query_scalar(
+        "INSERT INTO payroll_hour_policies (tenant_id, name_ar, name_ar_key, hours) VALUES ($1, left($2, 100), 'fixture', 9) RETURNING id",
+    )
+    .bind(id)
+    .bind(&tenant.marker)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("hour policy");
     tenant.trip_city = sqlx::query_scalar(
         "INSERT INTO payroll_trip_cities (tenant_id, name, name_key) VALUES ($1, left($2, 100), 'fixture') RETURNING id",
     )

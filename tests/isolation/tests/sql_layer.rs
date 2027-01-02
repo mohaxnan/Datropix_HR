@@ -415,6 +415,7 @@ fn probe_value(tenant: &Tenant, target: FkTarget) -> String {
         FkTarget::AsyncOperation => tenant.async_operation.to_string(),
         FkTarget::PayGroup => tenant.pay_group.to_string(),
         FkTarget::TripPolicy => tenant.trip_policy.to_string(),
+        FkTarget::HourPolicy => tenant.hour_policy.to_string(),
         FkTarget::TripCity => tenant.trip_city.to_string(),
         FkTarget::ApprovalChain => tenant.approval_chain.to_string(),
         FkTarget::LetterKindCode => tenant.letter_kind_code.clone(),

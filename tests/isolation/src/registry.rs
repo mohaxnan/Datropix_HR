@@ -1033,6 +1033,28 @@ pub const TENANT_TABLES: &[TenantTable] = &[
         ),
     },
     TenantTable {
+        name: "public.payroll_hour_policies",
+        insert: with_params!(
+            " INSERT INTO payroll_hour_policies (tenant_id, name_ar, name_ar_key, hours) \
+             SELECT p.tenant_id, left(p.marker, 100), 'qa ' || p.tag, \
+             (SELECT min(h) FROM generate_series(3, 12) h WHERE NOT EXISTS (SELECT 1 FROM payroll_hour_policies o \
+             WHERE o.tenant_id = p.tenant_id AND o.hours = h)) FROM p"
+        ),
+    },
+    TenantTable {
+        name: "public.payroll_hour_policy_employees",
+        insert: with_params!(
+            employee_cte!(),
+            ", t AS (INSERT INTO payroll_hour_policies (tenant_id, name_ar, name_ar_key, hours) \
+                    SELECT p.tenant_id, left(p.marker, 100), 'qa emp ' || p.tag, \
+                    (SELECT min(h) FROM generate_series(3, 12) h WHERE NOT EXISTS (SELECT 1 FROM payroll_hour_policies o \
+                    WHERE o.tenant_id = p.tenant_id AND o.hours = h)) FROM p \
+                    RETURNING tenant_id, id) \
+             INSERT INTO payroll_hour_policy_employees (tenant_id, policy_id, employee_id) \
+             SELECT t.tenant_id, t.id, e.id FROM t, e"
+        ),
+    },
+    TenantTable {
         name: "public.payroll_gosi_rates",
         insert: with_params!(
             "INSERT INTO payroll_gosi_rates (tenant_id, regime, effective_from, employee_rate_bp, employer_rate_bp, \
@@ -1967,6 +1989,7 @@ pub enum FkTarget {
     Loan,
     /// A trip policy and a trip city of B (T-0283).
     TripPolicy,
+    HourPolicy,
     TripCity,
     /// A type of loan of B, of the kind LOAN (T-0279 S4).
     LoanType,
@@ -3048,6 +3071,22 @@ pub const FK_PROBES: &[FkProbe] = &[
         target: FkTarget::Employee,
         statement: "INSERT INTO payroll_trip_policy_employees (tenant_id, policy_id, employee_id) \
                     SELECT $2, t.id, $1::uuid FROM payroll_trip_policies t WHERE t.tenant_id = $2 \
+                    AND $3::uuid IS NOT NULL ORDER BY t.id LIMIT 1",
+    },
+    // T-0285: B's hour policy, and B's employee. The employee next to B's policy is one without a policy.
+    FkProbe {
+        constraint: "public.payroll_hour_policy_employees.payroll_hour_policy_employees_policy_fk",
+        target: FkTarget::HourPolicy,
+        statement: "INSERT INTO payroll_hour_policy_employees (tenant_id, policy_id, employee_id) \
+                    SELECT $2, $1::uuid, e.id FROM employees e WHERE e.tenant_id = $2 AND $3::uuid IS NOT NULL \
+                    AND NOT EXISTS (SELECT 1 FROM payroll_hour_policy_employees m WHERE m.employee_id = e.id) \
+                    ORDER BY e.id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_hour_policy_employees.payroll_hour_policy_employees_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO payroll_hour_policy_employees (tenant_id, policy_id, employee_id) \
+                    SELECT $2, t.id, $1::uuid FROM payroll_hour_policies t WHERE t.tenant_id = $2 \
                     AND $3::uuid IS NOT NULL ORDER BY t.id LIMIT 1",
     },
     // T-0251 S1: calculation settings pointing at B's pay group.
