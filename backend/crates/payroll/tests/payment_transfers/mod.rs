@@ -927,6 +927,39 @@ async fn stored(w: &World, statement: &'static str, run: Uuid, person: Uuid) -> 
     }
 }
 
+/// Sent as HR does it, which ties the salaries carried to this month to the run; [`locked`] only writes the status. Nobody is
+/// deducted more than he earns here, so nothing stops the sending.
+async fn sent_and_locked(w: &World, month: &str) -> Uuid {
+    let hr = caller(&w.hr);
+    let input = PayrollRunInput {
+        legal_entity_id: w.entity,
+        month: month.into(),
+    };
+    let run = create_run(&w.module, &hr, &meta(), &input)
+        .await
+        .unwrap()
+        .id;
+    payroll::runs::calculate_run(&w.module, &hr, &meta(), run)
+        .await
+        .unwrap();
+    payroll::runs::review(&w.module, &hr, &meta(), run)
+        .await
+        .unwrap();
+    // Approved as the decision job does it.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("UPDATE payroll_runs SET status = 'APPROVED', approved_at = now() WHERE id = $1")
+        .bind(run)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let locked = payroll::runs::lock(&w.module, &hr, &meta(), run)
+        .await
+        .unwrap();
+    assert_eq!(locked.status, RunStatus::Locked);
+    run
+}
+
 #[tokio::test]
 async fn a_salary_of_an_earlier_month_is_paid_with_the_later_transfer() {
     use SalaryPaymentWay::{Direct, WageFile};
@@ -946,7 +979,7 @@ async fn a_salary_of_an_earlier_month_is_paid_with_the_later_transfer() {
     assert_eq!(now.totals.with_later.people, 1);
     assert!(now.blocks.iter().all(|b| b.way == WageFile));
 
-    let november = locked(&w, "2026-11").await;
+    let november = sent_and_locked(&w, "2026-11").await;
     let now = blocks(&w, &w.hr, november).await;
     assert_eq!(now.totals.earlier.people, 1);
     let direct = block(&now, Direct);
