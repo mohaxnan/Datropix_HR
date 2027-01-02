@@ -14,3 +14,5 @@ typecheck and lint again. Pictures with mock data: Arabic at 1440 and 390, Engli
 - Open for payroll: the name of a refunded penalty on the payslip, see `reports/issues/2027-01-02_refund-name-after-an-exemption.md`.
 - A "voided" state is not built: who may do it, and until when, is an open question. Exempted and cancelled have their own words.
 - Next: a review by somebody who did not write it, then the pages against a real server.
+- Not in the contract, so not on the screens: the establishment of the employee on a violation, and a switch "a reason is required" per rule
+  (the notes are always required).
