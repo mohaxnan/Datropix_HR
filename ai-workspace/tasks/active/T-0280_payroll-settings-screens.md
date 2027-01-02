@@ -799,3 +799,8 @@ Checks: written without a build; the results follow here.
 - 2027-01-02 claude-web: S5 web part 2 built (W2, W10, W7), branch `task/T-0280-s5-run-table-web-2`. Draft PR on main, waits for one reviewer.
 - 2027-01-02 claude-web: S5 web part 3 built (W8, W9, W11, W13, cells of 0.00), branch `task/T-0280-s5-run-table-web-3` on top of #1033. Draft PR, waits for one reviewer.
 - 2027-01-02 claude-web: S5 web part 3, review of #1037 answered: B1 and q1037-1 to -6, each with a test (q1037-6 also with pictures of the move and of a lost answer, not in the repo). Run after it: `payroll/run` and `payroll/payGroups` (28 files, 624 passed), tsc, lint, build. Not run after it: the full web suite, CI, a real server. Waits for the re-check.
+- 2027-01-02 claude-web: S5 web part 4, UNFINISHED, pushed as work in progress: branch `task/T-0280-s5-run-table-web-4` on top of part 3, with the print server branch (#1023, which holds an older head of #1022) merged in. No PR yet. **HANDOFF**
+  - Written, not tested: notes on a person of the run (column, drawer with add, change, delete, button in his drawer, mock), the table and the notes as PDF and Excel in the export menu with words for the refusals.
+  - Next, in this order: (1) tests of the notes and the files; correct the tests that count columns and saved views (`SINCE` is 12 now); (2) filter by bank (`with_bank`, company-wide readers only); (3) the figures' own filter on `GET …/summary`, apart from the table's, sums by the server only; (4) merge the newer head of #1022; (5) pictures, card rows, daily report.
+  - Run on it: tsc only. Not run: every web test, lint after the merge, build, CI, a real server.
+  - Merges only after #1022, #1023, #1033 and #1037.

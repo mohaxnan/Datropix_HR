@@ -2353,3 +2353,5 @@
 - A drawer with previous and next: whatever it reads or keeps of one person needs `key={employee id}` on that part. Not on the whole drawer, or the button just pressed loses the focus.
 - `lib/personalParams.ts`: a page names the address keys that belong to the person; the way back after sign-in drops them.
 - `run/rowKeys.ts`: a cell that opens but is no Tab stop must carry `data-amount` or `data-cell-button`, or the arrows miss it.
+
+- 2027-01-02, stop for the weekly balance: #1037 answered and pushed; part 4 of the run table is a work-in-progress branch (`task/T-0280-s5-run-table-web-4`), the order of what is left stands in the handoff at the end of card T-0280.
