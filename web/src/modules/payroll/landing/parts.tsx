@@ -480,6 +480,8 @@ export function usePeriod() {
       t('runPage.period', { from: say(from, { day: '2-digit', month: 'long' }), to: say(to, { day: '2-digit', month: 'long', year: 'numeric' }) }),
     /** One day in full. */
     date: (date: string) => say(date, { day: 'numeric', month: 'long', year: 'numeric' }),
+    /** One day without its year, which stands beside it. */
+    dayMonth: (date: string) => say(date, { day: 'numeric', month: 'long' }),
     /** "01 - 31 December", or both months where the period crosses one. */
     short: (from: string, to: string) =>
       `${say(from, from.slice(0, 7) === to.slice(0, 7) ? { day: '2-digit' } : { day: '2-digit', month: 'long' })} - ${say(to, { day: '2-digit', month: 'long' })}`,

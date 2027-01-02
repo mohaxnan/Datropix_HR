@@ -55,3 +55,14 @@ const WINDOW_REFUSALS = [
 
 /** Why another last day of one month is not taken (`paySettings.window.err.<code>`). */
 export const windowRefusal = (failure: ApiFailure | null): (typeof WINDOW_REFUSALS)[number][1] | null => (failure && WINDOW_REFUSALS.find(([field, code]) => has(failure, field, code))?.[1]) ?? null;
+
+/** The days whose attendance a run counts. */
+export type AttendanceDays = Schemas['AttendanceWindow'];
+type RunDays = { attendance_window?: AttendanceDays; period_start: string; period_end: string };
+
+/** They are not the days the run pays: they have to be said (T-0288). Null = the same, or there is no run. */
+export const ownDaysOf = (run: RunDays | null | undefined): AttendanceDays | null =>
+  run?.attendance_window && (run.attendance_window.from !== run.period_start || run.attendance_window.to !== run.period_end) ? run.attendance_window : null;
+
+/** The change of one month is offered in this build, or for a run that counts its own days already; the server decides in the end. */
+export const windowOffered = (run: RunDays | null): boolean => cutoffReleased() || ownDaysOf(run) !== null;

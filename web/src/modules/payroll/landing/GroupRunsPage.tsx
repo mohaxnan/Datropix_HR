@@ -18,6 +18,8 @@ import type { PayrollRun } from '../payrollTypes';
 import { Sar, useLegalEntities } from '../payrollUi';
 import { pageCount, pageRows } from '../run/runPageModel';
 import { usePayrollTranslation } from '../usePayrollTranslation';
+import { ownDaysOf } from '../payGroups/cutoffModel';
+import { CutoffChip } from './AttendanceDays';
 import { ExportMenu } from './ExportMenu';
 import { bodyCell, headCell } from './GroupList';
 import { GroupHeadMenu, GroupMenu, mayUnskip } from './GroupMenu';
@@ -174,6 +176,7 @@ function CurrentRun({ row, stepPeople, people, payDate: groupPayDate, checking, 
         {run ? (
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <RunLinks run={run} group={name} name={monthLabel(month)} tasks={tasks} count />
+            <CutoffChip run={run} group={group} name={monthLabel(month)} tasks={tasks} />
             {run.calculated_at ? (
               <span className="text-control">
                 <span className="sr-only">{t('landing.net')}: </span>
@@ -221,6 +224,7 @@ function AllRuns({ group, runs, tasks }: { group: PayGroup; runs: readonly Payro
               <tr>
                 <th scope="col" className={headCell}>{t('landing.col.month')}</th>
                 <th scope="col" className={headCell}>{t('landing.col.status')}</th>
+                <th scope="col" className={headCell}>{t('landing.col.cutoff')}</th>
                 <th scope="col" className={headCell}>{t('landing.col.total')}</th>
                 <th scope="col" className={headCell}><span className="sr-only">{t('landing.col.actions')}</span></th>
               </tr>
@@ -236,6 +240,7 @@ function AllRuns({ group, runs, tasks }: { group: PayGroup; runs: readonly Payro
                     <StatusChips run={run} />
                     <RunFacts run={run} className="mt-1" />
                   </td>
+                  <td className={`${bodyCell} whitespace-nowrap`}>{period.date((run.attendance_window ?? { to: run.period_end }).to)}</td>
                   <td className={`${bodyCell} whitespace-nowrap`}>{run.calculated_at ? <Sar halalas={run.net_total} unit /> : '—'}</td>
                   <td className={bodyCell}>
                     {/* A mouse sees them on the row it is on; a finger and the keyboard always reach them. */}
@@ -257,6 +262,12 @@ function AllRuns({ group, runs, tasks }: { group: PayGroup; runs: readonly Payro
                       >
                         <p className="mb-1 font-semibold">{t('landing.period')}</p>
                         <p>{period.full({ from: run.period_start, to: run.period_end })}</p>
+                        {ownDaysOf(run) ? (
+                          <>
+                            <p className="mt-2 mb-1 font-semibold">{t('landing.days.period')}</p>
+                            <p>{period.full(ownDaysOf(run)!)}</p>
+                          </>
+                        ) : null}
                         <PayDate date={run.pay_date} />
                       </TextPopover>
                       {mayUnskip(run, hasLaterRun(runs, run.month), group, tasks) ? (

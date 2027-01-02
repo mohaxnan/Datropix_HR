@@ -3482,7 +3482,8 @@
       "RETURN": "Your decision was recorded: returned for changes.",
       "late": "Your decision is saved, and the run has not changed its state yet. It will in a moment; no other decision is needed.",
       "again": "Refresh"
-    }
+    },
+    "attendanceDays": "Attendance from {{from}} to {{to}}"
   },
   "landing": {
     "title": "Payroll",
@@ -3541,7 +3542,8 @@
       "approve": "Approve the run",
       "reject": "Reject the run",
       "check": "Check the salaries of the month",
-      "head": "More actions for the group"
+      "head": "More actions for the group",
+      "window": "Attendance period"
     },
     "skipped": "The {{month}} run was skipped.",
     "view": {
@@ -3567,7 +3569,8 @@
       "employees": "Employees",
       "actions": "Actions",
       "month": "Month",
-      "total": "Total"
+      "total": "Total",
+      "cutoff": "Cut-off date"
     },
     "empty": {
       "title": "No groups in this month",
@@ -3704,6 +3707,15 @@
         "LATER": "The attendance sheet is not confirmed yet",
         "PASSED": "The run was sent before the attendance sheet was confirmed"
       }
+    },
+    "cutoff": "Cut-off date {{date}}",
+    "days": {
+      "period": "Attendance period",
+      "collecting": "Collecting attendance",
+      "collected": "Attendance collected",
+      "change": "Change the cut-off date",
+      "sheet": "View the attendance sheet",
+      "saved": "The attendance period of {{month}} was saved"
     }
   },
   "reason": {

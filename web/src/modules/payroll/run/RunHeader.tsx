@@ -12,6 +12,7 @@ import { cn } from '@/lib/utils';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { PAYROLL_PATHS } from '../paths';
 import { useGroupName, useDayLabel } from '../payGroups/PayGroupUi';
+import { ownDaysOf } from '../payGroups/cutoffModel';
 import { payGroupsApi } from '../payGroups/payGroupsApi';
 import type { PayrollRun } from '../payrollTypes';
 import type { TableDesign } from '../tableView';
@@ -22,6 +23,7 @@ export function RunHeader({ run, entityName, actions }: { run: PayrollRun; entit
   const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
   const period = useRunPeriod(run);
+  const attendance = useRunAttendanceDays(run);
   const name = useRunName(run, entityName);
   return (
     <PageHeader
@@ -34,6 +36,7 @@ export function RunHeader({ run, entityName, actions }: { run: PayrollRun; entit
       subtitle={
         <>
           <span className="block">{period}</span>
+          {attendance ? <span className="block">{attendance}</span> : null}
           <RunDates run={run} />
         </>
       }
@@ -68,10 +71,22 @@ function SharedFrom({ groupId, date }: { groupId: string; date: string }) {
 /** "From 01 May to 31 May": the days of the run without the year, which the title says. */
 export function useRunPeriod(run: PayrollRun): string {
   const { t } = usePayrollTranslation();
+  const day = useDayMonth();
+  return t('runPage.period', { from: day(run.period_start), to: day(run.period_end) });
+}
+
+/** The days whose attendance the run counts, where they are not those it pays (T-0288). */
+export function useRunAttendanceDays(run: PayrollRun): string | null {
+  const { t } = usePayrollTranslation();
+  const day = useDayMonth();
+  const own = ownDaysOf(run);
+  return own ? t('runPage.attendanceDays', { from: day(own.from), to: day(own.to) }) : null;
+}
+
+function useDayMonth(): (date: string) => string {
   const { i18n } = useTranslation();
   const locale = currentLocale(i18n) === 'ar' ? 'ar-SA-u-ca-gregory-nu-latn' : 'en-GB-u-ca-gregory';
-  const day = (date: string) => new Intl.DateTimeFormat(locale, { day: '2-digit', month: 'long', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`));
-  return t('runPage.period', { from: day(run.period_start), to: day(run.period_end) });
+  return (date) => new Intl.DateTimeFormat(locale, { day: '2-digit', month: 'long', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`));
 }
 
 /** Whose run it is: its pay group, and for the default one the legal entity whose name it carries. */

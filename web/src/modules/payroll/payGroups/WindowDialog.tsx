@@ -9,7 +9,7 @@ import { monthRange } from '@/modules/leave/leaveModel';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { usePeriod } from '../landing/parts';
 import { usePayrollTranslation } from '../usePayrollTranslation';
-import { cutoffReleased, windowDays, windowRefusal } from './cutoffModel';
+import { windowDays, windowRefusal } from './cutoffModel';
 import type { GroupSettings } from './groupSettingsModel';
 import { payGroupsApi } from './payGroupsApi';
 import { isStale, isUnknown } from './teamModel';
@@ -137,7 +137,3 @@ export function MonthWindowDialog({ groupId, month, onSaved, onClose }: { groupI
     </FormDialog>
   );
 }
-
-/** The last day of one month can be changed by this reader in this build; the server decides in the end. */
-export const windowOffered = (run: { attendance_window?: { from: string; to: string }; period_start: string; period_end: string } | null): boolean =>
-  cutoffReleased() || (!!run?.attendance_window && (run.attendance_window.from !== run.period_start || run.attendance_window.to !== run.period_end));

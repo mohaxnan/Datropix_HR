@@ -5,10 +5,12 @@ import { Button } from '@/components/ui/button';
 import { focusRingClasses } from '@/components/ui/field';
 import { cn } from '@/lib/utils';
 import { useMonthLabel } from '@/modules/time/timeUi';
+import { ownDaysOf } from '../payGroups/cutoffModel';
 import { PAYROLL_PATHS } from '../paths';
 import type { PayrollRun } from '../payrollTypes';
 import { Sar } from '../payrollUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
+import { AttendanceBar, CutoffChip } from './AttendanceDays';
 import { GroupMenu } from './GroupMenu';
 import { type GroupRow, type MonthSteps, type StepPeople, alertOf, barOf, byEntity, daysOf, daysToPay, employeesOf, isWeekend, monthStepsOf, monthsOver, periodOf, startOf, statusOf, stepPeopleOf } from './landingModel';
 import { MonthAlert, PayDate, PayDayChip, RunFacts, StartButton, StatusChips, StepAvatar, StepName, UnskipButton, textLinkClasses, usePeriod } from './parts';
@@ -90,6 +92,7 @@ function TimelineRow({ row, name, beside, month, today, days, payDate, employees
           {beside ? <span className="block text-xs font-normal text-muted-foreground">{beside}</span> : null}
         </h4>
         {run ? <RunLinks run={run} group={name} name={name} tasks={tasks} /> : null}
+        <CutoffChip run={run} group={group} name={name} tasks={tasks} />
         <p className="text-control">
           <span className="sr-only">{t('landing.net')}: </span>
           {run?.calculated_at ? <Sar halalas={run.net_total} unit /> : <span className="text-xs text-muted-foreground">{t('landing.noNet')}</span>}
@@ -98,7 +101,8 @@ function TimelineRow({ row, name, beside, month, today, days, payDate, employees
       </div>
       <div className="relative flex min-w-0 flex-1 flex-col justify-end">
         <Track days={days} row={row} month={month} daysLeft={daysToPay(row, payDate, month, today, employees)} text={t(steps?.collected && !run?.calculated_at && (status === 'none' || status === 'preparing') ? 'landing.bar.collected' : `landing.bar.${status}`)} />
-        {alert ? <MonthAlert id={alertId} alert={alert} group={group} name={name} month={month} tasks={tasks} className="relative m-1.5 max-md:mx-3.5 md:mt-14" /> : null}
+        {run ? <AttendanceBar days={days} run={run} group={group} name={name} today={today} steps={steps} tasks={tasks} /> : null}
+        {alert ? <MonthAlert id={alertId} alert={alert} group={group} name={name} month={month} tasks={tasks} className={cn('relative m-1.5 max-md:mx-3.5', ownDaysOf(run) ? 'md:mt-22' : 'md:mt-14')} /> : null}
       </div>
       <div className="flex w-45 shrink-0 flex-col items-center gap-2 border-border px-3 py-3.5 text-center max-md:w-full max-md:items-stretch md:border-s">
         <GroupMenu group={group} name={name} month={month} tasks={tasks} trial={start === 'open'} run={run} later={row.later} decides={step?.decides} className="absolute end-2 top-2.5 border border-border" />

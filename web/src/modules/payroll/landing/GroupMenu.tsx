@@ -1,4 +1,4 @@
-import { CalendarOffIcon, CheckIcon, ChevronLeftIcon, ClipboardListIcon, DownloadIcon, EllipsisVerticalIcon, FileSpreadsheetIcon, FlaskConicalIcon, ListChecksIcon, SendIcon, SettingsIcon, Undo2Icon, UserPlusIcon, XIcon } from 'lucide-react';
+import { CalendarOffIcon, CalendarRangeIcon, CheckIcon, ChevronLeftIcon, ClipboardListIcon, DownloadIcon, EllipsisVerticalIcon, FileSpreadsheetIcon, FlaskConicalIcon, ListChecksIcon, SendIcon, SettingsIcon, Undo2Icon, UserPlusIcon, XIcon } from 'lucide-react';
 import { DropdownMenu as Menu } from 'radix-ui';
 import { Fragment, type ReactNode, type RefObject, useRef } from 'react';
 import { navigate } from '@/app/router';
@@ -78,10 +78,10 @@ function RunGroupMenu({ run, later, decides, ...props }: MenuProps & { run: Payr
   // A dialog opens once the menu has given the focus back to its button: that is where the focus returns to later.
   const next = useRef<(() => void) | null>(null);
   const items = useRunItems(run, { group: props.group, later, decides, tasks: props.tasks, ask: (open) => void (next.current = open) });
-  return <MenuOf items={items} next={next} {...props} />;
+  return <MenuOf items={items} next={next} run={run} {...props} />;
 }
 
-function MenuOf({ items, next: given, group, name, month, tasks, trial, ownPage = false, className }: MenuProps & { items: Item[][]; next?: RefObject<(() => void) | null> }) {
+function MenuOf({ items, next: given, run = null, group, name, month, tasks, trial, ownPage = false, className }: MenuProps & { items: Item[][]; run?: PayrollRun | null; next?: RefObject<(() => void) | null> }) {
   const { t } = usePayrollTranslation();
   // A dialog opens once the menu has given the focus back to its button: that is where the focus returns to later.
   const own = useRef<(() => void) | null>(null);
@@ -89,8 +89,9 @@ function MenuOf({ items, next: given, group, name, month, tasks, trial, ownPage 
   // On its own page the people are in the menu of the head.
   const mayPlace = !ownPage && tasks.mayManage(group) && group.active;
   const mayTry = trial && tasks.mayTry(group);
+  const mayWindow = (run !== null || trial) && tasks.mayWindow(group, run);
   const groups = items.filter((part) => part.length > 0);
-  if (ownPage && groups.length === 0 && !mayTry && !tasks.maySettings) return null;
+  if (ownPage && groups.length === 0 && !mayTry && !mayWindow && !tasks.maySettings) return null;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -117,7 +118,7 @@ function MenuOf({ items, next: given, group, name, month, tasks, trial, ownPage 
             ))}
           </Fragment>
         ))}
-        {groups.length > 0 && (!ownPage || mayTry || tasks.maySettings) ? <DropdownMenuSeparator /> : null}
+        {groups.length > 0 && (!ownPage || mayTry || mayWindow || tasks.maySettings) ? <DropdownMenuSeparator /> : null}
         {ownPage ? null : (
           <DropdownMenuItem className="min-h-9 max-md:min-h-11" onSelect={() => navigate(PAYROLL_PATHS.groupRuns(group.id))}>
             {t('landing.menu.all')}
@@ -136,6 +137,12 @@ function MenuOf({ items, next: given, group, name, month, tasks, trial, ownPage 
               </DropdownMenuItem>
             </Menu.SubContent>
           </Menu.Sub>
+        ) : null}
+        {mayWindow ? (
+          <DropdownMenuItem className={itemClasses} onSelect={() => { next.current = () => tasks.open({ what: 'window', group, month }); }}>
+            <CalendarRangeIcon aria-hidden="true" />
+            {t('landing.menu.window')}
+          </DropdownMenuItem>
         ) : null}
         {mayTry ? (
           <DropdownMenuItem className="min-h-9 max-md:min-h-11" onSelect={() => { next.current = () => tasks.open({ what: 'trial', group, month }); }}>
