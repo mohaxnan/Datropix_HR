@@ -4,7 +4,9 @@ import { LoanPaperLink } from './requestFactsUi';
 import { useApprovalsTranslation } from './useApprovalsTranslation';
 
 /** The reasons the server gives that have a sentence of their own here; any other is shown in its own (English) words. */
-const KNOWN: readonly string[] = ['PREPARED_THE_SETTLEMENT', 'PREPARED_THE_RUN', 'DECIDES_TWICE', 'LATER_STEP', 'CONSENT_REQUIRED', 'CONSENT_REFUSED', 'INSUFFICIENT_BALANCE', 'STATEMENT_WINDOW_OPEN', 'INACTIVE'];
+const KNOWN: readonly string[] = ['PREPARED_THE_SETTLEMENT', 'PREPARED_THE_RUN', 'DECIDES_TWICE', 'LATER_STEP', 'CONSENT_REQUIRED', 'CONSENT_REFUSED', 'INSUFFICIENT_BALANCE', 'STATEMENT_WINDOW_OPEN', 'DECISION_TOO_LATE', 'INACTIVE'];
+/** Time does not run back: nothing but rejecting remains, and the reason says so. */
+const FOR_GOOD = 'DECISION_TOO_LATE';
 
 /** The step waits for the reader and he may not approve it: why, how it goes on, and what he may still do (q1092-3). */
 export function ApproveRefused({ request, mayReturn, compact = false }: { request: ApprovalRequest; mayReturn: boolean; compact?: boolean }) {
@@ -16,10 +18,10 @@ export function ApproveRefused({ request, mayReturn, compact = false }: { reques
     <>
       <p className="font-medium">{t('cannotApprove.title')}</p>
       <p>
-        {known ? t(`cannotApprove.why.${refusal.code}`) : <bdi lang="en">{refusal.message}</bdi>} {t(`cannotApprove.next.${refusal.next}`)}{' '}
+        {known ? t(`cannotApprove.why.${refusal.code}`) : <bdi lang="en">{refusal.message}</bdi>} {refusal.code === FOR_GOOD ? null : t(`cannotApprove.next.${refusal.next}`)}{' '}
         {refusal.code === 'CONSENT_REQUIRED' ? <LoanPaperLink request={request} /> : null}
       </p>
-      <p>{t(mayReturn ? 'cannotApprove.rejectOrReturn' : 'cannotApprove.reject')}</p>
+      {refusal.code === FOR_GOOD ? null : <p>{t(mayReturn ? 'cannotApprove.rejectOrReturn' : 'cannotApprove.reject')}</p>}
     </>
   );
   return compact ? <div className="max-w-80 text-xs text-muted-foreground">{text}</div> : <InlineMessage tone="info">{text}</InlineMessage>;

@@ -38,6 +38,7 @@ export function refusalOf(failure: ApiFailure, who: 'you' | 'them'): Refusal | n
     // T-0254 S4 (q736-1): the last approval of a leave whose days the balance no longer covers (the balance changed, or
     // a holiday edit counted the request again since it was sent).
     if (field === 'request_id' && code === 'INSUFFICIENT_BALANCE') return { key: 'approvals:decide.insufficientBalance', at: 'form' };
+    if (field === 'request_id' && (code === 'STATEMENT_WINDOW_OPEN' || code === 'DECISION_TOO_LATE')) return { key: `approvals:cannotApprove.why.${code}`, at: 'form' };
     if (field === 'reason') return { key: 'approvals:away.refused.LENGTH', at: 'reason' };
     if (field === 'to_membership_id' && ABOUT_THE_CHOICE.some((known) => known === code)) return { key: `approvals:away.refused.${code}`, at: 'person' };
     if (field === 'member' && ABOUT_A_PERSON.some((known) => known === code)) {

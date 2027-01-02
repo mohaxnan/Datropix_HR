@@ -3,9 +3,11 @@ import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
 import { FormDialog } from '@/modules/approvals/approvalsUi';
+import { textareaClasses } from '@/modules/time/scheduleUi';
+import { Money } from '../eosUi';
 import { useEosTranslation } from '../useEosTranslation';
 import { exitApi } from './exitApi';
-import { CANCEL_NOTE_MAX, type ExitCancelReason, type ExitCase, cancelReasons, cancelRefusal, confirmRefusal, hasCode } from './exitModel';
+import { CANCEL_NOTE_MAX, CLOSE_NOTE_MAX, CLOSE_NOTE_MIN, CLOSE_REASONS, type ExitCancelReason, type ExitCase, type ExitCloseReason, cancelReasons, cancelRefusal, closeRefusal, confirmRefusal, hasCode, length } from './exitModel';
 import { useCaseAction } from './useCaseAction';
 
 interface DialogProps {
@@ -124,6 +126,87 @@ export function CancelDialog({ exitCase: c, name, onClose, onDone, onMoved }: Di
         {(control) => <Input {...control} name="note" value={note} onChange={(event) => setNote(event.target.value)} />}
       </Field>
       <Said doubt={doubt ? t(`exit.cancel.${doubt}`) : null} refused={refused ? t(refused) : null} />
+    </FormDialog>
+  );
+}
+
+/**
+ * IN_PROGRESS → COMPLETED by hand, with what became of the amount the employee owed. `why` settled: nothing is owed and the
+ * case was only left open, so there is no such question and the reason is OTHER.
+ */
+export function CloseDialog({ exitCase: c, name, why, onClose, onDone, onMoved }: DialogProps & { why: 'owes' | 'settled' }) {
+  const { t } = useEosTranslation();
+  const client = useApiClient();
+  const [reason, setReason] = useState<'' | ExitCloseReason>(why === 'settled' ? 'OTHER' : '');
+  const [note, setNote] = useState('');
+  const [errors, setErrors] = useState<{ reason?: string; note?: string }>({});
+  const [refused, setRefused] = useState<string | null>(null);
+  const { saving, failure, doubt, unsure, run } = useCaseAction(c, { onDone, onMoved });
+  const wrongNote = (key: string) => t(key, { min: CLOSE_NOTE_MIN, max: CLOSE_NOTE_MAX });
+
+  async function submit() {
+    const text = note.trim();
+    const size = length(text);
+    const wrong = { ...(reason ? {} : { reason: 'form.required' }), ...(size === 0 ? { note: 'form.required' } : size < CLOSE_NOTE_MIN || size > CLOSE_NOTE_MAX ? { note: 'exit.close.noteLength' } : {}) };
+    setErrors(wrong);
+    setRefused(null);
+    if (!reason || Object.keys(wrong).length > 0) return true;
+    let invalid = false;
+    await run(
+      () => exitApi.close(client, c.id, { version: c.version, reason, note: text }),
+      (now) => now.status === 'COMPLETED' && now.close_reason === reason && now.close_note === text,
+      (said) => {
+        const no = closeRefusal(said);
+        if (no) setRefused(no);
+        else if (said.details.some(({ field }) => field === 'note')) {
+          setErrors({ note: 'exit.close.noteLength' });
+          invalid = true;
+        } else return false;
+        return true;
+      },
+    );
+    return invalid;
+  }
+
+  return (
+    <FormDialog
+      title={t('exit.close.title', { name })}
+      description={t(`exit.close.text.${why}`)}
+      saving={saving}
+      failure={failure}
+      denied={t('exit.form.denied')}
+      hasErrors={Object.keys(errors).length > 0}
+      // Nothing is owed any more: what the page shows is not how it stands.
+      onClose={() => onClose(unsure || refused === 'NOTHING_OWED')}
+      onSubmit={submit}
+      submitLabel={t('exit.close.open')}
+      submitDisabled={refused !== null}
+      dismissLabel={t('exit.close.keep')}
+    >
+      {c.employee_owes ? (
+        <p className="text-sm">
+          {t('exit.close.owes')} <Money halalas={c.employee_owes} unit />
+        </p>
+      ) : null}
+      {why === 'owes' ? (
+        <Field label={t('exit.close.reason')} required error={errors.reason ? t(errors.reason) : undefined}>
+          {(control) => (
+            <Select {...control} name="reason" value={reason} onChange={(event) => setReason(event.target.value as ExitCloseReason)}>
+              <option value="">{t('exit.close.pick')}</option>
+              {CLOSE_REASONS.map((key) => (
+                <option key={key} value={key}>
+                  {t(`exit.close.reasons.${key}`)}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+      ) : null}
+      <Field label={t('exit.close.note')} hint={wrongNote(`exit.close.noteHint.${why}`)} required error={errors.note ? wrongNote(errors.note) : undefined}>
+        {(control) => <textarea {...control} name="note" rows={3} className={textareaClasses} value={note} onChange={(event) => setNote(event.target.value)} />}
+      </Field>
+      <InlineMessage tone="info">{t('exit.close.only')}</InlineMessage>
+      <Said doubt={doubt ? t(`exit.close.${doubt}`) : null} refused={refused ? t(`exit.close.refused.${refused}`) : null} />
     </FormDialog>
   );
 }
