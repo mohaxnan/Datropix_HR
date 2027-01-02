@@ -957,7 +957,7 @@ pub async fn set_amount(
         Some(reason),
     )
     .await?;
-    let after = recalculated(&mut tx, &today).await?;
+    let after = recalculated(module, &mut tx, &today).await?;
     let facts = |s: &Settlement| {
         let (calculated, edit) = part_of(s, input.part);
         json!({

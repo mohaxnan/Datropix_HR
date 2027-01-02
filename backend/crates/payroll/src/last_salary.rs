@@ -19,7 +19,7 @@
 
 use std::collections::HashSet;
 
-use chrono::{DateTime, Datelike, NaiveDate, Utc};
+use chrono::{Datelike, NaiveDate};
 use db::TenantTx;
 use kernel::{AppError, CivilDate, ErrorCode, Money};
 use people::directory::EmployeeFacts;

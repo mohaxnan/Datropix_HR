@@ -23,7 +23,7 @@ use payroll::last_salary::{
     SettlementSalaryDecision, SettlementSalaryMonth, SettlementSalaryMonthInput,
     SettlementSalaryMonthState as State, SettlementSalaryProblem as Problem,
 };
-use payroll::runs::{EntryKind, PayrollRun, PayrollRunInput, RunEntryInput, RunStatus};
+use payroll::runs::{EntryKind, PayrollRun, PayrollRunInput, RunEntryInput};
 use serde_json::Value;
 use uuid::Uuid;
 

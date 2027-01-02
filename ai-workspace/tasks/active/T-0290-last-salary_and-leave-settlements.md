@@ -85,3 +85,4 @@ company sees nothing · lock of a run and sending at the same moment on two conn
 - 2027-01-02: contract of S-F in `contracts/openapi.yaml` and the generated client. The server does not have it yet, so the contract check is red
   on this branch until S-F1. Nothing compiled.
 - 2027-01-02: S-F1 written with migration 0176 (applies with all others on an empty database) and `crates/eos/tests/last_salary_db.rs`.
+  clippy with `-D warnings` clean for the whole workspace and for `tests/isolation`. No test has run yet.

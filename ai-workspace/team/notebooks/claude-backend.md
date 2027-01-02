@@ -2338,4 +2338,4 @@
   NEXT: the CI run of `task/T-0290-second-server-batch`, then q1142-8 and q1128-3.
 - 2027-01-02 T-0290 S-F1 the last salary in the settlement (branch `task/T-0290-last-salary-server`, migration 0176). Lessons: (1) do not write a second payroll arithmetic: calculate the month for one person in a savepoint and undo it; take
   every lock before the savepoint. (2) Then anything a run settles besides its own month has to be named as not payable here, or it is paid twice. (3) New facts of a request also belong in `bins/api/ops/builtin_request_facts.sql`.
-  NEXT: compile, CI, signature of 0176, money review.
+  NEXT: CI, signature of 0176, money review.
