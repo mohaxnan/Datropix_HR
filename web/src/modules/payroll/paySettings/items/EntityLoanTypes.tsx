@@ -1,6 +1,6 @@
 import { PencilIcon, Undo2Icon } from 'lucide-react';
 import { type ReactNode, useRef, useState } from 'react';
-import { ApiFailureState, LoadingState } from '@/components/states';
+import { ApiFailureState, LoadingSpinner } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
@@ -36,7 +36,7 @@ export function EntityLoanTypes({ entity, mayAdd, onSaved }: { entity: LoanPolic
   const asked = useAskedType();
   useBackFromPage(asked, said, saidRef, () => setSaid(null));
 
-  if (state.status === 'loading') return <LoadingState lines={4} />;
+  if (state.status === 'loading') return <LoadingSpinner />;
   if (state.status === 'failed') return <ApiFailureState failure={state.failure} onRetry={reload} headingLevel={3} />;
   const list = state.data;
   const { items: types, may_change: mayChange } = list;

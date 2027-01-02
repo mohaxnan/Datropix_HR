@@ -117,11 +117,31 @@ describe('the page of an allowance that is there', () => {
     expect(address()).toBe(LIST);
   });
 
-  it.each(['BASIC', 'OTHER', 'NOT_THERE'])('says so when %s cannot be changed here', async (code) => {
+  it.each(['BASIC', 'NOT_THERE'])('says so when %s cannot be changed here', async (code) => {
     open(code);
     expect(await screen.findByText(/لا يوجد بدل بهذا العنوان يمكن تعديله/)).toBeInTheDocument();
     expect(screen.queryByRole('form')).toBeNull();
     expect(screen.getByRole('link', { name: 'العودة إلى البدلات' })).toBeInTheDocument();
+  });
+
+  it('of the other allowances of the contract only the description is changed, and can be taken out again (s3m-1)', async () => {
+    const api = setup();
+    const { user } = open('OTHER', api);
+    const form = within(await screen.findByRole('form'));
+    for (const name of form.getAllByLabelText(/^الاسم/)) expect(name).toBeDisabled();
+    expect(form.getByText('هذا بند من عقد الموظف، فلا يتغيّر اسمه هنا ولا يُوقف. يمكنك تغيير وصفه.')).toBeInTheDocument();
+    expect(form.getByText(/^إن تركته فارغًا ظهر وصفنا الجاهز: مجموع البدلات الأخرى/)).toBeInTheDocument();
+    expect(form.queryByRole('combobox')).toBeNull();
+    await user.type(await description(), 'بدل طبيعة عمل');
+    await user.click(screen.getByRole('button', { name: 'حفظ التغييرات' }));
+    await screen.findByText(/^حُفظ «/);
+    const shown = () => within(document.querySelector<HTMLElement>('[data-item="OTHER"]')!);
+    expect(shown().getAllByText('بدل طبيعة عمل').length).toBeGreaterThan(0);
+    expect(shown().queryByRole('switch')).toBeNull();
+    await user.click(shown().getByRole('link', { name: /^تعديل/ }));
+    await user.clear(await description());
+    await user.click(screen.getByRole('button', { name: 'حفظ التغييرات' }));
+    await waitFor(() => expect(shown().getAllByText(/^مجموع البدلات الأخرى/).length).toBeGreaterThan(0));
   });
 
   it.each(['new', 'TRANSPORT'])('is not for who only reads: %s', async (item) => {

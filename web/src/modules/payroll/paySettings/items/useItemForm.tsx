@@ -5,7 +5,7 @@ import { useApiClient } from '@/lib/api';
 import type { ApiFailure } from '@/lib/apiResult';
 import { cn } from '@/lib/utils';
 import { type BasisValues, MAX_BASIS_NOTE } from '../../NameBasis';
-import { MAX_ENTRY_NAME, nameProblem, takenAlready } from '../../entryName';
+import { MAX_ENTRY_NAME, nameProblem, takenAlready, takenLine } from '../../entryName';
 import type { PayItem, PayItemInput, PayItemKind } from '../../payrollTypes';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import { type ItemOutcome, type ReadItems, addItem, changeItem, cleanName } from './itemChanges';
@@ -17,7 +17,7 @@ import { type ItemValue, isHousing } from './itemValue';
 
 /** Contract `PayItemInput`: the longest name of an allowance, and the longest description. */
 const MAX_ALLOWANCE_NAME = 100;
-const MAX_DESCRIPTION = 500;
+export const MAX_DESCRIPTION = 500;
 
 /** What the server refuses for the item as a whole, each in its own words. */
 export const REFUSED: Record<string, string> = {
@@ -300,7 +300,7 @@ export function useItemForm({
     ) : twin?.stopped_at ? (
       <InlineMessage role="status">{t(twin.joined_into ? 'paySettings.items.form.takenJoined' : 'paySettings.items.form.takenOff')}</InlineMessage>
     ) : null;
-  const double = kind === 'DEDUCTION' && named ? takenAlready(values.name_ar, values.name_en) : null;
+  const double = kind !== 'DEDUCTION' ? null : named ? takenAlready(values.name_ar, values.name_en) : takenLine(item.also_taken_by_system);
   const error = (field: keyof Values) => (errors[field] ? t(errors[field]) : undefined);
 
   const arabicName = (

@@ -1,7 +1,7 @@
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import type { EntryFileCheck, EntryFileRow } from '@/modules/payroll/useEntryFile';
 import type { EntryKind, PayrollRun, RunEntry, RunEntryInput } from '@/modules/payroll/payrollTypes';
-import { listedName, matchKey, nameRefusal, printedName } from './entryNames';
+import { listedName, matchKey, nameRefusal, printedName, takenBySystem } from './entryNames';
 import { waysOfItem } from './formulaMock';
 import { groupIdOfRun } from './payGroupsMock';
 import type { PayrollDb } from './payrollHandlers';
@@ -124,6 +124,7 @@ function judge(db: PayrollDb, run: PayrollRun, rules: Rules, lines: Array<{ row:
       note: cell('note') || null,
       payment_way: kind === 'ADDITION' && known ? waysOfItem(db, known.code, groupIdOfRun(db, run)).default : 'IN_RUN',
       same_name_in_run: false,
+      ...takenBySystem(kind, known?.code ?? '', known?.name_ar ?? cell('name'), known?.name_en),
       problems: [],
     };
     const refused = (found: Problem[]): Judged => ({ shown: { ...shown, status: 'REFUSED', new_name: false, problems: found }, typed, ready: null });

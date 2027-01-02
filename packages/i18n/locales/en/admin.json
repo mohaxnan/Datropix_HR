@@ -880,6 +880,9 @@
       "PAY_GROUPS": "Pay group settings",
       "LOANS": "Loan policy"
     },
+    "page": {
+      "SOCIAL_INSURANCE": "Social insurance"
+    },
     "desc": {
       "COMPANY": "Name, logo, registrations and the company's legal entities.",
       "ORG": "Departments and units, and who heads each one.",
@@ -1127,7 +1130,7 @@
         "ORG_STRUCTURE": "Org structure",
         "DEFAULT_PATTERN": "A default work pattern",
         "LEAVE_TYPES": "Review leave types",
-        "PAY_COMPONENTS": "Pay components and GOSI rates",
+        "PAY_COMPONENTS": "GOSI rates",
         "USERS_AND_ROLES": "Invite users and assign roles",
         "ADMIN_MFA": "Two-step verification for all admins"
       },

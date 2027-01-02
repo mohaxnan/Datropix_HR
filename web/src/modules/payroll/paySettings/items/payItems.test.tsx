@@ -141,6 +141,8 @@ describe('the tabs', () => {
     list.unmount();
     open(`${PAGE}?tab=insurance`, ADMIN);
     await waitFor(() => expect(window.location.pathname).toBe('/admin/settings/social-insurance'));
+    // Remembered as itself among the pages opened lately (q1036-3).
+    await waitFor(() => expect(JSON.parse(window.localStorage.getItem('datropix.settings.recent') ?? '[]')).toContain('SOCIAL_INSURANCE'));
   });
 
   it('name the browser tab: the tab, then the page', async () => {

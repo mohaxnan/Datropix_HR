@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from '@/app/router';
 import { useApiClient } from '@/lib/api';
-import { FormDialog } from '@/modules/approvals/approvalsUi';
+import { FormDialog, usePick } from '@/modules/approvals/approvalsUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { PAYROLL_PATHS } from '../../paths';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
@@ -18,6 +18,7 @@ export function ItemSwitchDialog({ item: opened, items, stop, read, onClose, onS
   const client = useApiClient();
   const monthLabel = useMonthLabel();
   const nameOf = useItemName();
+  const pick = usePick();
   const [item, setItem] = useState(opened);
   const [saving, setSaving] = useState(false);
   /** The months a refusal named, when the list could not be read after it. */
@@ -48,7 +49,7 @@ export function ItemSwitchDialog({ item: opened, items, stop, read, onClose, onS
     if (blocked) {
       const seen = await look(!allowance);
       if (!seen) trouble.setNotice(t('paySettings.items.lost.noList'));
-      // The list does not say of which pay group a run is, so the server is asked whether those that are left stand in the way.
+      // The list does not say which pay groups have a switch of their own, so the server is asked whether the runs that are left stand in the way.
       if (!seen?.found || seen.found.joined_into || allowance) {
         setSaving(false);
         return false;
@@ -109,6 +110,7 @@ export function ItemSwitchDialog({ item: opened, items, stop, read, onClose, onS
                   <li key={run.run_id}>
                     <Link href={PAYROLL_PATHS.run(run.run_id)} className="underline underline-offset-4 hover:no-underline">
                       {monthLabel(run.month)}
+                      {run.pay_group_name_ar ? ` · ${pick(run.pay_group_name_ar, run.pay_group_name_en ?? '')}` : null}
                     </Link>{' '}
                     {t('paySettings.items.switch.people', { n: run.employee_count })}
                   </li>

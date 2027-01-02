@@ -449,17 +449,22 @@ export const AFFECTS: Readonly<Record<string, string>> = {
 const RECENT_KEY = 'datropix.settings.recent';
 const RECENT_MAX = 5;
 
-export function readRecent(): HubCard[] {
+/** Pages without a card of their own that stand there too, for who may read `of`. */
+export const RECENT_PAGES = { SOCIAL_INSURANCE: { of: 'PAY_COMPONENTS', href: `${S}/social-insurance` } } as const satisfies Record<string, { of: HubCard; href: string }>;
+export type RecentPage = keyof typeof RECENT_PAGES;
+export const isRecentPage = (key: unknown): key is RecentPage => typeof key === 'string' && Object.hasOwn(RECENT_PAGES, key);
+
+export function readRecent(): Array<HubCard | RecentPage> {
   try {
     const raw = window.localStorage.getItem(RECENT_KEY);
     const parsed: unknown = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed.filter((item): item is HubCard => BY_SECTION.has(item)) : [];
+    return Array.isArray(parsed) ? parsed.filter((item): item is HubCard | RecentPage => BY_SECTION.has(item) || isRecentPage(item)) : [];
   } catch {
     return [];
   }
 }
 
-export function rememberRecent(section: HubCard): void {
+export function rememberRecent(section: HubCard | RecentPage): void {
   try {
     const next = [section, ...readRecent().filter((item) => item !== section)].slice(0, RECENT_MAX);
     window.localStorage.setItem(RECENT_KEY, JSON.stringify(next));

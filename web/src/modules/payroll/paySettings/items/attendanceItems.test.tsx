@@ -262,6 +262,55 @@ describe('penalties', () => {
   });
 });
 
+describe('the words of the company about one (s3m-1)', () => {
+  const field = () => screen.findByLabelText<HTMLTextAreaElement>(/^الوصف/);
+  it('are written in the form, shown in the list, and a run is not calculated again for them', async () => {
+    const api = setup();
+    const { user } = open(api, '&item=LATE');
+    expect(await field()).toHaveValue('');
+    expect(screen.getByText(/^إن تركته فارغًا ظهر وصفنا الجاهز: دقائق الوصول/)).toBeInTheDocument();
+    await user.type(await field(), ' حسب لائحة الشركة ');
+    await user.click(press('حفظ التغييرات'));
+    expect(await screen.findByText('حُفظ «خصم التأخير».')).toBeInTheDocument();
+    expect(api.writes).toEqual([{ path: 'LATE', group: null, body: { expected_version: 0, base: null, description: 'حسب لائحة الشركة' } }]);
+    await waitFor(() => expect(row('LATE').getAllByText('حسب لائحة الشركة').length).toBeGreaterThan(0));
+    await user.click(row('LATE').getByRole('link', { name: 'تعديل: خصم التأخير' }));
+    await user.clear(await field());
+    await user.click(press('حفظ التغييرات'));
+    await waitFor(() => expect(row('LATE').getAllByText(/^دقائق الوصول/).length).toBeGreaterThan(0));
+    expect(api.writes[1]!.body).toMatchObject({ description: '' });
+  });
+
+  it('are the same for a pay group, where they are only read', async () => {
+    const api = setup();
+    await api.client.PUT('/v1/payroll/attendance-items/{code}', { params: { path: { code: 'LATE' } }, body: { expected_version: 0, description: 'نص الشركة' } });
+    api.writes.length = 0;
+    const { user } = open(api, `&item=LATE&group=${api.shops.id}`);
+    expect(await field()).toHaveValue('نص الشركة');
+    expect(await field()).toBeDisabled();
+    expect(screen.getByText('لا يُغيّر الوصف هنا، فهو واحد لكل مجموعات الرواتب. يُغيّر من إعداد الشركة.')).toBeInTheDocument();
+    await user.selectOptions(screen.getByRole('combobox', { name: /^الخصم/ }), 'OFF');
+    await user.click(press('حفظ التغييرات'));
+    await waitFor(() => expect(api.writes).toHaveLength(1));
+    expect(api.writes[0]!.body).not.toHaveProperty('description');
+  });
+
+  it('too long, or refused by the server: said at the field, and nothing is lost', async () => {
+    const api = setup([http.put(ITEM, () => HttpResponse.json({ error: { code: 'VALIDATION_FAILED', message: 'x', request_id: 'r', details: [{ field: 'description', code: 'INVALID_VALUE' }] } }, { status: 400 }))]);
+    const { user } = open(api, '&item=LATE');
+    await user.click(await field());
+    await user.paste('ا'.repeat(501));
+    await user.click(press('حفظ التغييرات'));
+    expect(await field()).toHaveAccessibleDescription(/الوصف طويل/);
+    expect(api.writes).toEqual([]);
+    await user.clear(await field());
+    await user.type(await field(), 'نص');
+    await user.click(press('حفظ التغييرات'));
+    await waitFor(async () => expect(await field()).toHaveAccessibleDescription(/لا يمكن حفظ هذا الوصف/));
+    expect(await field()).toHaveValue('نص');
+  });
+});
+
 describe('the form of one', () => {
   it('writes the base, shows the fixed part around it, and saves for the company', async () => {
     const api = setup();

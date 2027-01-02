@@ -347,6 +347,8 @@
     "TRAFFIC_FINE": "Traffic fine",
     "PHONE_BILL": "Phone bill",
     "PRIOR_OVERPAYMENT": "Overpaid in an earlier month",
+    "DED_READY_PENALTY": "Penalty deduction",
+    "DED_READY_ADJUSTMENT": "Manual adjustment",
     "OTHER_DEDUCTION": "Other deduction",
     "ADD_READY_SPECIAL_ALLOWANCE": "Special allowance",
     "ADD_READY_SALES_INCENTIVE": "Sales incentive",
@@ -912,7 +914,8 @@
     "linkNew": "(opens in a new window)",
     "twice": {
       "ABSENCE": "The system may deduct absence by itself. If you enter it under this item too, the employee could be charged twice.",
-      "INSURANCE": "The system may deduct social insurance by itself. If you enter it under this item too, the employee could be charged twice."
+      "GOSI_EMPLOYEE": "The system may deduct social insurance by itself. If you enter it under this item too, the employee could be charged twice.",
+      "DISCIPLINARY_DEDUCTION": "The system may deduct the penalty of a recorded violation by itself. If you enter it under this item too, the employee could be charged twice."
     }
   },
   "carried": {
@@ -4550,7 +4553,8 @@
         "send": "Submit",
         "saveChanges": "Save changes",
         "differsForm": "“{{name}}” is in the list now, but not as you wrote it here: {{fields}}. Press “Save changes” to save what you wrote.",
-        "descriptionReady": "Left empty, our ready description is shown: {{text}}"
+        "descriptionReady": "Left empty, our ready description is shown: {{text}}",
+        "descriptionRefused": "This description cannot be saved. Remove unusual characters from it and try again."
       },
       "switch": {
         "offAllowance": "It is no longer offered, and not accepted for one more employee.",
@@ -4704,7 +4708,8 @@
         "notHere": "The pay group in the link is not there or is no longer active. Shown now is what holds for the company.",
         "groupsLoading": "Loading the pay groups…",
         "badBase": "The change was not saved, because the stored formula of this deduction is no longer accepted. Correct it in its form, then try again.",
-        "openForm": "Open the form of “{{name}}”"
+        "openForm": "Open the form of “{{name}}”",
+        "fixedDescription": "The description is not changed here, because it is the same for every pay group. Change it in the setting of the company."
       },
       "pay": {
         "title": "Payment way",
@@ -4748,7 +4753,6 @@
         "follow": "Follow the company",
         "followTitle": "Let “{{name}}” follow the company?",
         "free": "Delete its entries in these runs or send the runs for approval, then check again. If nothing of it is left in them, the change is saved.",
-        "failed": "The state of some items in this group could not be read.",
         "unread": "Could not be read",
         "gone": "The item or the pay group is not there any more, so nothing was saved.",
         "onDone": "“{{name}}” is on for the pay group “{{group}}”.",

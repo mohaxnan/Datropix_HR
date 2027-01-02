@@ -5,7 +5,8 @@ import type { PayItem, PayItemInput, PayItemKind, PayItemPatch, RunColumn } from
 import { type AttendanceItemsMock, attendanceItemHandlers } from './attendanceItemsMock';
 import type { MockEntryName } from './companyNameHandlers';
 import { type ItemSettingsMock, bumpSetting, calculationOf, formulaHandlers, usersOf } from './formulaMock';
-import { listedName, matchKey, nameRefusal, printedName } from './entryNames';
+import { listedName, matchKey, nameRefusal, printedName, takenBySystem } from './entryNames';
+import { groupIdOfRun, payGroupsOf } from './payGroupsMock';
 import type { PayrollDb } from './payrollHandlers';
 import { paidIn } from './payrollHandlers';
 
@@ -35,9 +36,10 @@ const ABOUT: Record<string, readonly [ar: string, en: string]> = {
   PAY_READY_EDUCATION: ['مبلغ شهري لتعليم الموظف أو أبنائه', 'A monthly amount for the education of the employee or the children'],
   PAY_READY_COST_OF_LIVING: ['مبلغ شهري لمواجهة ارتفاع تكاليف المعيشة', 'A monthly amount for higher living costs'],
   HOUSING: ['بدل السكن المنصوص عليه في عقد الموظف، ومبلغه من العقد', "The housing allowance of the employee's contract; the amount comes from the contract"],
+  OTHER: ['مجموع البدلات الأخرى المكتوبة في عقد الموظف بلا بند خاص بكل منها، ومبلغه من العقد', "All other allowances written in the employee's contract without an item of their own; the amount comes from the contract"],
 };
-/** As `entry_names::about_addition`. */
-const ABOUT_ADDITION: Record<string, readonly [ar: string, en: string]> = {
+/** As `entry_names::about_type`. */
+const ABOUT_TYPE: Record<string, readonly [ar: string, en: string]> = {
   BONUS: ['مبلغ يُصرف مرة واحدة تقديرًا للموظف', 'A single amount to thank the employee'],
   COMMISSION: ['عمولة تتغير من شهر لآخر بحسب ما أنجزه الموظف', 'A commission that changes from month to month with what the employee achieved'],
   ADD_READY_SPECIAL_ALLOWANCE: ['مبلغ لظرف أو تكليف خاص في هذا الشهر', 'An amount for a special circumstance or task of this month'],
@@ -50,6 +52,14 @@ const ABOUT_ADDITION: Record<string, readonly [ar: string, en: string]> = {
   ADD_READY_TRIP_EXPENSES: ['تعويض ما صرفه الموظف في رحلة عمل', 'Money back for what the employee spent on a business trip'],
   ALLOWANCE_DIFFERENCE: ['فرق في بدل لم يُصرف كاملًا', 'The missing part of an allowance that was not paid in full'],
   PRIOR_UNDERPAYMENT: ['مبلغ مستحق للموظف من شهر سابق ولم يُصرف فيه', 'An amount the employee was due in an earlier month and did not get'],
+  DED_READY_PENALTY: [
+    'جزاء يُكتب باليد ولم يُسجَّل في المخالفات. المخالفة المسجّلة يخصمها المسير تلقائيًا في بند «جزاء تأديبي»، فلا تُكتب هنا مرة ثانية',
+    'A penalty typed by hand that was not recorded as a violation. The run takes a recorded one by itself on the line "Disciplinary deduction": do not enter it here again',
+  ],
+  DED_READY_ADJUSTMENT: [
+    'خصم لتصحيح مبلغ في هذا الشهر لا يناسبه نوع آخر، مثل فرق في الحساب. لا يُستخدم لمبلغ صُرف بالزيادة في شهر سابق، فله نوع خاص: «استرداد مبلغ صُرف بالزيادة سابقًا»',
+    'A deduction that corrects an amount of this month and fits no other type, such as a difference in the calculation. Not for an amount overpaid in an earlier month: use the type "Overpaid in an earlier month"',
+  ],
   OTHER_ADDITION: ['إضافة لا تناسبها الأنواع الأخرى، وتُكتب معها ملاحظة توضحها', 'An addition that fits no other type; a note says what it is'],
 };
 const aboutOf = (code: string) => (ABOUT[code] ? { ready_description_ar: ABOUT[code][0], ready_description_en: ABOUT[code][1] } : {});
@@ -94,8 +104,8 @@ function storedAllowances(db: PayrollDb): Map<string, MockAllowance> {
 
 export const allowanceStopped = (db: PayrollDb, code: string) => Boolean((db.payItems.allowances.get(code) ?? (READY_ALLOWANCES[code] ? untouched(code) : null))?.stopped_at);
 export const readyStopped = (db: PayrollDb, code: string) => Boolean(db.payItems.ready.get(code)?.stopped_at);
-/** A ready addition of S3f whose name an addition of the company already has: the company keeps its own (`entry_names::own_instead`). */
-export const hasOwnInstead = (db: PayrollDb, code: string) => code.startsWith('ADD_READY_') && db.entryNames.some((name) => name.kind === 'ADDITION' && listedName('ADDITION', name.name_ar)?.code === code);
+/** A ready type of S3f or S3l whose name an item of the company already has: the company keeps its own (`entry_names::own_instead`). */
+export const hasOwnInstead = (db: PayrollDb, code: string) => /^(ADD|DED)_READY_/.test(code) && db.entryNames.some((name) => listedName(name.kind, name.name_ar)?.code === code);
 export const hasAllowanceCode = (db: PayrollDb, code: string) => storedAllowances(db).has(code) || code in READY_ALLOWANCES;
 /** The allowance the company calls so, before or after somebody has it; else the ready one of that name, today's or an older one. */
 export function allowanceNamed(db: PayrollDb, name: string): MockAllowance | undefined {
@@ -106,10 +116,23 @@ export function allowanceNamed(db: PayrollDb, name: string): MockAllowance | und
 
 const blank = { calculation: 'FIXED_AMOUNT', use_count: 0, employee_count: null, last_month: null, open_runs: [], joined_into: null, legal_basis: null, legal_basis_note: null } as const;
 
-/** The description and the version of housing stand on its setting. */
-function housingKept(db: PayrollDb) {
-  const setting = db.payItems.settings.get('HOUSING')?.get('');
+/** What the company can describe of the contract; the description and the version stand on the setting. */
+const DESCRIBED = ['HOUSING', 'OTHER'];
+function contractKept(db: PayrollDb, code: string) {
+  const setting = db.payItems.settings.get(code)?.get('');
   return { description: setting?.description ?? null, version: setting?.version ?? 0 };
+}
+
+function ofRun(db: PayrollDb, run: PayrollDb['runs'][number]) {
+  const id = groupIdOfRun(db, run);
+  const group = payGroupsOf(db).groups.find((one) => one.id === id)!;
+  return { run_id: run.id, month: run.month, status: run.status, pay_group_id: id, pay_group_name_ar: group.name_ar, pay_group_name_en: group.name_en ?? null };
+}
+
+/** How the item stands for the pay group, as `PayItemGroupSetting`. */
+function inGroup(db: PayrollDb, item: PayItem, group: string): PayItem {
+  const own = db.payItems.settings.get(item.code)?.get(group);
+  return { ...item, pay_group_setting: { enabled: own?.enabled ?? !item.stopped_at, enabled_inherited: own?.enabled == null, version: own?.version ?? 0 } };
 }
 
 function allowances(db: PayrollDb): PayItem[] {
@@ -129,12 +152,12 @@ function allowances(db: PayrollDb): PayItem[] {
       open_runs: openRuns(db, false).flatMap((run) => {
         const paid = new Set(paidIn(db, run).map(({ id }) => id));
         const people = new Set(rows.filter((row) => paid.has(row.employee_id) && row.effective_from <= run.period_end && (!row.effective_to || row.effective_to >= run.period_end)).map(({ employee_id }) => employee_id));
-        return people.size > 0 ? [{ run_id: run.id, month: run.month, status: run.status, employee_count: people.size }] : [];
+        return people.size > 0 ? [{ ...ofRun(db, run), employee_count: people.size }] : [];
       }),
     };
   };
   const contract = (['BASIC', 'HOUSING', 'OTHER'] as const).map(
-    (code): PayItem => ({ ...blank, ...NEW, ...(code === 'HOUSING' ? housingKept(db) : {}), ...aboutOf(code), ...printedName(code), kind: 'ALLOWANCE', code, calculation: calculationOf(db, code), source: 'CONTRACT', section: code === 'OTHER' ? 'REMAINING' : 'FIXED', open_runs: [] }),
+    (code): PayItem => ({ ...blank, ...NEW, ...(DESCRIBED.includes(code) ? contractKept(db, code) : {}), ...aboutOf(code), ...printedName(code), kind: 'ALLOWANCE', code, calculation: calculationOf(db, code), source: 'CONTRACT', section: code === 'OTHER' ? 'REMAINING' : 'FIXED', open_runs: [] }),
   );
   const own = [...stored.values()].filter(({ code }) => !(code in READY_ALLOWANCES)).sort((a, b) => a.name_ar.localeCompare(b.name_ar, 'ar'));
   const ready = Object.entries(READY_ALLOWANCES).flatMap(([code, names]) => {
@@ -153,11 +176,11 @@ function variable(db: PayrollDb, kind: 'ADDITION' | 'DEDUCTION'): PayItem[] {
     return {
       use_count: entries.length,
       last_month: db.runs.filter((run) => inRun(run.id).length > 0).map(({ month }) => month).sort().at(-1) ?? null,
-      open_runs: openRuns(db, true).flatMap((run) => (inRun(run.id).length > 0 ? [{ run_id: run.id, month: run.month, status: run.status, employee_count: new Set(inRun(run.id).map(({ employee_id }) => employee_id)).size }] : [])),
+      open_runs: openRuns(db, true).flatMap((run) => (inRun(run.id).length > 0 ? [{ ...ofRun(db, run), employee_count: new Set(inRun(run.id).map(({ employee_id }) => employee_id)).size }] : [])),
     };
   };
   return [
-    ...ENTRY_TYPES[kind].filter((code) => !hasOwnInstead(db, code)).map((code): PayItem => ({ ...blank, ...NEW, ...(kind === 'ADDITION' ? { ready_description_ar: ABOUT_ADDITION[code]?.[0], ready_description_en: ABOUT_ADDITION[code]?.[1] } : {}), ...db.payItems.ready.get(code), ...printedName(code), ...use(code), kind, code, source: 'READY', section: 'VARIABLE' })),
+    ...ENTRY_TYPES[kind].filter((code) => !hasOwnInstead(db, code)).map((code): PayItem => ({ ...blank, ...NEW, ...(ABOUT_TYPE[code] ? { ready_description_ar: ABOUT_TYPE[code][0], ready_description_en: ABOUT_TYPE[code][1] } : {}), ...takenBySystem(kind, code), ...db.payItems.ready.get(code), ...printedName(code), ...use(code), kind, code, source: 'READY', section: 'VARIABLE' })),
     ...db.entryNames
       .filter((name) => name.kind === kind)
       .sort((a, b) => a.name_ar.localeCompare(b.name_ar, 'ar'))
@@ -177,6 +200,7 @@ function variable(db: PayrollDb, kind: 'ADDITION' | 'DEDUCTION'): PayItem[] {
           joined_into: name.joined_into ?? null,
           legal_basis: name.legal_basis ?? null,
           legal_basis_note: name.legal_basis_note ?? null,
+          ...takenBySystem(kind, name.code, name.name_ar, name.name_en),
         }),
       ),
   ];
@@ -218,7 +242,7 @@ function nameProblem(db: PayrollDb, kind: PayItemKind, name_ar: string, name_en:
 function held(db: PayrollDb, kind: PayItemKind, code: string, version: number, describes = false): PayItem | Response {
   const item = itemsOf(db, kind).find((one) => one.code === code);
   if (!item) return refused(404);
-  if (item.source === 'CONTRACT' && !(describes && code === 'HOUSING')) return refused(409, { field: 'code', code: 'CONTRACT_ITEM' });
+  if (item.source === 'CONTRACT' && !(describes && DESCRIBED.includes(code))) return refused(409, { field: 'code', code: 'CONTRACT_ITEM' });
   if (item.joined_into) return refused(409, { field: 'code', code: 'NAME_JOINED' });
   return item.version === version ? item : refused(409, { field: 'expected_version', code: 'STALE_VERSION' });
 }
@@ -229,8 +253,11 @@ export function payItemHandlers(db: PayrollDb) {
     ...formulaHandlers(db, (kind) => itemsOf(db, kind)),
     ...attendanceItemHandlers(db, () => itemsOf(db, 'ALLOWANCE')),
     http.get('*/v1/payroll/pay-items', ({ request }) => {
-      const kind = new URL(request.url).searchParams.get('kind') as PayItemKind | null;
-      return HttpResponse.json({ items: (['ALLOWANCE', 'ADDITION', 'DEDUCTION'] as const).filter((one) => !kind || one === kind).flatMap((one) => itemsOf(db, one)), may_change: true });
+      const query = new URL(request.url).searchParams;
+      const [kind, group] = [query.get('kind') as PayItemKind | null, query.get('pay_group_id')];
+      if (group && !payGroupsOf(db).groups.some(({ id }) => id === group)) return refused(404);
+      const items = (['ALLOWANCE', 'ADDITION', 'DEDUCTION'] as const).filter((one) => !kind || one === kind).flatMap((one) => itemsOf(db, one));
+      return HttpResponse.json({ items: group ? items.map((item) => inGroup(db, item, group)) : items, may_change: true });
     }),
     http.post('*/v1/payroll/pay-items', async ({ request }) => {
       const input = (await request.json()) as PayItemInput;
@@ -252,7 +279,7 @@ export function payItemHandlers(db: PayrollDb) {
     http.patch('*/v1/payroll/pay-items/:kind/:code', async ({ params: raw, request }) => {
       const { kind, code } = params(raw);
       const patch = (await request.json()) as PayItemPatch;
-      // Of housing only the description is changed here; the rest is the contract's.
+      // Of housing and the other allowances only the description is changed here; the rest is the contract's.
       const describes = patch.name_ar == null && patch.name_en == null && patch.stopped !== true && patch.legal_basis == null && patch.legal_basis_note == null;
       const before = held(db, kind, code, patch.expected_version, describes);
       if (before instanceof Response) return before;

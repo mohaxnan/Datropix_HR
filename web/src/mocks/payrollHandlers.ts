@@ -54,7 +54,7 @@ import { mask, storedDetails } from './payrollDetailsMock';
 import { type PayItemsMock, allowanceNamed, allowanceStopped, createPayItemsMock, hasAllowanceCode, hasOwnInstead, itemsNobodyHas, payItemHandlers, readyStopped } from './payItemHandlers';
 import { type TicketsMock, createTicketsMock, ticketPolicyHandlers } from './ticketPolicyHandlers';
 import { type TripsMock, createTripsMock, tripPeople, tripPolicyHandlers } from './tripPolicyHandlers';
-import { listedName, matchKey, nameRefusal, printedName } from './entryNames';
+import { listedName, matchKey, nameRefusal, printedName, takenBySystem } from './entryNames';
 import { asApiObject } from '@/modules/approvals/approvalsTypes';
 import { type ApprovalsDb, submitMockRequest } from './approvalsHandlers';
 import type { FilesDb } from './filesHandlers';
@@ -780,7 +780,7 @@ function suggest(db: PayrollDb, kind: 'ADDITION' | 'DEDUCTION', q: string, group
         .filter((item) => keys(item).some((k) => k.includes(key)))
         .sort((a, b) => rank(a) - rank(b))
         .slice(0, 50),
-    ].map((item) => ({ ...item, ...ways(item) })),
+    ].map((item) => ({ ...item, ...takenBySystem(kind, item.code, item.name_ar, item.name_en), ...ways(item) })),
     other_kind: !key ? null : (listedName(other, q) ?? db.entryNames.find((item) => item.kind === other && !item.stopped_at && matchKey(item.name_ar) === key) ?? null),
   };
 }

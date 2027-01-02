@@ -1,7 +1,7 @@
 import { HistoryIcon } from 'lucide-react';
 import { type FormEvent, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocationSearch } from '@/app/router';
-import { ApiFailureState, DeniedState, LoadingState, SaveFailureMessage } from '@/components/states';
+import { ApiFailureState, DeniedState, LoadingSpinner, SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
@@ -60,7 +60,7 @@ function Loans() {
     const now = await callApi(() => loansApi.policyEntities(client));
     if (now.ok) setEntities(now.data);
   }, [client, setEntities]);
-  if (scopes.state.status === 'loading' || company.state.status === 'loading') return <LoadingState lines={6} />;
+  if (scopes.state.status === 'loading' || company.state.status === 'loading') return <LoadingSpinner />;
   if (scopes.state.status === 'failed') {
     const { failure } = scopes.state;
     return failure.kind === 'denied' ? <DeniedState description={t('paySettings.loans.denied')} /> : <ApiFailureState failure={failure} onRetry={scopes.reload} />;

@@ -54,7 +54,7 @@ export function GosiRatesPage({ def, framed = false }: ViewProps) {
   const { state, reload, setData } = useApiLoad(() => client.GET('/v1/payroll/gosi-rates'), [client]);
   const [adding, setAdding] = useState(false);
   const [added, setAdded] = useState<string | null>(null);
-  useEffect(() => rememberRecent(def.section), [def.section]);
+  useEffect(() => rememberRecent('SOCIAL_INSURANCE'), []);
 
   return (
     <>

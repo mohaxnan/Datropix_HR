@@ -37,15 +37,20 @@ export const plainWords = (name: string): string =>
     .filter((word) => !['', 'حسم', 'خصم', 'deduction'].includes(word))
     .join(' ');
 
+/** What the calculation takes by itself and a deduction may take by hand as well, by the code of its line (`names.twice.<code>`). */
+export type TakenLine = 'ABSENCE' | 'GOSI_EMPLOYEE' | 'DISCIPLINARY_DEDUCTION';
+/** What the server says of it (`also_taken_by_system`); a line this page has no words for is not named. */
+export const takenLine = (code: string | null | undefined): TakenLine | null => (code === 'ABSENCE' || code === 'GOSI_EMPLOYEE' || code === 'DISCIPLINARY_DEDUCTION' ? code : null);
+
 const TAKEN_ALREADY = {
   ABSENCE: ['غياب', 'absence', 'absent'],
-  INSURANCE: ['تأمينات', 'تأمينات اجتماعية', 'التأمينات الاجتماعية (حصة الموظف)', 'gosi', 'gosi (employee share)', 'insurance', 'social insurance'],
+  GOSI_EMPLOYEE: ['تأمينات', 'تأمينات اجتماعية', 'التأمينات الاجتماعية (حصة الموظف)', 'gosi', 'gosi (employee share)', 'insurance', 'social insurance'],
 } as const;
 
 /** A deduction may be named so, but the calculation takes this by itself: the employee could be charged twice. */
-export function takenAlready(...names: readonly string[]): keyof typeof TAKEN_ALREADY | null {
+export function takenAlready(...names: readonly string[]): TakenLine | null {
   const typed = names.map(plainWords);
-  return (['ABSENCE', 'INSURANCE'] as const).find((what) => TAKEN_ALREADY[what].some((name) => typed.includes(plainWords(name)))) ?? null;
+  return (['ABSENCE', 'GOSI_EMPLOYEE'] as const).find((what) => TAKEN_ALREADY[what].some((name) => typed.includes(plainWords(name)))) ?? null;
 }
 
 /** The i18n key of what is wrong with a typed name, or null. Reserved names are the server's to refuse. */

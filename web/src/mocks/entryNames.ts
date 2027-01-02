@@ -48,6 +48,13 @@ export function listedName(kind: EntryKind, name: string): EntryName | null {
 
 const reserved = new Set([...SYSTEM_CODES.flatMap((code) => Object.values(printedName(code))), ...ALIASES].map(plainWords));
 
+/** As `entry_names::taken_by_system`: what the system may take by itself as well. Not sent where there is nothing to warn of. */
+export function takenBySystem(kind: EntryKind | null, code: string, ...names: ReadonlyArray<string | null | undefined>): { also_taken_by_system?: string } {
+  if (kind !== 'DEDUCTION') return {};
+  const line = code === 'DED_READY_PENALTY' ? 'DISCIPLINARY_DEDUCTION' : takenAlready(...names.map((name) => name ?? ''));
+  return line ? { also_taken_by_system: line } : {};
+}
+
 export const nameRefusal = {
   code(kind: 'ADDITION' | 'DEDUCTION', code: string): Problem[] {
     if (!/^[A-Z][A-Z0-9_]{0,30}$/.test(code)) return [{ field: 'code', code: 'INVALID_VALUE' }];

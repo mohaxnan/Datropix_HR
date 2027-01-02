@@ -1,6 +1,6 @@
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { useLocationSearch } from '@/app/router';
-import { ApiFailureState, LoadingState, SaveFailureMessage } from '@/components/states';
+import { ApiFailureState, LoadingSpinner, SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
@@ -36,7 +36,7 @@ interface Props {
 export function EntityPolicyForm(props: Props) {
   const client = useApiClient();
   const { state, reload, setData } = useApiLoad(() => loansApi.policyOfEntity(client, props.entity.id), [client, props.entity.id]);
-  if (state.status === 'loading') return <LoadingState lines={3} />;
+  if (state.status === 'loading') return <LoadingSpinner />;
   if (state.status === 'failed') return <ApiFailureState failure={state.failure} onRetry={reload} headingLevel={3} />;
   return <Form {...props} policy={state.data} onPolicy={setData} />;
 }

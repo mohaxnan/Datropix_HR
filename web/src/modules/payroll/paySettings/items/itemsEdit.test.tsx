@@ -237,6 +237,15 @@ describe('editing', () => {
     expect(api.writes().map(({ body }) => body)).toEqual([{ description: 'مخالفات سيارات الشركة', expected_version: 0 }]);
   });
 
+  it('the ready penalty says that the system may take it too, also over a description of the company (s3m-1)', async () => {
+    const api = setup();
+    const { user } = await open('deductions', api);
+    expect(row('DED_READY_PENALTY').getAllByText(/^جزاء يُكتب باليد ولم يُسجَّل في المخالفات/).length).toBeGreaterThan(0);
+    expect(row('DED_READY_ADJUSTMENT').getAllByText(/^خصم لتصحيح مبلغ في هذا الشهر/).length).toBeGreaterThan(0);
+    await user.click(row('DED_READY_PENALTY').getByRole('link', { name: /^تعديل/ }));
+    expect((await page()).getByText(/^قد يخصم النظام جزاء المخالفة المسجّلة بنفسه/)).toBeInTheDocument();
+  });
+
   it('a rename of a used name says which run to calculate again', async () => {
     const api = setup();
     await api.use('NAME_DEMO1');
@@ -347,6 +356,8 @@ describe('off and on', () => {
     expect(question.getByRole('alert')).toHaveTextContent('هذه المسيرات فيها مبالغ منه:');
     expect(question.getByText(/^يسري على كل موظفي الشركة، إلا مجموعة رواتب لها تفعيل أو إيقاف خاص بها/)).toBeInTheDocument();
     expect(question.getByRole('link')).toHaveAttribute('href', `/payroll/runs/${api.run.id}`);
+    // Whose run it is (s3k-2): two groups can have one of the same month.
+    expect(question.getByRole('link')).toHaveTextContent(/ · \S/);
     expect(question.queryByRole('button', { name: 'إيقاف' })).toBeNull();
     await user.click(question.getByRole('button', { name: 'تحقق مرة أخرى' }));
     await waitFor(() => expect(question.getByRole('button', { name: 'تحقق مرة أخرى' })).toBeEnabled());
@@ -363,7 +374,7 @@ describe('off and on', () => {
     await api.use('NAME_DEMO1');
     await user.click((await dialog()).getByRole('button', { name: 'إيقاف' }));
     const month = new Intl.DateTimeFormat('ar-SA-u-ca-gregory-nu-latn', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${api.run.month}-01T00:00:00Z`));
-    expect(await (await dialog()).findByRole('link', { name: month })).toBeInTheDocument();
+    expect(await (await dialog()).findByRole('link', { name: new RegExp(`^${month} · `) })).toBeInTheDocument();
     expect(api.db.entryNames[0]!.stopped_at ?? null).toBeNull();
   });
 

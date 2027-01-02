@@ -864,6 +864,18 @@ describe('settings hub (spec 08 §1)', () => {
     expect(within(recent).getAllByRole('link').map((a) => a.textContent)).toEqual(['Sign-in and security']);
   });
 
+  it('the insurance rates stand there by their own name, for who may read the pay components (q1036-3)', async () => {
+    window.localStorage.setItem('datropix.settings.recent', JSON.stringify(['SOCIAL_INSURANCE', 'PAY_COMPONENTS']));
+    const sections = [...HUB_SECTIONS.filter(({ section }) => section !== 'PAY_COMPONENTS'), hubSection('PAY_COMPONENTS')];
+    const { client } = hubApi({ 'GET /v1/settings/hub': () => jsonResponse(200, { sections }) });
+    renderScreen(<SettingsHubPage />, { client, locale: 'en', permissions: grantedPermissions(['payroll.run.read']) });
+    const recent = within(await screen.findByRole('navigation', { name: 'Recently opened:' }));
+    expect(recent.getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
+      ['Social insurance', '/admin/settings/social-insurance'],
+      ['Pay components', '/admin/settings/pay-components'],
+    ]);
+  });
+
   it('the pay groups and the loan policy have a card of their own, for who may open them (T-0280 S2)', async () => {
     const sections = [...HUB_SECTIONS, hubSection('LOANS', { changed_count: 0 })];
     const { client } = hubApi({ 'GET /v1/settings/hub': () => jsonResponse(200, { sections }), 'GET /v1/tenancy/settings': () => jsonResponse(200, { settings: loanSettings() }) });

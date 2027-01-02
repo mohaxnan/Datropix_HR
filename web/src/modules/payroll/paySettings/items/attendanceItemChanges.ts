@@ -13,10 +13,12 @@ import { isUnsure, says } from './itemChanges';
 export interface Stated {
   base: readonly FormulaPart[] | null;
   enabled: boolean | null;
+  /** The words of the company, empty: none. Left out they stay as they are; a pay group has none of its own. */
+  description?: string;
 }
 export const statedOf = (item: AttendanceItem): Stated => ({ base: item.base_inherited ? null : item.base, enabled: item.enabled_inherited ? null : item.enabled });
 
-const sameStated = (a: Stated, b: Stated) => a.enabled === b.enabled && (a.base === null || b.base === null ? a.base === b.base : sameParts(a.base, b.base));
+const sameStated = (now: AttendanceItem, b: Stated, a = statedOf(now)) => (b.description === undefined || b.description === (now.description ?? '')) && a.enabled === b.enabled && (a.base === null || b.base === null ? a.base === b.base : sameParts(a.base, b.base));
 
 export type AttendanceOutcome =
   | { kind: 'saved'; item: AttendanceItem }
@@ -46,7 +48,7 @@ export async function changeAttendanceItem(client: ApiClient, item: AttendanceIt
     if (!read.ok) return read.failure.code === 'NOT_FOUND' ? { kind: 'gone' } : { kind: 'unknown' };
     const now = read.data.items.find(({ code }) => code === item.code);
     if (!now) return { kind: 'unknown' };
-    if (sameStated(statedOf(now), wanted)) return { kind: 'saved', item: now };
+    if (sameStated(now, wanted)) return { kind: 'saved', item: now };
     return now.version === item.version ? { kind: 'notSaved' } : { kind: 'stale', item: now };
   };
   if (doubt) {
@@ -58,6 +60,7 @@ export async function changeAttendanceItem(client: ApiClient, item: AttendanceIt
       expected_version: item.version,
       base: wanted.base && [...wanted.base],
       ...(item.may_switch ? { enabled: wanted.enabled } : {}),
+      ...(wanted.description === undefined ? {} : { description: wanted.description }),
     }),
   );
   if (sent.ok) return { kind: 'saved', item: sent.data };

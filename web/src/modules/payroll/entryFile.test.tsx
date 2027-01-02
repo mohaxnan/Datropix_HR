@@ -191,6 +191,20 @@ describe('entries from one Excel file', () => {
     expect(db.entries).toHaveLength(1);
   });
 
+  it('warns at a row the system may take by itself as well, and saves it all the same (q1036-2)', async () => {
+    const { db, start, file } = setup();
+    const { user } = await start();
+    await openDialog(user);
+    await pick(user, file([0, 'خصم,غياب,50,,'], [1, 'خصم,خصم جزاء,20,,'], [2, 'خصم,عجز الصندوق,5,,'], ['X99', 'خصم,غياب,5,,']));
+    await dialog().findByRole('region', { name: '3 صفوف جاهزة للحفظ' });
+    // Each once: not at the plain row, and not at the one that is refused.
+    expect(dialog().getAllByText(/^قد يخصم النظام الغياب بنفسه/)).toHaveLength(1);
+    expect(dialog().getAllByText(/^قد يخصم النظام جزاء المخالفة المسجّلة بنفسه/)).toHaveLength(1);
+    await user.click(dialog().getByRole('button', { name: 'احفظ 3 صفوف جاهزة' }));
+    await dialog().findByText('حُفظت 3 بنود في المسير.');
+    expect(db.entries).toHaveLength(3);
+  });
+
   it('shows the rows again when the run changed after the check, and saves nothing', async () => {
     const { db, run, paid, start, file } = setup();
     const { user } = await start();

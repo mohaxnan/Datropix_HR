@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { Link, navigate, useLocationSearch } from '@/app/router';
-import { DeniedState, LoadingState } from '@/components/states';
+import { DeniedState, LoadingSpinner } from '@/components/states';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { SettingsSectionPage } from '@/modules/settings/SettingsSectionPage';
 import { EosRulesPage, GosiRatesPage } from '@/modules/settings/SettingsViewPages';
@@ -36,7 +36,7 @@ export function PayComponentsPage({ def }: { def: SectionDef }) {
     if (insurance) navigate(INSURANCE_HREF, { replace: true });
   }, [insurance]);
   const tab: ComponentTab | undefined = tabs.find((one) => one === asked) ?? tabs[0];
-  if (insurance) return <LoadingState />;
+  if (insurance) return <LoadingSpinner />;
   const head = <SettingsHead title={t('paySettings.menu.components')} tab={tab} tabs={tabs.map((key) => ({ key, label: t(`paySettings.items.tab.${key}`), href: `/admin/settings/pay-components?tab=${key}` }))} />;
   if (tab === 'allowances') return <AllowancesTab head={head} />;
   if (tab === 'loans') return <LoansTab head={head} />;
