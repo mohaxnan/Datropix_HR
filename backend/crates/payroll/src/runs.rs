@@ -373,7 +373,8 @@ pub struct RunEntry {
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub payment_way: EntryPaymentWay,
     /// A deduction that the system may also take by itself: the code of that line, ABSENCE, GOSI_EMPLOYEE or DISCIPLINARY_DEDUCTION
-    /// (T-0280). A warning: when it does, both are taken, each on its own line. Not sent for any other entry.
+    /// (T-0280). A warning: when it does, both are taken, each on its own line. ADD_READY_BUSINESS_TRIP on an addition of that code:
+    /// an approved trip of his is not paid yet and comes into a run by itself. Not sent for any other entry.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub also_taken_by_system: Option<String>,
 }
@@ -1266,7 +1267,8 @@ pub(crate) async fn insert_entry(
             query_failed("insert payroll entry")(error)
         }
     })?;
-    let created = to_entry(&row).map_err(query_failed("decode payroll entry"))?;
+    let mut created = to_entry(&row).map_err(query_failed("decode payroll entry"))?;
+    crate::trip_pay::warn_by_hand(tx, std::slice::from_mut(&mut created)).await?;
     let mut after = json!({
         "run_id": run_id, "employee_id": input.employee_id, "kind": input.kind, "code": code,
         "amount": amount, "overtime_minutes": input.overtime_minutes, "days": input.days,
@@ -1468,6 +1470,7 @@ pub async fn list_entries(
     let mut legal_warnings = Vec::new();
     if run.status.is_open() {
         use_current_names(&mut tx, items.iter_mut()).await?;
+        crate::trip_pay::warn_by_hand(&mut tx, &mut items).await?;
         legal_warnings = company_names::legal_warnings(&mut tx, run_id, &items).await?;
     }
     tx.commit().await?;
@@ -1704,6 +1707,7 @@ pub async fn update_entry_from(
     // Its files stay with it; the run's lock holds them still.
     entry.file_count = stored.file_count;
     entry.unusable_file_count = stored.unusable_file_count;
+    crate::trip_pay::warn_by_hand(&mut tx, std::slice::from_mut(&mut entry)).await?;
     // The note is for HR only and the consent is read when the run is sent: neither changes a payslip.
     if !same_pay {
         mark_stale(&mut tx, &run).await?;

@@ -108,6 +108,42 @@ pub(crate) async fn for_run(
         .collect()
 }
 
+/// Marks the entries typed by hand as [`BUSINESS_TRIP`] for somebody whose approved trip is not paid yet: that one comes into a run by
+/// itself (q1128-4). A warning; nothing is refused.
+pub(crate) async fn warn_by_hand(
+    tx: &mut TenantTx,
+    entries: &mut [RunEntry],
+) -> Result<(), AppError> {
+    fn typed(entry: &RunEntry) -> bool {
+        entry.kind == EntryKind::Addition && entry.code == BUSINESS_TRIP
+    }
+    let people: Vec<Uuid> = entries
+        .iter()
+        .filter(|entry| typed(entry))
+        .map(|entry| entry.employee_id)
+        .collect();
+    if people.is_empty() {
+        return Ok(());
+    }
+    let unpaid: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT DISTINCT t.employee_id FROM payroll_trips t \
+         LEFT JOIN payroll_runs r ON r.tenant_id = t.tenant_id AND r.id = t.pay_run_id \
+         WHERE t.tenant_id = $1 AND t.employee_id = ANY($2) AND t.status = 'APPROVED' AND t.amount > 0 \
+           AND (t.pay_run_id IS NULL OR r.status <> 'LOCKED')",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(&people)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("find unpaid trips of typed entries"))?;
+    for entry in entries.iter_mut().filter(|entry| typed(entry)) {
+        if unpaid.contains(&entry.employee_id) {
+            entry.also_taken_by_system = Some(BUSINESS_TRIP.to_owned());
+        }
+    }
+    Ok(())
+}
+
 /// The trips of one employee a run carries, as entries of it: for the month of a payslip that is worked out again.
 pub(crate) async fn carried_by(
     tx: &mut TenantTx,

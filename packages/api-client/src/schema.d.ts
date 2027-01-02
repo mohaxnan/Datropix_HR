@@ -22935,9 +22935,9 @@ export interface components {
         /** @description A business trip of one employee to one city (T-0270). */
         PayrollTrip: {
             allowances: components["schemas"]["PayrollTripAllowances"];
-            /** @description Frozen at the approval; null before it. */
+            /** @description While it waits: what it pays if it is approved now, null while `problem` says why not. Frozen at the approval. */
             amount: components["schemas"]["Money"] | null;
-            /** @description false: `terms`, `amount` and `payment` are null because the caller is neither the employee nor holds `payroll.run.read` on him. */
+            /** @description false: `terms`, `amount` and `payment` are null because the caller is neither the employee nor a step of its approval chain nor holds `payroll.run.read` on him. A list shows a step nothing more than his rights; getPayrollTrip does. */
             amounts_shown: boolean;
             /**
              * Format: uuid
@@ -26013,7 +26013,8 @@ export interface components {
         RunEntry: {
             /**
              * @description A deduction that the system may also take by itself: the code of that line, ABSENCE, GOSI_EMPLOYEE or DISCIPLINARY_DEDUCTION
-             *     (T-0280). A warning: when it does, both are taken, each on its own line. Not sent for any other entry.
+             *     (T-0280). A warning: when it does, both are taken, each on its own line. ADD_READY_BUSINESS_TRIP on an addition of that
+             *     code: an approved trip of his is not paid yet and comes into a run by itself. Not sent for any other entry.
              */
             also_taken_by_system?: string | null;
             amount: components["schemas"]["Money"] | null;

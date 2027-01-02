@@ -22,6 +22,7 @@ use payroll::month_order::PayrollRunSkipInput;
 use payroll::pay_groups::{PayGroupMemberInput, PayGroupRunInput};
 use payroll::pay_items::PayItemKind;
 use payroll::payslips::Payslip;
+use payroll::runs::{EntryKind, RunEntryInput};
 use payroll::trip_amount::{TripAllowance, TripAllowances, TripProblem};
 use payroll::trip_policies::{
     self, TripCityInput, TripDestinationInput, TripPolicy, TripPolicyInput, TripPolicyUpdate,
@@ -750,6 +751,43 @@ async fn the_item_stays_on_while_trips_need_it_and_off_nobody_asks_for_one() {
     w.db.drop_database().await;
 }
 
+/// q1128-4: HR types the amount of a trip that comes into the run by itself.
+#[tokio::test]
+async fn an_amount_typed_for_a_trip_that_waits_to_be_paid_is_warned_about() {
+    let w = world().await;
+    let (_, city) = policy(&w, &w.people, [50_000, 20_000, 10_000]).await;
+    let run = w.open(w.default_group().await, "2027-01").await;
+    approved(&w, 0, city, (day(1, 10), day(1, 10)), 30_000).await;
+    let hr = caller(&w.hr);
+    for (person, warned) in [(0, Some(TRIP)), (1, None)] {
+        let input = RunEntryInput {
+            days: None,
+            employee_id: w.people[person],
+            kind: EntryKind::Addition,
+            code: Some(TRIP.to_owned()),
+            name_ar: None,
+            name_en: None,
+            amount: Some(Money::from_halalas(30_000)),
+            overtime_minutes: None,
+            note: None,
+            idempotency_key: None,
+            consent_on: None,
+            reason: None,
+            payment_way: None,
+        };
+        let typed = payroll::runs::add_entry(&w.module, &hr, &meta(), run, &input)
+            .await
+            .unwrap();
+        assert_eq!(typed.also_taken_by_system.as_deref(), warned);
+        let listed = payroll::runs::list_entries(&w.module, &hr, run)
+            .await
+            .unwrap();
+        let found = listed.items.iter().find(|one| one.id == typed.id).unwrap();
+        assert_eq!(found.also_taken_by_system.as_deref(), warned);
+    }
+    w.db.drop_database().await;
+}
+
 /// An approved trip is a promise: the switch stops new requests, not its payment.
 #[tokio::test]
 async fn a_trip_is_paid_by_the_group_he_was_moved_into_also_where_the_item_is_off() {
@@ -973,7 +1011,14 @@ async fn who_decides_reads_the_trip_without_a_right_on_it() {
     let seen = trips::get(&w.module, &caller(&named), trip.id)
         .await
         .unwrap();
-    assert!(!seen.amounts_shown && seen.terms.is_none());
+    // Nobody approves an amount he cannot see (q1128-5).
+    assert!(seen.amounts_shown && seen.terms.is_some());
+    assert_eq!(seen.amount, Some(Money::from_halalas(0)));
+    let other = member(&w, DefaultRole::Employee).await;
+    forbidden(
+        trips::get(&w.module, &caller(&other), trip.id).await,
+        "no step, no right",
+    );
     answers(&w, &named, &trip, Decision::Approve).await.unwrap();
     drain(&w).await;
     assert_eq!(read(&w, trip.id).await.status, TripStatus::Approved);

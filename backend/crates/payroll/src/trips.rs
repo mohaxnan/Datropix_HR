@@ -168,12 +168,13 @@ pub struct Trip {
     pub problem: Option<TripProblem>,
     /// With `problem` TRIP_AMOUNT_RULE_OPEN of a waiting trip the allowances that stop the approval; otherwise empty.
     pub open_allowances: Vec<TripAllowance>,
-    /// false: `terms`, `amount` and `payment` are null because the caller is neither the employee nor holds `payroll.run.read` on him.
+    /// false: `terms`, `amount` and `payment` are null because the caller is neither the employee nor a step of its approval chain nor holds
+    /// `payroll.run.read` on him. A list shows a step nothing more than his rights.
     pub amounts_shown: bool,
     /// Null also while the trip waits and `problem` is NO_TRIP_POLICY or CITY_NOT_IN_POLICY, and for a trip that was never approved.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub terms: Option<TripTerms>,
-    /// Frozen at the approval; null before it.
+    /// While it waits: what it pays if it is approved now, null while `problem` says why not. Frozen at the approval.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub amount: Option<Money>,
     /// Null while no run carries it: an approved trip with an amount above 0 enters the next calculation of an open run of its first
@@ -516,12 +517,13 @@ impl Viewer {
     }
 }
 
-/// The trips as the caller may see them, in the order given.
+/// The trips as the caller may see them, in the order given. `decides`: he is a step of their approval chain.
 async fn shown(
     module: &Payroll,
     tx: &mut TenantTx,
     caller: &Caller<'_>,
     trips: Vec<Stored>,
+    decides: bool,
 ) -> Result<Vec<Trip>, AppError> {
     if trips.is_empty() {
         return Ok(Vec::new());
@@ -549,19 +551,23 @@ async fn shown(
         .into_iter()
         .map(|trip| {
             let subject = subjects.get(&trip.employee_id);
-            let amounts_shown = viewer.sees_amounts(caller, trip.employee_id, subject);
+            let amounts_shown = decides || viewer.sees_amounts(caller, trip.employee_id, subject);
             let may_withdraw = viewer.may_withdraw(caller, &trip, subject, today);
-            let (problem, open_allowances, terms) = match trip.status {
+            let (problem, open_allowances, terms, amount) = match trip.status {
                 TripStatus::Pending => {
                     let offer = trip.offer(policies.get(&trip.employee_id));
-                    let refusal = offer.amount.err();
+                    let (amount, refusal) = match offer.amount {
+                        Ok(amount) => (Some(amount), None),
+                        Err(refusal) => (None, Some(refusal)),
+                    };
                     (
                         refusal.as_ref().map(|refusal| refusal.problem),
                         refusal.map(|refusal| refusal.open).unwrap_or_default(),
                         offer.terms,
+                        amount,
                     )
                 }
-                _ => (trip.problem, Vec::new(), trip.terms),
+                _ => (trip.problem, Vec::new(), trip.terms, trip.amount),
             };
             Ok(Trip {
                 id: trip.id,
@@ -581,10 +587,7 @@ async fn shown(
                 open_allowances,
                 amounts_shown,
                 terms: terms.filter(|_| amounts_shown),
-                amount: trip
-                    .amount
-                    .filter(|_| amounts_shown)
-                    .map(Money::from_halalas),
+                amount: amount.filter(|_| amounts_shown).map(Money::from_halalas),
                 payment: trip.payment.filter(|_| amounts_shown),
                 may_withdraw,
                 approval_request_id: trip.approval_request_id,
@@ -610,7 +613,7 @@ async fn show_one(
     id: Uuid,
 ) -> Result<Trip, AppError> {
     let trip = load(tx, id).await?.ok_or_else(AppError::internal)?;
-    let mut shown = shown(module, tx, caller, vec![trip]).await?;
+    let mut shown = shown(module, tx, caller, vec![trip], false).await?;
     shown.pop().ok_or_else(AppError::internal)
 }
 
@@ -818,7 +821,8 @@ pub async fn submit(
     Ok(created)
 }
 
-/// Needs `payroll.trip.read` covering the employee, or the caller is a step of the trip's approval chain. 404 for an unknown id.
+/// Needs `payroll.trip.read` covering the employee, or the caller is a step of the trip's approval chain: he sees what it pays
+/// without any right on runs, since nobody approves an amount he cannot see (q1128-5). 404 for an unknown id.
 pub async fn get(module: &Payroll, caller: &Caller<'_>, id: Uuid) -> Result<Trip, AppError> {
     let mut tx = module
         .database()
@@ -839,7 +843,7 @@ pub async fn get(module: &Payroll, caller: &Caller<'_>, id: Uuid) -> Result<Trip
     if !decides {
         require_on_employee(&mut tx, caller, TRIP_READ, trip.employee_id).await?;
     }
-    let mut shown = shown(module, &mut tx, caller, vec![trip]).await?;
+    let mut shown = shown(module, &mut tx, caller, vec![trip], decides).await?;
     tx.commit().await?;
     shown.pop().ok_or_else(AppError::internal)
 }
@@ -927,7 +931,7 @@ pub async fn list(
         answer.page = PageInfo::more(format!("{}_{}", last.days.first, last.id.simple()))
             .map_err(|_| AppError::internal())?;
     }
-    answer.items = shown(module, &mut tx, caller, trips).await?;
+    answer.items = shown(module, &mut tx, caller, trips, false).await?;
     tx.commit().await?;
     Ok(answer)
 }

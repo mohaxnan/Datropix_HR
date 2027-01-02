@@ -43252,7 +43252,7 @@ components:
             $ref: "#/components/schemas/PayrollTripAllowance"
         amounts_shown:
           type: boolean
-          description: "false: `terms`, `amount` and `payment` are null because the caller is neither the employee nor holds `payroll.run.read` on him."
+          description: "false: `terms`, `amount` and `payment` are null because the caller is neither the employee nor a step of its approval chain nor holds `payroll.run.read` on him. A list shows a step nothing more than his rights; getPayrollTrip does."
         terms:
           oneOf:
             - $ref: "#/components/schemas/PayrollTripTerms"
@@ -43262,7 +43262,7 @@ components:
           oneOf:
             - $ref: "#/components/schemas/Money"
             - type: "null"
-          description: "Frozen at the approval; null before it."
+          description: "While it waits: what it pays if it is approved now, null while `problem` says why not. Frozen at the approval."
         payment:
           oneOf:
             - $ref: "#/components/schemas/PayrollTripPayment"
@@ -51331,7 +51331,8 @@ components:
             - "null"
           description: |-
             A deduction that the system may also take by itself: the code of that line, ABSENCE, GOSI_EMPLOYEE or DISCIPLINARY_DEDUCTION
-            (T-0280). A warning: when it does, both are taken, each on its own line. Not sent for any other entry.
+            (T-0280). A warning: when it does, both are taken, each on its own line. ADD_READY_BUSINESS_TRIP on an addition of that
+            code: an approved trip of his is not paid yet and comes into a run by itself. Not sent for any other entry.
     RunEntryInput:
       type: object
       description: A new one-off entry.
