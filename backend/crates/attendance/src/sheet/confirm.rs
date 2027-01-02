@@ -182,8 +182,12 @@ pub async fn confirm(
         .partition(|person| records.exclusions.contains_key(&person.facts.id));
     // T-0244 S6: the request first, so the version is written with it.
     let review = if tenancy::settings::sheet_review_by_chain(&mut tx).await? {
-        let sent =
-            review::send(module, &mut tx, caller, meta, sheet, &scope, counted.len()).await?;
+        let days = records.days.values().flatten();
+        let left_out = input
+            .left_out
+            .then(|| days.filter(|day| day.has_punch()).count());
+        let numbers = (counted.len(), left_out);
+        let sent = review::send(module, &mut tx, caller, meta, sheet, &scope, numbers).await?;
         Some(sent)
     } else {
         None
@@ -244,7 +248,7 @@ pub async fn confirm(
     }
     if review.is_none() {
         let locks = module.payroll_locks.as_ref();
-        unpaid::settle(locks, &mut tx, (of, scope.month), &version).await?;
+        unpaid::settle((calendar, locks), &mut tx, (of, scope.month), &version).await?;
     }
     if of.group.is_none() && last_day(scope.month) < module.today() {
         reconcile::judge_later_days(calendar, &mut tx, sheet).await?;
@@ -339,27 +343,35 @@ async fn refuse_open(
     records: &Records,
     without_effect: bool,
 ) -> Result<(), AppError> {
-    let waiting: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM time_sheet_differences d \
+    let waiting: Option<(NaiveDate, Option<Uuid>)> = sqlx::query_as(
+        "SELECT s.month, s.pay_group_id FROM time_sheet_differences d \
          JOIN time_sheet_versions v ON v.tenant_id = d.tenant_id AND v.id = d.version_id \
          JOIN time_sheets s ON s.tenant_id = v.tenant_id AND s.id = v.sheet_id \
          WHERE d.tenant_id = $1 AND d.status = 'PENDING' AND s.legal_entity_id = $2 AND s.month < $3 \
-           AND ($4::uuid[] IS NULL OR d.employee_id = ANY($4)) AND d.employee_id <> ALL($5))",
+           AND ($4::uuid[] IS NULL OR d.employee_id = ANY($4)) AND d.employee_id <> ALL($5) \
+         ORDER BY s.month, s.pay_group_id NULLS FIRST LIMIT 1",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(scope.entity)
     .bind(scope.month)
     .bind(scope.places.of_group())
     .bind(scope.places.not_here())
-    .fetch_one(&mut **tx)
+    .fetch_optional(&mut **tx)
     .await
     .map_err(query_failed("check differences of earlier months"))?;
-    if waiting {
-        return Err(conflict(
+    if let Some((month, group)) = waiting {
+        let mut error = conflict(
             "differences",
             "ITEMS_OPEN",
             "Differences of earlier months wait for a decision.",
-        ));
+        );
+        // The reviewer of a group does not see the sheet of the legal entity or of another group: somebody else settles it (q1104-1).
+        let sheet = match group {
+            Some(group) => format!("sheet:{}/{group}", month_text(month)),
+            None => format!("sheet:{}", month_text(month)),
+        };
+        error.details.push(crate::field_error(sheet, "ITEMS_OPEN"));
+        return Err(error);
     }
     let counts = counts_of(people, records);
     let stop = scope.policy.open_exceptions == SheetOpenExceptionsRule::Stop;

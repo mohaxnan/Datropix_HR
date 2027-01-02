@@ -99,8 +99,12 @@ impl Stored {
         tx: &mut TenantTx,
     ) -> Result<bool, AppError> {
         let (paid, now) = (self.paid(), self.after.effect(&self.policy));
-        // Without a day before, the leave on it was already deducted by the leave itself.
-        let was = self.before.as_ref().map_or(&now.leave, |_| &paid.leave);
+        // Without a day before, the leave on it was already deducted by the leave itself; not so where his run was sent without the sheet
+        // and did not know the leave (T-0288 S2d).
+        let was = match self.before {
+            None if self.cause != SheetDifferenceCause::PaidBefore => &now.leave,
+            _ => &paid.leave,
+        };
         let mut lost = (0, 0);
         if *was != now.leave {
             let (employee, date) = (self.employee, self.date);

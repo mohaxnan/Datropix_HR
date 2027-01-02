@@ -117,9 +117,12 @@ not_compared (type_code, fact_key) AS (
            ('payroll_run', 'outside_run_people'), ('payroll_run', 'outside_run_total'),
            ('payroll_run', 'attendance_left_out_people'), ('payroll_run', 'attendance_left_out_days'),
            ('payroll_run', 'attendance_unconfirmed_people'), ('payroll_run', 'attendance_unconfirmed_sheets'),
+           ('payroll_run', 'attendance_unconfirmed_overtime_minutes'),
            ('payroll_run', 'outside_run_excess_people'), ('payroll_run', 'outside_run_excess'),
            ('attendance_review', 'legal_entity_name_ar'), ('attendance_review', 'legal_entity_name_en'),
-           ('attendance_review', 'employee_count')
+           ('attendance_review', 'employee_count'), ('attendance_review', 'pay_group_name_ar'),
+           ('attendance_review', 'pay_group_name_en'), ('attendance_review', 'left_out'),
+           ('attendance_review', 'days_with_punches')
 ),
 builtin_request AS (
     SELECT r.id, r.entity_ref, r.facts, r.status, r.submitted_at, t.code AS type_code

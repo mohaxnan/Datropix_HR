@@ -77,6 +77,10 @@ const OLD_BUILTIN: &[(&str, &str, &[&str])] = &[
             "legal_entity_name_ar",
             "legal_entity_name_en",
             "employee_count",
+            "pay_group_name_ar",
+            "pay_group_name_en",
+            "left_out",
+            "days_with_punches",
         ],
     ),
     (
@@ -128,6 +132,7 @@ const OLD_BUILTIN: &[(&str, &str, &[&str])] = &[
             "attendance_left_out_days",
             "attendance_unconfirmed_people",
             "attendance_unconfirmed_sheets",
+            "attendance_unconfirmed_overtime_minutes",
         ],
     ),
 ];

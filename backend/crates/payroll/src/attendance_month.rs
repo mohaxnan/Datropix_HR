@@ -38,7 +38,7 @@ use crate::calc::{
 use crate::item_base::{ItemBase, LATE, UNPAID_LEAVE};
 use crate::item_switches::Switches;
 use crate::payslips::{CarriedLine, CarryReason, Payslip, payslips_of};
-use crate::runs::PayrollRun;
+use crate::runs::{PayrollRun, RunStatus};
 use crate::unconfirmed::Unconfirmed;
 use crate::windows::{PayslipWindow, PeopleWindows, Span};
 use crate::{Payroll, conflict, field_error, query_failed};
@@ -379,6 +379,8 @@ pub(crate) struct Attended {
     switches: Option<Switches>,
     /// A sheet of his is not confirmed and the run pays him without it (T-0288 S2d).
     unconfirmed: bool,
+    /// The same, or it was confirmed after his run was sent.
+    paid_without: bool,
 }
 
 /// The minutes of all days, those of one day together counted up to the length of his day: the minutes
@@ -638,6 +640,14 @@ pub(crate) async fn read(
                 .iter()
                 .map(|of| from_sheets(&sheets, (silent, accepted), &month.switches, Some(of)))
                 .collect();
+            if let Some(at) = run.locked_at.filter(|_| run.status == RunStatus::Locked) {
+                let at = at.as_datetime();
+                leave_as_locked(module, tx, &mut month.people, at, |id| Some(windows.of(id)))
+                    .await?;
+                for (people, of) in month.before.iter_mut().zip(before) {
+                    leave_as_locked(module, tx, people, at, |id| of.get(&id).copied()).await?;
+                }
+            }
         }
     }
     if let Reading::From(source) = reading {
@@ -790,13 +800,14 @@ fn from_sheets(
                     version_id: sheet.version.map(|version| version.id),
                     version_no: sheet.version.map(|version| version.number),
                 });
+                found.paid_without |= part.paid_without;
                 let own = match (&part.switches, sheet.version) {
                     (Some(kept), _) => stated.with_kept(kept),
                     (None, Some(_)) => before_0140.clone(),
                     (None, None) => stated.clone(),
                 };
                 if accepted && sheet.version.is_none() {
-                    found.unconfirmed = true;
+                    (found.unconfirmed, found.paid_without) = (true, true);
                     let overtime = part.days.iter().map(|(_, day)| {
                         day.overtime_accepted_minutes + day.overtime_waiting_minutes
                     });
@@ -812,6 +823,44 @@ fn from_sheets(
             (*employee, found)
         })
         .collect()
+}
+
+/// Who was paid without his sheet (T-0288 S2d) has no confirmed day to compare the leave of today with. A month that was locked so counted
+/// the leave of that time `at`: a later one is a difference of the sheet, and a correction of the payslip does not take it too. `span`: the
+/// days the run counts of a person.
+async fn leave_as_locked(
+    module: &Payroll,
+    tx: &mut TenantTx,
+    people: &mut HashMap<Uuid, Attended>,
+    at: DateTime<Utc>,
+    span: impl Fn(Uuid) -> Option<Span>,
+) -> Result<(), AppError> {
+    let calendar = module.attendance.calendar.clone();
+    for (employee, found) in people.iter_mut().filter(|(_, found)| found.paid_without) {
+        let Some((first, last)) = span(*employee) else {
+            continue;
+        };
+        let id = [*employee];
+        let leaves = calendar.leave_in_force(tx, &id, (first, last), at).await?;
+        let holidays = calendar.holidays_of(tx, &id, first, last).await?;
+        for date in first.iter_days().take_while(|date| *date <= last) {
+            let on = leaves
+                .iter()
+                .find(|leave| leave.start <= date && date <= leave.end);
+            let status = match on {
+                _ if holidays.on(*employee, date) => DayStatus::Holiday,
+                Some(_) => DayStatus::OnLeave,
+                None => DayStatus::Present,
+            };
+            found.confirmed.push(ConfirmedDay {
+                date,
+                status,
+                leave: on.map(|leave| leave.leave_type_code.clone()),
+                confirmed_at: at,
+            });
+        }
+    }
+    Ok(())
 }
 
 /// Where the last locked run of the pay group before `run` took attendance from; None = there is none.
@@ -909,7 +958,9 @@ impl RunMonth {
                 (found.unconfirmed, ATTENDANCE_NOT_CONFIRMED),
                 (effect.not_paid, attendance_difference::NOT_PAID),
                 (
-                    entered.overtime_minutes > 0 && (found.overtime_minutes > 0 || effect.overtime),
+                    (entered.overtime_minutes > 0
+                        && (found.overtime_minutes > 0 || effect.overtime))
+                        || effect.overtime_typed_then,
                     OVERTIME_TWICE,
                 ),
                 (
@@ -917,7 +968,7 @@ impl RunMonth {
                     ADDED_DAYS_MAY_REPEAT,
                 ),
                 (
-                    entered.days_deducted > 0 && effect.day_taken,
+                    (entered.days_deducted > 0 && effect.day_taken) || effect.day_typed_then,
                     DEDUCTED_DAYS_MAY_REPEAT,
                 ),
             ] {
@@ -1341,9 +1392,11 @@ pub(crate) async fn gate(
         if let Some(version) = in_force.get(&own).filter(|_| own.of.group.is_some()) {
             let (first, last) = attendance::sheet::confirmed_days(tx, *version).await?;
             let (from, to) = run.attendance_window.days();
-            if first > from || last != to {
+            // Nor one that begins before every day this run counts of anybody: it was confirmed while an earlier month was not expected, and
+            // its first days would be taken by a payslip that does not say so (q1103-1).
+            if first > from || last != to || first < counted_from(tx, run).await? {
                 let mut error = conflict(
-                    "The attendance sheet of this pay group was confirmed with other days than this run counts. Open it again and confirm it, calculate the run again, then send it.",
+                    "The attendance sheet of this pay group was confirmed with other days than this run counts. Open it again and confirm it, calculate the run again, then send it. When an earlier month whose sheet is confirmed was not paid, pay that month first.",
                     "run",
                     ATTENDANCE_CHANGED,
                 );
@@ -1358,6 +1411,19 @@ pub(crate) async fn gate(
     } else {
         Err(changed())
     }
+}
+
+/// The first day the last calculation of `run` counts of anybody.
+async fn counted_from(tx: &mut TenantTx, run: &PayrollRun) -> Result<NaiveDate, AppError> {
+    sqlx::query_scalar(
+        "SELECT LEAST(counted_from, window_from, CASE WHEN window_from IS NULL THEN period_start END) \
+         FROM payroll_runs WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run.id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("read the first day a run counts"))
 }
 
 /// Before an approved run is locked: the sheets it was calculated from are still the confirmed ones, else
@@ -1540,11 +1606,12 @@ pub(crate) mod tests {
                     sheet,
                     days: days.into_iter().map(|day| (date, day)).collect(),
                     left_out: false,
+                    paid_without: false,
                     switches: kept,
                 }],
             )]),
         };
-        from_sheets(&month, (false, false), stated)
+        from_sheets(&month, (false, false), stated, None)
             .remove(&Uuid::nil())
             .unwrap()
     }

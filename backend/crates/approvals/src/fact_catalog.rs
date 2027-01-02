@@ -416,6 +416,10 @@ pub const BUILTIN_FACTS: &[(&str, &[FactDef])] = &[
             fact("legal_entity_name_ar", Text),
             fact("legal_entity_name_en", Text),
             fact("employee_count", Number),
+            fact("pay_group_name_ar", Text),
+            fact("pay_group_name_en", Text),
+            fact("left_out", FactValueType::YesNo),
+            fact("days_with_punches", Number),
         ],
     ),
     (
@@ -441,6 +445,7 @@ pub const BUILTIN_FACTS: &[(&str, &[FactDef])] = &[
             fact("attendance_left_out_days", Number),
             fact("attendance_unconfirmed_people", Number),
             fact("attendance_unconfirmed_sheets", Number),
+            fact("attendance_unconfirmed_overtime_minutes", Number),
         ],
     ),
     (

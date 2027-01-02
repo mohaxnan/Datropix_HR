@@ -12,7 +12,7 @@
 //! - Somebody recorded after the sheet of his pay group was confirmed stands on no other sheet: his run says he was left out, and the
 //!   sheet of the group is opened and confirmed again to count him (q1096-3).
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 
 use chrono::{Datelike, Months, NaiveDate};
 use db::TenantTx;
@@ -21,7 +21,7 @@ use people::directory::EmployeeFacts;
 use people::entities::EntityHistory;
 use uuid::Uuid;
 
-use super::{Person, Stored, Version, days_in, last_day, stored_sheet};
+use super::{Person, Stored, Version, days_in, last_day};
 use crate::{PayrollLocks, query_failed};
 
 type Span = (NaiveDate, NaiveDate);
@@ -319,9 +319,17 @@ impl Places {
                     let employee = one.facts.id;
                     let days = self.days((entity, month), &one.facts, &one.history, end);
                     let here = days.and_then(|days| own(employee, days));
+                    // Only his hire date is later than the month: when it is corrected, the new days stand here too (q1096-8).
+                    let joined = days.is_some_and(|(first, _)| first == one.facts.hire_date);
+                    let whole = here == days && joined && !self.early.contains_key(&employee);
                     // Everybody whose days are not simply those of the month, without one that stands elsewhere (q1096-2).
                     if here != days || self.early.contains_key(&employee) || silent(employee) {
-                        add(employee, here);
+                        add(
+                            employee,
+                            here.map(|(first, last)| {
+                                (if whole { first.min(month) } else { first }, last)
+                            }),
+                        );
                     }
                 }
             }

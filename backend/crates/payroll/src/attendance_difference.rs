@@ -20,7 +20,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use attendance::compute::DayStatus;
 use attendance::sheet::{AddedDifference, CorrectedMonth, SheetDayValue};
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
 use kernel::{AppError, CivilDate};
 use serde::{Deserialize, Serialize};
@@ -149,6 +149,10 @@ pub(crate) struct Effect {
     pub day_taken: bool,
     /// One of them cannot be priced.
     pub not_paid: bool,
+    /// They pay overtime of a month that was paid without the sheet and had overtime typed into its run (T-0288 S2d).
+    pub overtime_typed_then: bool,
+    /// The same for a day they take and days deducted by hand in that run.
+    pub day_typed_then: bool,
 }
 
 /// What a run settles, by employee.
@@ -224,6 +228,8 @@ pub(crate) async fn due(
         effect.overtime |= after.overtime > before.overtime;
         effect.day_given |= after.days() < before.days();
         effect.day_taken |= after.days() > before.days();
+        effect.overtime_typed_then |= priced.typed.0 && after.overtime > before.overtime;
+        effect.day_typed_then |= priced.typed.1 && after.days() > before.days();
         out.paid.entry(employee).or_default().push(PaidDifference {
             month: of_month.format("%Y-%m").to_string(),
             sheet_id: differences[0].sheet,
@@ -242,6 +248,21 @@ struct Priced {
     rates: AttendanceRates,
     before: Taken,
     after: Taken,
+    /// [`UsedPay::typed`].
+    typed: (bool, bool),
+}
+
+/// The payslip that paid the month of some differences.
+#[derive(Debug, Clone)]
+struct UsedPay {
+    rates: AttendanceRates,
+    /// The overtime typed into the run of that month.
+    entered_overtime: i64,
+    /// When that run was locked.
+    locked_at: Option<DateTime<Utc>>,
+    /// The month was paid without the sheet (T-0288 S2d) and its run had overtime, and days deducted, by hand: HR may have typed what the
+    /// sheet says too.
+    typed: (bool, bool),
 }
 
 impl Priced {
@@ -286,29 +307,54 @@ async fn priced(
     priced_at(tx, employee, version, differences, unpaid_types, used).await
 }
 
-/// [`priced`] with the wages and the overtime typed into the run of that month.
+/// [`priced`] with the payslip of that month.
 async fn priced_at(
     tx: &mut TenantTx,
     employee: Uuid,
     version: Uuid,
     differences: &[Uuid],
     unpaid_types: &HashSet<String>,
-    (rates, entered_overtime): (AttendanceRates, i64),
+    used: UsedPay,
 ) -> Result<Option<Priced>, AppError> {
+    let UsedPay {
+        rates,
+        entered_overtime,
+        locked_at,
+        typed,
+    } = used;
     let corrected = attendance::sheet::corrected_month(tx, version, employee, differences).await?;
     let Some(mut corrected) = corrected else {
         return Ok(None);
     };
+    if corrected.paid_without {
+        // That run took the leave it knew, which was the leave in force when it was locked (T-0288 S2d).
+        let dates = || corrected.after.keys().copied();
+        if let (Some(first), Some(last)) = (dates().min(), dates().max()) {
+            let counted =
+                leave::payroll::leave_counted(tx, employee, (first, last), locked_at).await?;
+            for (date, value) in &corrected.after {
+                if let Some(leave) = value.leave_alone(*date, &counted) {
+                    corrected.before.entry(*date).or_insert(leave);
+                }
+            }
+        }
+    }
     // A day nobody judged before was paid in full, but a leave on it was already the leave module's.
     for (date, value) in &corrected.after {
-        if value.status == DayStatus::OnLeave {
+        if value.status == DayStatus::OnLeave && !corrected.paid_without {
             corrected
                 .before
                 .entry(*date)
                 .or_insert_with(|| value.clone());
         }
     }
-    let (lost_before, lost_after) = sick_shares(tx, employee, &corrected, unpaid_types).await?;
+    let counted_at = if corrected.paid_without {
+        locked_at
+    } else {
+        Some(corrected.confirmed_at)
+    };
+    let (lost_before, lost_after) =
+        sick_shares(tx, employee, &corrected, counted_at, unpaid_types).await?;
     // As that month was paid. A sheet confirmed before 0140 does not know what the pay group stated; his payslip does.
     let switches = Switches(rates.switches.clone());
     let policy = if corrected.switches_kept {
@@ -353,6 +399,7 @@ async fn priced_at(
         rates,
         before,
         after,
+        typed,
     }))
 }
 
@@ -448,12 +495,15 @@ pub(crate) async fn at_new_pay(
         let version = ids.first().and_then(|id| versions.get(id));
         let version = *version.ok_or_else(AppError::internal)?;
         // No exception for what an earlier raise priced: this one starts from there.
-        let Some((rates, typed)) = rates_of(tx, employee, month, version, &[]).await? else {
+        let Some(used) = rates_of(tx, employee, month, version, &[]).await? else {
             return Ok(Err(NotPriced::NoPayslip));
         };
-        let new = rates.clone().at(raise);
-        let before = priced_at(tx, employee, version, &ids, &unpaid_types, (rates, typed)).await?;
-        let now = priced_at(tx, employee, version, &ids, &unpaid_types, (new, typed)).await?;
+        let new = UsedPay {
+            rates: used.rates.clone().at(raise),
+            ..used.clone()
+        };
+        let before = priced_at(tx, employee, version, &ids, &unpaid_types, used).await?;
+        let now = priced_at(tx, employee, version, &ids, &unpaid_types, new).await?;
         let (Some(before), Some(now)) = (before, now) else {
             return Ok(Err(NotPriced::Formula));
         };
@@ -657,6 +707,7 @@ async fn sick_shares(
     tx: &mut TenantTx,
     employee: Uuid,
     month: &CorrectedMonth,
+    counted_at: Option<DateTime<Utc>>,
     unpaid_types: &HashSet<String>,
 ) -> Result<(Shares, Shares), AppError> {
     let on_leave = |days: &Days, date: &NaiveDate| {
@@ -676,8 +727,7 @@ async fn sick_shares(
             continue;
         }
         if let Some(code) = was {
-            let at = Some(month.confirmed_at);
-            let lost = leave::payroll::lost_share_on(tx, employee, date, &code, at).await?;
+            let lost = leave::payroll::lost_share_on(tx, employee, date, &code, counted_at).await?;
             before.insert(date, lost);
         }
         if let Some(code) = is {
@@ -697,8 +747,15 @@ async fn rates_of(
     month: NaiveDate,
     version: Uuid,
     differences: &[Uuid],
-) -> Result<Option<(AttendanceRates, i64)>, AppError> {
-    type Kept = (serde_json::Value, Option<i64>, Option<serde_json::Value>);
+) -> Result<Option<UsedPay>, AppError> {
+    type Kept = (
+        serde_json::Value,
+        Option<i64>,
+        Option<serde_json::Value>,
+        Option<DateTime<Utc>>,
+        bool,
+        bool,
+    );
     let found: Option<Kept> = sqlx::query_as(
         "SELECT p.facts->'attendance'->'rates', (p.facts->>'overtime_minutes')::bigint, \
                 (SELECT c.attendance_rates FROM payroll_payslip_corrections c \
@@ -709,12 +766,17 @@ async fn rates_of(
                                      AND e.employee_id = c.employee_id AND e.seq <= c.seq \
                                      AND e.cancel_reason IS DISTINCT FROM 'MISTAKE' \
                                      AND e.attendance_rates->'settled' ?| $5) \
-                 ORDER BY c.seq DESC LIMIT 1) \
+                 ORDER BY c.seq DESC LIMIT 1), \
+                CASE WHEN r.status = 'LOCKED' THEN r.locked_at END, without.sheet AND typed.overtime, without.sheet AND typed.days \
          FROM payroll_payslips p JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
+         CROSS JOIN LATERAL (SELECT EXISTS (SELECT 1 FROM time_sheet_unpaid_people u WHERE u.tenant_id = p.tenant_id \
+                                              AND u.version_id = $6 AND u.employee_id = p.employee_id) AS sheet) AS without \
+         CROSS JOIN LATERAL (SELECT COALESCE(bool_or(e.kind = 'OVERTIME'), false) AS overtime, \
+                                    COALESCE(bool_or(e.kind = 'DEDUCTION' AND e.days > 0), false) AS days \
+                             FROM payroll_run_entries e WHERE e.tenant_id = p.tenant_id AND e.run_id = p.run_id \
+                               AND e.employee_id = p.employee_id) AS typed \
          WHERE p.tenant_id = $1 AND p.employee_id = $2 AND r.period_start = $3 \
-           AND (p.facts->'attendance'->'sheets' @> $4 \
-                OR (r.attendance_accepted_at IS NOT NULL AND EXISTS (SELECT 1 FROM time_sheet_unpaid_people u \
-                    WHERE u.tenant_id = p.tenant_id AND u.version_id = $6 AND u.employee_id = p.employee_id))) \
+           AND (p.facts->'attendance'->'sheets' @> $4 OR (r.attendance_accepted_at IS NOT NULL AND without.sheet)) \
            AND p.facts->'attendance'->'rates' IS NOT NULL \
          ORDER BY r.created_at LIMIT 1",
     )
@@ -728,7 +790,7 @@ async fn rates_of(
     .await
     .map_err(query_failed("read the wages of an earlier payslip"))?;
     found
-        .map(|(rates, entered, raise)| {
+        .map(|(rates, entered, raise, locked_at, overtime, days)| {
             let broken = |_: serde_json::Error| AppError::internal();
             let rates: AttendanceRates = serde_json::from_value(rates).map_err(broken)?;
             let raise: Option<RaisedRates> = raise
@@ -739,7 +801,12 @@ async fn rates_of(
                 Some(raise) => rates.at(&raise),
                 None => rates,
             };
-            Ok((rates, entered.unwrap_or(0)))
+            Ok(UsedPay {
+                rates,
+                entered_overtime: entered.unwrap_or(0),
+                locked_at,
+                typed: (overtime, days),
+            })
         })
         .transpose()
 }
@@ -1140,6 +1207,7 @@ mod tests {
                 },
                 before: taken(1, before),
                 after: taken(0, after),
+                typed: (false, false),
             };
             (priced.amount(), priced.by_hand())
         };
