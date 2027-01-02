@@ -7,5 +7,5 @@ Branch `task/T-0261-payment-blocks-web`, draft, on the second web batch and the 
 - State: not yet compared with pictures of the reference. What changes then is in `blockLayout.ts`.
 - `/payroll/runs/<run>/payments` opens the blocks now; the list of people is at `?tab=due`. Links from notices and from the unpaid salaries were moved.
 - Not run: CI, a real server, the whole web suite. Pictures are of the mock.
-- Bundle: the page table is at 40.0 of 51 kB and the Arabic payroll words at 496.2 of 500 kB. The next page needs room first.
+- Bundle: the Arabic payroll words are at 496.2 of 500 kB: new words need a file of their own. The page table is at 40.0 of 45 kB.
 - Waits: the menu entry of the log (T-0281), account and identity columns on a transfer (server).
