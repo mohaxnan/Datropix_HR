@@ -38,6 +38,10 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2027-01-02 T-0280 S7 kinds of a pay change (#1108, migration 0171) and telling people of one (#1119). A raise can leave its closed months unpaid on purpose
+  (`contract_pay_changes.agreed_from`): it is stored from the first open day, so no closed month ever reads it. Traps: whether a month is paid after all is read from what the run
+  really pays (calculated after the change, or a standing correction), never from the change alone; differences are taken back last first; a skipped run pays nobody, so the
+  list for the approver moves to the next run; a notification gives no right, the paper opens with the reader's own.
 - T-0291 S-A2 (0161): insurance facts hold from a month. `employees_for_period` resolves them for its `from`, so every pay path is
   right without knowing it: never read `gosi_registered` or `gosi_case` of `employees` directly for a past month. The branch split is
   only shown, never calculated with. `sheet_dates()` of the api is `payroll::time_locks::RecordFollows`, so an employee update can answer

@@ -2931,6 +2931,14 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             })),
             ADMINS,
         ),
+        // T-0280 S7: a raise whose closed months are not paid, for whoever approves.
+        case(
+            "GET",
+            "/v1/payroll/runs/{run_id}/raises-without-past-pay",
+            format!("/v1/payroll/runs/{draft}/raises-without-past-pay"),
+            None,
+            HR,
+        ),
         // T-0280 S7: who has months since he joined whose runs were locked without him.
         case(
             "GET",
@@ -5348,7 +5356,8 @@ fn people_cases(fixture: &Fixture) -> Vec<Case> {
         body,
         allowed: HR,
     };
-    let mut cases = vec![
+    let mut cases =
+        vec![
         case(
             "GET",
             "/v1/people/employees",
@@ -5474,6 +5483,13 @@ fn people_cases(fixture: &Fixture) -> Vec<Case> {
             "/v1/people/employees/{employee_id}/events",
             format!("/v1/people/employees/{employee}/events"),
             None,
+        ),
+        // T-0280 S7: no such line of his, so 404 with the rights.
+        case(
+            "POST",
+            "/v1/people/employees/{employee_id}/events/{event_id}/notify",
+            format!("/v1/people/employees/{employee}/events/{}/notify", Uuid::nil()),
+            Some(json!({"employee_ids": [employee]})),
         ),
         case(
             "GET",

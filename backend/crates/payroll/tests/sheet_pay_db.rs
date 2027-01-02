@@ -3948,6 +3948,8 @@ async fn raise_form(
         expected_version: now.version,
         keep_later_changes: false,
         check: None,
+        kind: None,
+        past_not_paid: None,
     }
 }
 
