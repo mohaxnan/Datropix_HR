@@ -88,6 +88,49 @@ Decisions: a date alone is wrong for somebody taken off the register, so the ear
 Recorded facts sent with another date correct the date; other facts without a date keep the recorded date. A date is recorded only
 after every api and worker runs this release.
 
+## S-B: the list of the employees and their social insurance (server, no migration)
+Branch `task/T-0291-insurance-people-server`, on the joined tree. Locks: `payroll/src/{insurance_people,gosi,calc,runs}.rs`,
+`people/src/payroll.rs`, `reports/src/insurance_people.rs`, `routes/payroll_insurance.rs`, the contract.
+
+`GET /v1/payroll/insurance/people` and `GET /v1/payroll/insurance/people/export` (Excel). Each row is one employee in the month his pay group
+runs next: the open run, else the month after the last locked one, else this month. No amount changes.
+
+| Filter | Values | Effect |
+|---|---|---|
+| `legal_entity_id` | one of the company's | only its employees; unknown: 404 |
+| `q` | up to 100 characters | part of a name or the employee number |
+| `nationality_group` | SAUDI, GCC, OTHER | GCC without Saudis |
+| `regime` | SAUDI_LEGACY, SAUDI_NEW, NON_SAUDI | the law the run uses, recorded or assumed |
+| `registered` | YES, NO, NOT_RECORDED | as recorded for that month |
+| `basis` | RECORDED, ASSUMED | as the payslip will say |
+| `case` | ACTIVE, PENSIONER, NOT_RECORDED | as recorded for that month |
+| `issue` | the nine below | employees with that remark |
+
+| Remark | Stands when | Assumed |
+|---|---|---|
+| REGISTRATION_ASSUMED | nobody recorded whether he is registered | yes |
+| REGIME_ASSUMED | the law of a Saudi follows his hire date | yes |
+| PENSION_AGE | a Saudi of pension age without a recorded case | yes |
+| PENSIONER_USUAL_SHARES | a pensioner whose usual shares go on | yes |
+| GCC_UNVERIFIED | a citizen of another Gulf state, counted as every non-Saudi | yes |
+| NO_BIRTH_DATE | a Saudi with shares whose age nobody knows | no |
+| WAGE_DIFFERS | the recorded registered wage is neither the contract's nor what the bounds make of it, for a full month | no |
+| NO_CONTRACT | no contract in that month: nothing is taken | no |
+| NO_RATE | no rate version in force: nothing is taken | no |
+
+Decisions: the calculation and the list share `gosi::in_month` and `GosiTerms::contribution`, moved out of the calculation without a change of
+a figure. A reader by a role in a pay group sees the people of that group and no identity number. The list is about one month per
+group, so it tells nobody about a later leaver. An employee between two groups, in no next run, stands with the first month that was not run.
+
+What the page still does not have after S-B, so the web must not name it:
+1. A policy: no column, no filter, no chooser (S-C).
+2. Giving a policy to one or many (S-D), and so no ticking of rows with an action.
+3. The file of ticked people only: the file always has everybody who matches the filter.
+4. A filter by age: the row has the age, the server does not filter by it.
+5. The difference from the authority's own record: WAGE_DIFFERS compares only with the wage HR typed (the contributors file is T-0174).
+6. Changing insurance facts by a file.
+7. Commissions in the contribution wage (S-E).
+
 ## Open
 1. For counsel: the two ages, what is due for an early pensioner who works again, and whether not being registered frees the
    company of anything beyond the payslip. Until answered the usual shares go on for the early pensioner.
@@ -117,6 +160,7 @@ after every api and worker runs this release.
 - Not tested: a running server, and real data.
 
 ## Log
+- 2027-01-02 claude-backend: S-B written (list, file, contract, tests). Not compiled locally, CI is the build.
 - 2027-01-02 claude-backend: S-A built.
 - 2027-01-02 claude-web: W1 built; draft PR on #1064. Tests: people, run page, pay settings and payroll (1925; two corrected and run again), tsc, lint. Mock only.
 - 2027-01-02 claude-web: q1075-1 to q1075-6 and the sentence of q1064-5; the insurance part stands first, in two columns; the amount drawer of his share has the wage and the company's share.

@@ -14452,6 +14452,209 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/insurance/people:
+    get:
+      tags:
+        - payroll
+      operationId: listInsurancePeople
+      parameters:
+        - name: legal_entity_id
+          in: query
+          description: "404 when the company has no such legal entity."
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: q
+          in: query
+          description: "Part of the name or the employee number, at most 100 characters."
+          required: false
+          schema:
+            type: string
+        - name: nationality_group
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - SAUDI
+              - GCC
+              - OTHER
+        - name: regime
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - SAUDI_LEGACY
+              - SAUDI_NEW
+              - NON_SAUDI
+        - name: registered
+          in: query
+          description: "As recorded for the month of the row."
+          required: false
+          schema:
+            type: string
+            enum:
+              - YES
+              - NO
+              - NOT_RECORDED
+        - name: basis
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - RECORDED
+              - ASSUMED
+        - name: case
+          in: query
+          description: "As recorded for the month of the row."
+          required: false
+          schema:
+            type: string
+            enum:
+              - ACTIVE
+              - PENSIONER
+              - NOT_RECORDED
+        - name: issue
+          in: query
+          description: "Only employees with this remark."
+          required: false
+          schema:
+            type: string
+            enum:
+              - REGISTRATION_ASSUMED
+              - REGIME_ASSUMED
+              - PENSION_AGE
+              - PENSIONER_USUAL_SHARES
+              - GCC_UNVERIFIED
+              - NO_BIRTH_DATE
+              - WAGE_DIFFERS
+              - NO_CONTRACT
+              - NO_RATE
+        - name: limit
+          in: query
+          description: "Items per page (1-200, default 50)."
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "The employees and what social insurance takes of each in the month his pay group runs next, by the rule of that run. Needs payroll.run.read, or a role in a pay group for the employees it pays. 404 unknown `legal_entity_id`; 400 `q` TOO_LONG, `cursor` INVALID_VALUE (the list changed: begin again). Audited when identity numbers are shown."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InsurancePersonPage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/insurance/people/export:
+    get:
+      tags:
+        - payroll
+      operationId: exportInsurancePeople
+      parameters:
+        - name: legal_entity_id
+          in: query
+          description: "404 when the company has no such legal entity."
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: q
+          in: query
+          description: "Part of the name or the employee number, at most 100 characters."
+          required: false
+          schema:
+            type: string
+        - name: nationality_group
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - SAUDI
+              - GCC
+              - OTHER
+        - name: regime
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - SAUDI_LEGACY
+              - SAUDI_NEW
+              - NON_SAUDI
+        - name: registered
+          in: query
+          description: "As recorded for the month of the row."
+          required: false
+          schema:
+            type: string
+            enum:
+              - YES
+              - NO
+              - NOT_RECORDED
+        - name: basis
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - RECORDED
+              - ASSUMED
+        - name: case
+          in: query
+          description: "As recorded for the month of the row."
+          required: false
+          schema:
+            type: string
+            enum:
+              - ACTIVE
+              - PENSIONER
+              - NOT_RECORDED
+        - name: issue
+          in: query
+          description: "Only employees with this remark."
+          required: false
+          schema:
+            type: string
+            enum:
+              - REGISTRATION_ASSUMED
+              - REGIME_ASSUMED
+              - PENSION_AGE
+              - PENSIONER_USUAL_SHARES
+              - GCC_UNVERIFIED
+              - NO_BIRTH_DATE
+              - WAGE_DIFFERS
+              - NO_CONTRACT
+              - NO_RATE
+      responses:
+        "200":
+          description: "The same employees in the same order as an Excel workbook (attachment, not cached). Needs payroll.run.export beside the right to read the list, or a role in a pay group that exports. 404 unknown `legal_entity_id`; 400 `q` TOO_LONG, `legal_entity_id` TOO_MANY_ROWS above 20000 employees. Audited."
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                $ref: "#/components/schemas/XlsxWorkbook"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/gosi-rates:
     get:
       tags:
@@ -45315,6 +45518,171 @@ components:
           description: The way it takes when none is sent.
         payment_way:
           $ref: "#/components/schemas/PaymentWay"
+    NationalityGroup:
+      type: string
+      description: "Whose citizen an employee is, as social insurance tells people apart. GCC: another state of the Gulf Cooperation Council."
+      enum:
+        - SAUDI
+        - GCC
+        - OTHER
+    InsuranceIssue:
+      type: string
+      description: |-
+        What somebody should look at. Why `basis` is ASSUMED: REGISTRATION_ASSUMED nobody recorded whether he is registered;
+        REGIME_ASSUMED the law of a Saudi follows his hire date; PENSION_AGE a Saudi of pension age without a recorded case;
+        PENSIONER_USUAL_SHARES a recorded pensioner whose usual shares go on; GCC_UNVERIFIED a citizen of another Gulf state,
+        counted as every non-Saudi. Beside it: NO_BIRTH_DATE a Saudi whose age nobody knows; WAGE_DIFFERS the wage HR recorded from
+        the authority is not the contract's for a full month; NO_CONTRACT none in the month; NO_RATE no rate version for it.
+      enum:
+        - REGISTRATION_ASSUMED
+        - REGIME_ASSUMED
+        - PENSION_AGE
+        - PENSIONER_USUAL_SHARES
+        - GCC_UNVERIFIED
+        - NO_BIRTH_DATE
+        - WAGE_DIFFERS
+        - NO_CONTRACT
+        - NO_RATE
+    InsurancePerson:
+      type: object
+      description: One employee and his social insurance in the month his pay group runs next.
+      required:
+        - employee
+        - legal_entity_id
+        - pay_group_id
+        - month
+        - nationality
+        - nationality_group
+        - id_number
+        - age
+        - regime
+        - basis
+        - registered
+        - case
+        - reduction
+        - gosi_rate_id
+        - employee_rate_bp
+        - employer_rate_bp
+        - total_rate_bp
+        - branches
+        - insurable_wage
+        - employee_share
+        - employer_share
+        - issues
+      properties:
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        legal_entity_id:
+          type: string
+          format: uuid
+        pay_group_id:
+          type: string
+          format: uuid
+          description: "The group that pays him in `month`."
+        month:
+          type: string
+          description: "`YYYY-MM`: the month the row is about, the next run of that group."
+        nationality:
+          type: string
+          description: "ISO 3166-1 alpha-3."
+        nationality_group:
+          $ref: "#/components/schemas/NationalityGroup"
+        id_number:
+          type:
+            - string
+            - "null"
+          description: "National ID, else iqama, masked to its last 4. Null when none is recorded, when it cannot be read, and for a reader without people.employee.read for the whole company."
+        age:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: "Whole years on the last day of `month`; null without a birth date."
+        regime:
+          $ref: "#/components/schemas/GosiRegime"
+        basis:
+          $ref: "#/components/schemas/GosiBasis"
+        registered:
+          type:
+            - boolean
+            - "null"
+          description: "As recorded for `month`; null = not recorded, he counts as registered."
+        case:
+          oneOf:
+            - $ref: "#/components/schemas/GosiCase"
+            - type: "null"
+          description: "As recorded for `month`; null = not recorded."
+        reduction:
+          oneOf:
+            - $ref: "#/components/schemas/GosiReduction"
+            - type: "null"
+          description: "What of the usual shares is left out; null = nothing."
+        gosi_rate_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "The rate version the shares come from; null when nothing is taken."
+        employee_rate_bp:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: "Basis points; 0 = no share. The three rates are null when nothing can be said: no contract in `month`, or no rate version."
+        employer_rate_bp:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: "Basis points, as `employee_rate_bp`."
+        total_rate_bp:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: "Both rates together."
+        branches:
+          type: array
+          items:
+            $ref: "#/components/schemas/GosiBranchRate"
+          description: "What the rates are made of; empty when nothing is taken, or the version was entered without a split."
+        insurable_wage:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: "The wage both shares are counted from, for his days of `month` (halalas); null when nothing is taken."
+        employee_share:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: "What the run will take from him (halalas); null as `insurable_wage`."
+        employer_share:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: "What the run will count for the employer (halalas); null as `insurable_wage`."
+        issues:
+          type: array
+          items:
+            $ref: "#/components/schemas/InsuranceIssue"
+    InsurancePersonPage:
+      type: object
+      required:
+        - total
+        - items
+        - page
+      properties:
+        total:
+          type: integer
+          format: int64
+          description: How many match, on all pages.
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/InsurancePerson"
+          description: By employee number.
+        page:
+          $ref: "#/components/schemas/PageInfo"
     GosiBranch:
       type: string
       description: "A branch of the social insurance: ANNUITIES pensions, SANED unemployment, HAZARDS occupational hazards (T-0291)."

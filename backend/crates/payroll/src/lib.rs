@@ -99,6 +99,7 @@ pub mod history;
 pub mod holds;
 pub mod hour_policies;
 mod inputs;
+pub mod insurance_people;
 pub mod item_base;
 pub mod item_rules;
 pub mod item_settings;

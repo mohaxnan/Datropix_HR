@@ -473,6 +473,60 @@ pub async fn masked_details(
     Ok(out)
 }
 
+/// The national id, else the iqama number, of each of `employees` masked as in [`masked_details`], for a payroll list that shows
+/// nothing else of their identity (T-0291). No account number is opened. Missing from the map: nobody recorded one, or the stored
+/// one cannot be opened. The caller has checked [`crate::EMPLOYEE_READ`]. Audited as there.
+pub async fn masked_id_numbers(
+    tx: &mut TenantTx,
+    keyring: Option<&Keyring>,
+    (principal, meta): (&Principal, &RequestMeta),
+    employees: &[Uuid],
+) -> Result<HashMap<Uuid, String>, AppError> {
+    let rows: Vec<(Uuid, Option<Vec<u8>>, Option<Vec<u8>>)> = sqlx::query_as(
+        "SELECT id, national_id_enc, iqama_number_enc FROM employees WHERE tenant_id = $1 AND id = ANY($2) \
+           AND (national_id_enc IS NOT NULL OR iqama_number_enc IS NOT NULL)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employees)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the identity numbers of a payroll list"))?;
+    let mut out = HashMap::new();
+    for (id, national, iqama) in rows {
+        let opened = match &national {
+            Some(sealed) => NATIONAL_ID.try_open(keyring, tx, id, Some(sealed)).await,
+            None => IQAMA.try_open(keyring, tx, id, iqama.as_deref()).await,
+        };
+        match opened {
+            Ok(Some(number)) => {
+                out.insert(id, crate::payroll_details::mask(&number));
+            }
+            Ok(None) => {}
+            Err(Unopened::Unreadable) => {
+                tracing::error!(employee_id = %id, "identity number left out of a payroll list");
+            }
+            Err(Unopened::Failed(error)) => return Err(error),
+        }
+    }
+    if !out.is_empty() {
+        let after = serde_json::json!({ "columns": ["ID_NUMBER"], "row_count": out.len() });
+        audit::record(
+            tx,
+            &Actor::from_principal(principal),
+            meta,
+            AuditEvent {
+                action: LIST_COLUMNS_READ,
+                entity_type: "employee_list",
+                entity_id: None,
+                before: None,
+                after: Some(after),
+            },
+        )
+        .await?;
+    }
+    Ok(out)
+}
+
 /// The bank of each of `employees` whose salary goes to an account at a bank in the Kingdom, read from the number (T-0280 S5).
 /// Missing from the map: every other destination, no number, a bank that is not known from it, and a stored number that cannot be
 /// opened. The number never leaves this function and no other number is opened, so the read is not audited. The caller has

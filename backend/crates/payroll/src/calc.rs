@@ -508,6 +508,44 @@ pub struct GosiTerms {
     pub max_wage: i64,
 }
 
+/// What social insurance takes of one month, in halalas.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Contribution {
+    /// The wage both shares are counted from.
+    pub wage: i64,
+    pub employee: i64,
+    pub employer: i64,
+}
+
+impl GosiTerms {
+    /// THE rule for the contribution of a month, for the calculation and for every list that says what it will take: `contract_wage`
+    /// (basic + housing of the contract) within the bounds, for the `employed` days over the `days` of the month whatever the run's
+    /// proration is, for the contribution wage of a part month is not a company choice.
+    pub(crate) fn contribution(
+        &self,
+        contract_wage: i64,
+        employed: i64,
+        days: i64,
+    ) -> Contribution {
+        let full = contract_wage.clamp(self.min_wage, self.max_wage.max(self.min_wage));
+        let wage = if employed >= days {
+            full
+        } else {
+            mul_div(
+                i128::from(full),
+                i128::from(employed.max(0)),
+                i128::from(days),
+            )
+        };
+        let share = |rate_bp: i32| mul_div(i128::from(wage), i128::from(rate_bp), 10_000);
+        Contribution {
+            wage,
+            employee: share(self.employee_rate_bp),
+            employer: share(self.employer_rate_bp),
+        }
+    }
+}
+
 /// Everything the calculation needs about one employee in one month.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EmployeeMonth {
@@ -1559,20 +1597,6 @@ impl EmployeeMonth {
         lines
     }
 
-    /// `amount` for the employed days over the days of the month, whatever the run's proration is: the GOSI
-    /// contribution wage of a part month is not a company choice.
-    fn prorate_by_calendar(&self, amount: i64) -> i64 {
-        if self.employed_days >= self.days_in_period {
-            amount
-        } else {
-            mul_div(
-                i128::from(amount),
-                i128::from(self.employed_days.max(0)),
-                i128::from(self.days_in_period),
-            )
-        }
-    }
-
     /// Minutes of the day an overtime hour is priced with, as a fraction (numerator, denominator).
     fn overtime_day(&self, rule: OvertimeDayRule) -> (i128, i128) {
         let week = i128::from(self.weekly_hours.max(1)) * 60;
@@ -1995,13 +2019,16 @@ pub fn calculate(input: &EmployeeMonth) -> Calculated {
     }
     let mut insurable_wage = None;
     if let Some(gosi) = input.gosi {
-        let base =
-            (input.basic + input.housing).clamp(gosi.min_wage, gosi.max_wage.max(gosi.min_wage));
-        let base = input.prorate_by_calendar(base);
-        insurable_wage = Some(base);
-        let base = i128::from(base);
-        let employee = mul_div(base, i128::from(gosi.employee_rate_bp), 10_000);
-        let employer = mul_div(base, i128::from(gosi.employer_rate_bp), 10_000);
+        let Contribution {
+            wage,
+            employee,
+            employer,
+        } = gosi.contribution(
+            input.basic + input.housing,
+            input.employed_days,
+            input.days_in_period,
+        );
+        insurable_wage = Some(wage);
         if employee > 0 {
             lines.push(PayLine {
                 rate_bp: Some(gosi.employee_rate_bp),

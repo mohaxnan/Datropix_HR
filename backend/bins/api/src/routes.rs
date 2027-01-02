@@ -36,6 +36,7 @@ pub mod payroll_calculation_settings;
 pub mod payroll_corrections;
 pub mod payroll_holds;
 pub mod payroll_hour_policies;
+pub mod payroll_insurance;
 pub mod payroll_limits;
 pub mod payroll_month;
 pub mod payroll_month_order;
@@ -687,6 +688,8 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             payroll::join_company_entry_names
         ))
         .routes(routes!(payroll::list_gosi_rates, payroll::create_gosi_rate))
+        .routes(routes!(payroll_insurance::list_insurance_people))
+        .routes(routes!(payroll_insurance::export_insurance_people))
         .routes(routes!(
             payroll::list_payroll_runs,
             payroll::create_payroll_run

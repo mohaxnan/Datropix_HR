@@ -2171,27 +2171,18 @@ pub(crate) async fn months_of(
     for employee in employees {
         let first = employee.hire_date.max(from);
         let last = employee.end_date.map_or(to, |end| end.min(to));
-        let employed_days = if last >= first {
-            (last - first).num_days() + 1
-        } else {
-            0
-        };
+        let employed_days = crate::gosi::employed_days(&employee, (from, to));
         // `first` is his hire date when he joined inside the month, else the first day of the month.
         let days_before_joining = if employed_days > 0 {
             (first - from).num_days()
         } else {
             0
         };
-        let regime = GosiRegime::of(
-            &employee.nationality,
-            employee.hire_date,
-            employee.gosi_prior_periods,
-        );
-        let insurance = crate::gosi::of_person(&rates, regime, &employee, (from, to));
-        let gosi_branches = match &employee.contract {
-            Some(_) => crate::gosi::branches_of(&rates, regime, &insurance, to),
-            None => Vec::new(),
-        };
+        let crate::gosi::InsuredMonth {
+            regime,
+            insurance,
+            branches: gosi_branches,
+        } = crate::gosi::in_month(&rates, &employee, (from, to));
         let attendance = month_read.person(employee.id);
         let mine = entries.iter().filter(|e| e.employee_id == employee.id);
         let mut additions = Vec::new();

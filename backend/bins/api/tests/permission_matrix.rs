@@ -2130,6 +2130,20 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
         ),
         case(
             "GET",
+            "/v1/payroll/insurance/people",
+            "/v1/payroll/insurance/people?issue=WAGE_DIFFERS&limit=10".into(),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/insurance/people/export",
+            "/v1/payroll/insurance/people/export?registered=NOT_RECORDED".into(),
+            None,
+            ADMINS,
+        ),
+        case(
+            "GET",
             "/v1/payroll/gosi-rates",
             "/v1/payroll/gosi-rates".into(),
             None,

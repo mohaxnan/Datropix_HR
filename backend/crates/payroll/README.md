@@ -797,6 +797,12 @@ RECALCULATED. Every file of an operation is removed `KEPT_DAYS` (7) after it was
   entered or null. The payslip keeps them (`facts.gosi_branches`) and `social_insurance.branches` splits the two shares it has:
   whole halalas rounded down, the branch with the highest rate (the first of equal ones) takes the rest. No share is counted from them.
 - Another nationality, or another birth date of a Saudi, marks the calculated runs (`time_locks::RecordFollows`).
+- The list of the employees and their social insurance (`insurance_people.rs`, T-0291 S-B, `GET /v1/payroll/insurance/people` and
+  `/export`): what the next run of each employee's pay group will take. It has no rule of its own: the law, the rates and the doubts are
+  `gosi::in_month`, the amounts `GosiTerms::contribution`, both also used by the calculation; `insurance_people_db.rs` compares every row
+  with the payslip. A change of the insurance goes into those two, never into the list. Read: `payroll.run.read`, or a role in the pay
+  group for its people; file: `payroll.run.export`, or a role that exports. The masked identity number only with `people.employee.read`
+  for the whole company, audited as `people.personal.list_view`; the file as `payroll.insurance.export_people`, without the searched text.
 
 ## Boundaries
 People data only through `people::payroll` (contracts, bank details) and `people::directory`; attendance through

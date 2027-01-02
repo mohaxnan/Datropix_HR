@@ -148,12 +148,79 @@ impl GosiReduction {
     }
 }
 
+/// What the shares of a person rest on without a record of it. Nothing = [`GosiBasis::Recorded`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) struct Doubts {
+    /// Nobody recorded whether he is registered: he counts as registered.
+    pub registration: bool,
+    /// A Saudi whose law follows his hire date.
+    pub law: bool,
+    /// A Saudi who has reached the pension age of his law, and no case is recorded.
+    pub pension_age: bool,
+    /// Recorded as a pensioner, and the usual shares go on.
+    pub pensioner: bool,
+    /// A citizen of another Gulf state, counted as every non-Saudi.
+    pub gcc: bool,
+}
+
+impl Doubts {
+    fn basis(self) -> GosiBasis {
+        if self == Doubts::default() {
+            GosiBasis::Recorded
+        } else {
+            GosiBasis::Assumed
+        }
+    }
+}
+
 /// The insurance of one person in one month.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct PersonInsurance {
     pub terms: Option<GosiTerms>,
     pub basis: GosiBasis,
+    /// Why `basis` is ASSUMED.
+    pub doubts: Doubts,
     pub reduction: Option<GosiReduction>,
+}
+
+/// The insurance of one person in the month of a run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct InsuredMonth {
+    pub regime: GosiRegime,
+    pub insurance: PersonInsurance,
+    /// The branches behind his shares ([`branches_of`]); empty too without a contract, when nothing is taken.
+    pub branches: Vec<GosiBranchRate>,
+}
+
+/// THE reading of a person for the month `from..=to`, for the calculation of a run and for every list that says what a run will
+/// take of him.
+pub(crate) fn in_month(
+    rates: &[GosiRate],
+    person: &PayrollEmployee,
+    (from, to): (NaiveDate, NaiveDate),
+) -> InsuredMonth {
+    let regime = GosiRegime::of(
+        &person.nationality,
+        person.hire_date,
+        person.gosi_prior_periods,
+    );
+    let insurance = of_person(rates, regime, person, (from, to));
+    let branches = match &person.contract {
+        Some(_) => branches_of(rates, regime, &insurance, to),
+        None => Vec::new(),
+    };
+    InsuredMonth {
+        regime,
+        insurance,
+        branches,
+    }
+}
+
+/// Days of the month `from..=to` inside the employment of `person`.
+pub(crate) fn employed_days(person: &PayrollEmployee, (from, to): (NaiveDate, NaiveDate)) -> i64 {
+    let first = person.hire_date.max(from);
+    let last = person.end_date.map_or(to, |end| end.min(to));
+    ((last - first).num_days() + 1).max(0)
 }
 
 /// What `rates` and the recorded facts of `person`, who is under `regime`, give for the month `from..=to` (module docs).
@@ -167,29 +234,29 @@ pub(crate) fn of_person(
         return PersonInsurance {
             terms: None,
             basis: GosiBasis::Recorded,
+            doubts: Doubts::default(),
             reduction: Some(GosiReduction::NotRegistered),
         };
     }
     let usual = terms_on(rates, regime, to);
-    let law_known = regime == GosiRegime::NonSaudi || person.gosi_prior_periods.is_some();
     // Only a Saudi has a pension age here.
     let of_age = regime
         .pension_age()
         .zip(person.birth_date)
         .and_then(|(age, born)| born.checked_add_months(Months::new(age * 12)))
         .is_some_and(|day| day <= from);
-    let case_open = of_age && person.gosi_case.is_none();
-    let basis =
-        if person.gosi_registered.is_some() && law_known && !case_open && !person.is_gcc_national()
-        {
-            GosiBasis::Recorded
-        } else {
-            GosiBasis::Assumed
-        };
+    let doubts = Doubts {
+        registration: person.gosi_registered.is_none(),
+        law: regime != GosiRegime::NonSaudi && person.gosi_prior_periods.is_none(),
+        pension_age: of_age && person.gosi_case.is_none(),
+        pensioner: false,
+        gcc: person.is_gcc_national(),
+    };
     if regime.pension_age().is_none() || person.gosi_case != Some(GosiCase::Pensioner) {
         return PersonInsurance {
             terms: usual,
-            basis,
+            basis: doubts.basis(),
+            doubts,
             reduction: None,
         };
     }
@@ -205,12 +272,17 @@ pub(crate) fn of_person(
                 employer_rate_bp: employer.min(usual.employer_rate_bp),
                 ..usual
             }),
-            basis,
+            basis: doubts.basis(),
+            doubts,
             reduction: Some(GosiReduction::HazardsOnly),
         },
         _ => PersonInsurance {
             terms: usual,
             basis: GosiBasis::Assumed,
+            doubts: Doubts {
+                pensioner: true,
+                ..doubts
+            },
             reduction: None,
         },
     }
@@ -302,6 +374,24 @@ pub(crate) fn branches_of(
     version_on(rates, regime, to)
         .and_then(|rate| rate.branches.clone())
         .unwrap_or_default()
+}
+
+/// The rate version the shares of `insurance` come from; `None` when there is no share.
+pub(crate) fn version_of(
+    rates: &[GosiRate],
+    regime: GosiRegime,
+    insurance: &PersonInsurance,
+    to: NaiveDate,
+) -> Option<Uuid> {
+    insurance.terms?;
+    let stands_in = insurance.reduction == Some(GosiReduction::HazardsOnly)
+        && hazards_of(rates, regime, to).is_none();
+    let of = if stands_in {
+        GosiRegime::NonSaudi
+    } else {
+        regime
+    };
+    version_on(rates, of, to).map(|rate| rate.id)
 }
 
 /// `share` by the `rates` it was counted with, adding up to it exactly: each part in whole halalas, rounded down, and the highest
