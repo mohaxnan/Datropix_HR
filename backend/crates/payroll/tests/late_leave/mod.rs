@@ -279,9 +279,9 @@ async fn only_who_manages_runs_answers_and_never_about_himself() {
     let state = LateUnpaidLeaveState::Open;
     let first = page_of(&w, &w.hr, state, &one).await.unwrap();
     assert_eq!((first.sum.count, first.items.len()), (2, 1));
-    let next = PageRequest::new(Some(1), first.page.next_cursor).unwrap();
+    let next = PageRequest::new(Some(1), first.page.next_cursor().map(str::to_owned)).unwrap();
     let second = page_of(&w, &w.hr, state, &next).await.unwrap();
-    assert_eq!(second.page.next_cursor, None);
+    assert!(!second.page.has_more());
     let (his, other) = (&first.items[0], &second.items[0]);
     assert_eq!((his.employee.id, other.employee.id), (w.absent, w.refused));
 
