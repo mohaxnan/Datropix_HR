@@ -59,7 +59,7 @@ pub const OWN_LEAVE: &str = "OWN_LEAVE";
 pub const NOT_APPROVED: &str = "NOT_APPROVED";
 /// 409 detail code: a day of the leave is in a locked pay run.
 pub const PAYROLL_LOCKED: &str = "PAYROLL_LOCKED";
-/// 409 `settlement` detail code: a final settlement that was sent or confirmed counted this leave.
+/// 409 `settlement` detail code: a final settlement that was sent or confirmed counted the days of this leave.
 pub const SETTLED: &str = "SETTLED";
 
 // --- the pay runs, as leave sees them -------------------------------------------------------------
@@ -244,7 +244,7 @@ pub async fn preview(
         return Err(not_approved());
     }
     let days = (request.start_date.as_naive(), request.end_date.as_naive());
-    refuse_settled(leave, &mut tx, &employee, &request, false).await?;
+    refuse_settled_leave(leave, &mut tx, &employee, &request, false).await?;
     let pay_runs = runs_of(leave, &mut tx, &employee, days, false).await?;
     let today = leave.today();
     let counted = current_versions(&mut tx, today)
@@ -313,7 +313,7 @@ pub async fn cancel(
         return Err(not_approved());
     }
     let days = (request.start_date.as_naive(), request.end_date.as_naive());
-    refuse_settled(leave, &mut tx, &employee, &request, true).await?;
+    refuse_settled_leave(leave, &mut tx, &employee, &request, true).await?;
     let pay_runs = runs_of(leave, &mut tx, &employee, days, true).await?;
     if any_locked(&pay_runs) {
         return Err(conflict(
@@ -451,9 +451,9 @@ pub(crate) async fn available(
     }
 }
 
-/// Did a final settlement that was sent or confirmed count the leave whose days from `from` on change? It pays the salary up to the
-/// last working day, and the balance of a leave that is earned: that one holds every approved leave of the same service, later
-/// ones too. Somebody who was hired again after it has a new balance.
+/// The one rule of it: did a final settlement that was sent or confirmed count the days from `from` on, which a leave takes or
+/// gives back? It pays the salary up to the last working day, and the balance of a leave that is earned: that one holds every
+/// leave of the same service, later ones too. Somebody who was hired again after it has a new balance.
 pub(crate) async fn in_settlement(
     leave: &Leave,
     tx: &mut TenantTx,
@@ -474,15 +474,27 @@ pub(crate) async fn in_settlement(
     }))
 }
 
-pub(crate) fn settled() -> AppError {
-    conflict(
-        "A final settlement that was sent or confirmed counted this leave. While it waits for approval, let it be returned first; once it is confirmed, settle the difference by hand.",
-        "settlement",
-        SETTLED,
-    )
+/// 409 [`SETTLED`] when [`in_settlement`]: for a new leave, a change of one and its take-back alike.
+pub(crate) async fn refuse_settled(
+    leave: &Leave,
+    tx: &mut TenantTx,
+    employee: &EmployeeFacts,
+    leave_type: &LeaveType,
+    from: NaiveDate,
+    hold: bool,
+) -> Result<(), AppError> {
+    if in_settlement(leave, tx, employee, leave_type, from, hold).await? {
+        return Err(conflict(
+            "A final settlement that was sent or confirmed counted these days. While it waits for approval, let it be returned first; once it is confirmed, settle the difference by hand.",
+            "settlement",
+            SETTLED,
+        ));
+    }
+    Ok(())
 }
 
-async fn refuse_settled(
+/// [`refuse_settled`] for the whole of a stored leave.
+pub(crate) async fn refuse_settled_leave(
     leave: &Leave,
     tx: &mut TenantTx,
     employee: &EmployeeFacts,
@@ -493,10 +505,7 @@ async fn refuse_settled(
         .await?
         .ok_or_else(AppError::internal)?;
     let from = request.start_date.as_naive();
-    if in_settlement(leave, tx, employee, &leave_type, from, hold).await? {
-        return Err(settled());
-    }
-    Ok(())
+    refuse_settled(leave, tx, employee, &leave_type, from, hold).await
 }
 
 /// The pay runs with a day of `from..=to`, oldest first.

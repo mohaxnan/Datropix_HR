@@ -718,7 +718,7 @@ pub async fn list_leave_requests(
     operation_id = "submitLeaveRequest",
     request_body = LeaveRequestInput,
     responses(
-        (status = 201, description = "The leave request, PENDING in its approval chain.", body = LeaveRequest),
+        (status = 201, description = "The leave request, PENDING in its approval chain. 409 `settlement: SETTLED` (a final settlement that was sent or confirmed counted these days); the last approval is refused the same way on `request_id`.", body = LeaveRequest),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

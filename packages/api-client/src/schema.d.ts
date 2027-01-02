@@ -43807,7 +43807,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The leave request, PENDING in its approval chain. */
+            /** @description The leave request, PENDING in its approval chain. 409 `settlement: SETTLED` (a final settlement that was sent or confirmed counted these days); the last approval is refused the same way on `request_id`. */
             201: {
                 headers: {
                     [name: string]: unknown;

@@ -53,20 +53,6 @@ pub(super) async fn shortened_to_one_day(
     sent
 }
 
-/// Nobody has a final settlement (the real ones are tested in eos).
-struct NoSettlements;
-
-impl leave::cancel::Settlements for NoSettlements {
-    fn sent_to<'a>(
-        &'a self,
-        _: &'a mut db::TenantTx,
-        _: Uuid,
-        _: bool,
-    ) -> leave::cancel::SettledFuture<'a> {
-        Box::pin(async { Ok(None) })
-    }
-}
-
 /// The job in the worker's transaction `tx`, with the real runs.
 pub(super) async fn apply_in(
     w: &World,
@@ -75,7 +61,7 @@ pub(super) async fn apply_in(
 ) -> Result<Option<LeaveStatus>, AppError> {
     let module = leave::Leave::new(w.db.app_worker().clone(), w.clock.clone())
         .with_pay_runs(Arc::new(LockedMonths))
-        .with_settlements(Arc::new(NoSettlements));
+        .with_settlements(Arc::new(leave::demo::NoSettlements));
     leave::change_decision::apply_in(&module, tx, approval, change, LeaveStatus::Approved).await
 }
 

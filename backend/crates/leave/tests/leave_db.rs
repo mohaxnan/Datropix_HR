@@ -162,7 +162,8 @@ async fn world() -> World {
     let clock = Arc::new(FakeClock::new(
         Utc.with_ymd_and_hms(2026, 12, 11, 9, 0, 0).unwrap(),
     ));
-    let leave = Leave::new(db.app_user().clone(), clock);
+    let leave = Leave::new(db.app_user().clone(), clock)
+        .with_settlements(Arc::new(leave::demo::NoSettlements));
     World {
         db,
         tenant,
@@ -1001,25 +1002,8 @@ impl PayRuns for December {
     }
 }
 
-/// Nobody has a final settlement (the real ones are tested in eos).
-struct NoSettlements;
-
-impl leave::cancel::Settlements for NoSettlements {
-    fn sent_to<'a>(
-        &'a self,
-        _: &'a mut db::TenantTx,
-        _: Uuid,
-        _: bool,
-    ) -> leave::cancel::SettledFuture<'a> {
-        Box::pin(async { Ok(None) })
-    }
-}
-
 fn with_december(w: &World, status: LeavePayRunStatus) -> Leave {
-    w.leave
-        .clone()
-        .with_pay_runs(Arc::new(December(status)))
-        .with_settlements(Arc::new(NoSettlements))
+    w.leave.clone().with_pay_runs(Arc::new(December(status)))
 }
 
 fn because(reason: &str) -> CancelLeaveInput {

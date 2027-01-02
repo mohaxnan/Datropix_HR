@@ -1383,7 +1383,8 @@ async fn nobody_records_or_cancels_his_own_penalty() {
     let leave = leave::Leave::new(
         w.db.app_user().clone(),
         w.discipline.approvals.clock.clone(),
-    );
+    )
+    .with_settlements(Arc::new(leave::demo::NoSettlements));
     let request = leave::requests::submit(
         &leave,
         &hr2,

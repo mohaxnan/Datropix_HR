@@ -91,6 +91,7 @@ fn decide_guards(state: &AppState) -> Vec<Arc<dyn approvals::DecideGuard>> {
         Arc::new(eos::settlement_makers::MakersGuard),
         Arc::new(eos::earlier_months::EarlierMonthsGuard),
         ::leave::approval_check::decide_guard(),
+        ::leave::approval_check::settlement_guard(crate::routes::leave::module(state)),
         ::leave::change_decision::decide_guard(crate::routes::leave::module(state)),
         ::eos::resignations::decide_guard(Arc::new(SystemClock)),
     ]

@@ -1639,7 +1639,7 @@ paths:
         required: true
       responses:
         "201":
-          description: The leave request, PENDING in its approval chain.
+          description: "The leave request, PENDING in its approval chain. 409 `settlement: SETTLED` (a final settlement that was sent or confirmed counted these days); the last approval is refused the same way on `request_id`."
           content:
             application/json:
               schema:

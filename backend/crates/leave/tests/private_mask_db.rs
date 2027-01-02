@@ -111,20 +111,6 @@ impl attendance::PayrollLocks for NoRuns {
     }
 }
 
-/// Nobody has a final settlement (the real ones are tested in eos).
-struct NoSettlements;
-
-impl leave::cancel::Settlements for NoSettlements {
-    fn sent_to<'a>(
-        &'a self,
-        _: &'a mut db::TenantTx,
-        _: Uuid,
-        _: bool,
-    ) -> leave::cancel::SettledFuture<'a> {
-        Box::pin(async { Ok(None) })
-    }
-}
-
 impl PayRuns for NoRuns {
     fn with_days_of<'a>(
         &'a self,
@@ -223,7 +209,7 @@ async fn world() -> World {
     ));
     let leave = Leave::new(db.app_user().clone(), clock.clone())
         .with_pay_runs(Arc::new(NoRuns))
-        .with_settlements(Arc::new(NoSettlements));
+        .with_settlements(Arc::new(leave::demo::NoSettlements));
     let attendance = Attendance::new(db.app_user().clone(), clock, Arc::new(LeaveCalendar));
     World {
         db,

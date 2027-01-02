@@ -217,7 +217,7 @@ async fn rules_hold(
 }
 
 /// The refusal of a rule as the approver reads it: 409 on the request he decides. Anything else stays what it is.
-fn to_approver(error: AppError) -> AppError {
+pub(crate) fn to_approver(error: AppError) -> AppError {
     if !matches!(
         error.code,
         ErrorCode::ValidationFailed | ErrorCode::Conflict

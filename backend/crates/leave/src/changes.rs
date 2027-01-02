@@ -667,9 +667,7 @@ pub(crate) async fn pay_runs_of(
     let Some(days) = outcome.touched else {
         return Ok(Vec::new());
     };
-    if cancel::in_settlement(leave, tx, employee, leave_type, days.0, false).await? {
-        return Err(cancel::settled());
-    }
+    cancel::refuse_settled(leave, tx, employee, leave_type, days.0, false).await?;
     let runs = cancel::runs_of(leave, tx, employee, days, false).await?;
     if closed_by_a_locked_run(leave_type) && cancel::any_locked(&runs) {
         return Err(conflict(

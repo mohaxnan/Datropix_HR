@@ -105,7 +105,8 @@ async fn world() -> World {
     let clock = Arc::new(FakeClock::new(
         Utc.with_ymd_and_hms(2026, 12, 11, 9, 0, 0).unwrap(),
     ));
-    let leave = Leave::new(db.app_user().clone(), clock);
+    let leave = Leave::new(db.app_user().clone(), clock)
+        .with_settlements(Arc::new(leave::demo::NoSettlements));
     let mut w = World {
         db,
         tenant,
@@ -465,20 +466,6 @@ impl attendance::PayrollLocks for NoRuns {
     }
 }
 
-/// Nobody has a final settlement (the real ones are tested in eos).
-struct NoSettlements;
-
-impl leave::cancel::Settlements for NoSettlements {
-    fn sent_to<'a>(
-        &'a self,
-        _: &'a mut db::TenantTx,
-        _: Uuid,
-        _: bool,
-    ) -> leave::cancel::SettledFuture<'a> {
-        Box::pin(async { Ok(None) })
-    }
-}
-
 impl PayRuns for NoRuns {
     fn with_days_of<'a>(
         &'a self,
@@ -657,11 +644,7 @@ async fn a_first_half_takes_the_morning_of_the_shift_and_half_a_day_of_the_balan
     assert_eq!(both.available_x100, before.available_x100 - 100);
 
     // HR takes the first half back: exactly half a day returns.
-    let leave = w
-        .leave
-        .clone()
-        .with_pay_runs(Arc::new(NoRuns))
-        .with_settlements(Arc::new(NoSettlements));
+    let leave = w.leave.clone().with_pay_runs(Arc::new(NoRuns));
     let seen = leave::cancel::preview(&leave, &caller(&w.hr), first.id)
         .await
         .unwrap();

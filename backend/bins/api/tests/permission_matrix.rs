@@ -7914,7 +7914,8 @@ async fn leave_ids(db: &TestDb, tenant: TenantContext, employee_id: Uuid) -> Lea
     let module = leave::Leave::new(
         db.app_user().clone(),
         std::sync::Arc::new(kernel::SystemClock),
-    );
+    )
+    .with_settlements(std::sync::Arc::new(eos::leavers::KnownLeavers));
     let meta = audit::RequestMeta::default();
     let holiday = leave::holidays::create(
         &module,

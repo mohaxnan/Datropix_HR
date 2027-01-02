@@ -177,7 +177,7 @@ pub struct Leave {
     pub approvals: Approvals,
     /// Needed to take an approved leave back; without it [`cancel`] refuses to work.
     pub pay_runs: Option<Arc<dyn cancel::PayRuns>>,
-    /// Needed to change or take back an approved leave; without it both refuse to work.
+    /// Needed to ask for a leave, and to change or take back an approved one; without it all three refuse to work.
     pub settlements: Option<Arc<dyn cancel::Settlements>>,
 }
 
