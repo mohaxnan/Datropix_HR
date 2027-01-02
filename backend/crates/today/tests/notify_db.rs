@@ -301,6 +301,55 @@ async fn the_scan_tells_hr_the_direct_manager_and_the_employee_once() {
     );
 }
 
+/// T-0299: HR hears of a violation report that waits long, except the HR person it is about, also when he became a user after it
+/// was sent.
+#[tokio::test]
+async fn a_report_that_waits_long_is_not_told_to_the_person_it_is_about() {
+    let w = world().await;
+    let accused = member_with_role(
+        w.db.migrator(),
+        w.db.app_user(),
+        w.tenant,
+        DefaultRole::HrAdmin,
+    )
+    .await;
+    let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+        .await
+        .unwrap();
+    sqlx::query(
+        "WITH e AS (INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+                      family_name_en, nationality, gender, hire_date, legal_entity_id, membership_id) \
+                    SELECT $1, 'HR2', 'موظف', 'تجريبي', 'Synthetic', 'Officer', 'SAU', 'MALE', DATE '2019-01-01', id, $3 \
+                    FROM legal_entities WHERE tenant_id = $1 LIMIT 1 RETURNING id), \
+              ty AS (INSERT INTO approval_request_types (tenant_id, code, name_ar, name_en) \
+                     VALUES ($1, 'violation_report', 'بلاغ', 'Report') RETURNING tenant_id, id) \
+         INSERT INTO approval_requests (tenant_id, request_type_id, requester_membership_id, subject_ref, \
+           chain_id, chain_version, steps, current_step, assignee_role_code, submitted_at) \
+         SELECT ty.tenant_id, ty.id, $2, e.id, gen_random_uuid(), 1, '[]', 1, 'hr_admin', TIMESTAMPTZ '2026-12-07 08:00Z' \
+         FROM ty, e",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(w.manager.membership_id)
+    .bind(accused.membership_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    scan(&w, now()).await;
+    let told = async |who: &Principal| {
+        let mut codes: Vec<String> = inbox(&w, who)
+            .await
+            .into_iter()
+            .filter(|n| n.kind == NotificationKind::ApprovalPendingLong)
+            .filter_map(|n| n.params.request_type_code)
+            .collect();
+        codes.sort_unstable();
+        codes
+    };
+    assert_eq!(told(&w.hr).await, ["leave_annual", "violation_report"]);
+    assert_eq!(told(&accused).await, ["leave_annual"]);
+}
+
 #[tokio::test]
 async fn the_lead_days_are_the_company_setting() {
     let w = world().await;

@@ -98,12 +98,15 @@ pub struct AuditFilter {
     pub to: Option<Timestamp>,
 }
 
-/// One page of the tenant's audit log, newest first. Needs [`AUDIT_READ`].
+/// One page of the tenant's audit log, newest first. Needs [`AUDIT_READ`]. Every event about one of the records `hidden`, or
+/// that names one in its data, is left out as if it did not exist: the log remembers it for everybody else. Which records the
+/// reader must not know of is not known here, so the api asks `approvals::audit_view`, never this.
 pub async fn list(
     database: &Database,
     caller: &Caller<'_>,
     filter: &AuditFilter,
     page: &PageRequest,
+    hidden: &[Uuid],
 ) -> Result<AuditEventPage, AppError> {
     validate(filter)?;
     let after = page.cursor.as_deref().map(decode_cursor).transpose()?;
@@ -124,6 +127,10 @@ pub async fn list(
            AND ($6::timestamptz IS NULL OR occurred_at >= $6) \
            AND ($7::timestamptz IS NULL OR occurred_at < $7) \
            AND ($8::timestamptz IS NULL OR (occurred_at, id) < ($8, $9)) \
+           AND (cardinality($11::uuid[]) = 0 OR NOT ( \
+                COALESCE(entity_id = ANY($11), false) \
+                OR EXISTS (SELECT 1 FROM unnest($11::uuid[]) AS h (id) \
+                           WHERE position(h.id::text IN concat(before_data::text, after_data::text)) > 0))) \
          ORDER BY occurred_at DESC, id DESC \
          LIMIT $10",
     )
@@ -137,6 +144,7 @@ pub async fn list(
     .bind(after.map(|(at, _)| at))
     .bind(after.map(|(_, id)| id))
     .bind(i64::from(page.limit) + 1)
+    .bind(hidden)
     .fetch_all(&mut *tx)
     .await
     .map_err(read_failed)?;

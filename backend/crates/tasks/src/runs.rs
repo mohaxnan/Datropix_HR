@@ -308,9 +308,8 @@ pub async fn list(
         .await?;
     caller.require(&mut tx, RULE_MANAGE).await?;
     let me = caller.principal.membership_id;
-    let mut refs = vec![me];
-    refs.extend(people::directory::employee_of_membership(&mut tx, me).await?);
-    let untold = approvals::requests::untold_about(&mut tx, &refs).await?;
+    let org = people::directory::PeopleDirectory;
+    let untold = approvals::requests::untold_about(&mut tx, &org, me).await?;
     type RunRow = (
         Uuid,
         Uuid,

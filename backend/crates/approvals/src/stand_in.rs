@@ -252,6 +252,9 @@ async fn open(
         return Err(AppError::not_found());
     }
     let me = caller.principal.membership_id;
+    if request.requester != me && crate::requests::untold_subject(engine, tx, &request, me).await? {
+        return Err(AppError::not_found());
+    }
     if is_party(engine, tx, &request, me).await? {
         return Err(AppError {
             code: ErrorCode::Forbidden,

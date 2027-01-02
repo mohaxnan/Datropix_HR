@@ -151,6 +151,7 @@ impl World {
                 condition: None,
                 steps,
                 active: true,
+                after_actions: None,
             },
         )
         .await
