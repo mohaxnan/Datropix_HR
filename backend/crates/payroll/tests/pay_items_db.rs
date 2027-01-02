@@ -1094,15 +1094,21 @@ async fn with_housing(w: &World, who: Uuid, on: CivilDate, housing: i64) -> Resu
 #[tokio::test]
 async fn an_item_the_release_before_put_back_is_switched_off_and_not_removed() {
     let w = world().await;
-    for (kind, code, table) in [
-        (Allowance, "PAY_READY_MOBILE", "payroll_allowances"),
-        (Addition, "BONUS", "payroll_ready_entry_types"),
+    for (kind, code, switched_on) in [
+        (
+            Allowance,
+            "PAY_READY_MOBILE",
+            "UPDATE payroll_allowances SET stopped_at = NULL WHERE tenant_id = $1 AND code = $2",
+        ),
+        (
+            Addition,
+            "BONUS",
+            "UPDATE payroll_ready_entry_types SET stopped_at = NULL WHERE tenant_id = $1 AND code = $2",
+        ),
     ] {
         delete(&w, &read(&w, kind, code).await).await.unwrap();
         let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
-        let sql =
-            format!("UPDATE {table} SET stopped_at = NULL WHERE tenant_id = $1 AND code = $2");
-        sqlx::query(sqlx::AssertSqlSafe(sql))
+        sqlx::query(switched_on)
             .bind(w.tenant.tenant_id.as_uuid())
             .bind(code)
             .execute(&mut *tx)
