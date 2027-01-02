@@ -1161,7 +1161,7 @@ For the web: `salary_change.outside_run` of a correction, `paid_differs` and `ou
 | Question | Rule | |
 |---|---|---|
 | Who | joined in a month whose run is locked, without a payslip there, and in the open run now | S |
-| How far back | one month | P |
+| How far back | joined at most twelve months before the run; each locked month until his first payslip | P |
 | Who decides | the run proposes; HR says yes, or "paid otherwise" with a reason | P |
 | The amount | what that run would have paid: its day rules, his days and pay, its kept formulas | S/P |
 | Attendance | the days of a confirmed sheet count; without one nothing is taken off, and it is said | P |
@@ -1169,7 +1169,7 @@ For the web: `salary_change.outside_run` of a correction, `paid_differs` and `ou
 | Social insurance | as in (c) | P |
 | Loans, penalties, limits | none | P |
 | Lines | as `joiner_difference` says | S |
-| How often | once per person and month | P |
+| How often | once per person and month; undecided, it comes back in the next run | P |
 | He left, or another entity | as in (c) | P |
 
 **(e) What a raise inside the month was, on the payslip (branch `task/T-0280-s7h-who-changed-the-salary-server`, on #1086, no migration).**
