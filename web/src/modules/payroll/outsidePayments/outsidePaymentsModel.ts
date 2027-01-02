@@ -20,7 +20,8 @@ const REASON = { min: 10, max: 300 } as const;
 const EARLIEST_DAYS = 366;
 
 export const keyOfItem = (item: Pick<OutsidePaymentItem, 'code'> & { employee: { employee_id: string } }) => `${item.employee.employee_id}:${item.code}`;
-export const sumOfItems = (items: readonly OutsidePaymentItem[]) => items.reduce((sum, { amount }) => sum + amount, 0);
+/** What is or was to be paid: an amount below zero is paid to nobody and lowers nothing (q1047-7). */
+export const sumOfItems = (items: readonly OutsidePaymentItem[]) => items.reduce((sum, { amount }) => sum + Math.max(0, amount), 0);
 export const mayOn = (item: OutsidePaymentItem, action: Schemas['OutsidePaymentAction']) => item.allowed_actions.includes(action);
 
 export const OUTSIDE_TABS = ['due', 'paid', 'none', 'all'] as const;

@@ -138,6 +138,8 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     const claim = { code: 'ADD_READY_EXPENSE_CLAIM', name_ar: 'مطالبة مالية', name_en: 'Expense claim' };
     if (slips[1]) slips[1].facts.outside_run = [{ ...trip, amount: 1_200_00 }];
     if (slips[2]) slips[2].facts.outside_run = [{ ...trip, amount: 850_00 }, { ...claim, amount: 320_00 }];
+    // Somebody got more overtime by hand than is right now: nothing to pay (q1047-7).
+    if (slips[3]) slips[3].facts.outside_run = [{ code: 'ATTENDANCE_DIFFERENCE_2026_11', name_ar: 'فرق العمل الإضافي نوفمبر 2026', name_en: 'Overtime difference, November 2026', amount: -90_00 }];
     if (slips[1]) recordByColleague(payroll, run, slips[1].employee_id, trip.code, 1_200_00, run.period_end);
   }
   paidWith?.();

@@ -113,6 +113,7 @@ function changesOf(entry: RunEntry, next: RunEntryInput, valueOnly: boolean): Om
 type Employees = Parameters<typeof EmployeeSelect>[0]['employees'];
 
 /** What a form may say of the net: the amount enters it, stays outside it, moves between the two, or nobody knows yet. */
+/** UNKNOWN: the server has not said how the item is paid, so nothing is said of the net (q1063-5). */
 export type EntryPays = 'RUN' | 'OUTSIDE' | 'MOVES' | 'UNKNOWN';
 
 /**
@@ -263,7 +264,7 @@ export function EntryDialog({
   const way = !ways ? kept : ([values.way, had].find((one) => one && wayOptions.includes(one)) ?? ways.default);
   // Work days are always in the run; while the ways cannot be read an entry keeps its own on the server.
   const paidBy = asksWay ? (way ?? had) : 'IN_RUN';
-  const pays: EntryPays = !paidBy ? (waysFailed ? 'UNKNOWN' : 'RUN') : editing && paidBy !== (editing.payment_way ?? 'IN_RUN') ? 'MOVES' : paidBy === 'OUTSIDE_RUN' ? 'OUTSIDE' : 'RUN';
+  const pays: EntryPays = !paidBy ? 'UNKNOWN' : editing && paidBy !== (editing.payment_way ?? 'IN_RUN') ? 'MOVES' : paidBy === 'OUTSIDE_RUN' ? 'OUTSIDE' : 'RUN';
   // The English name is only useful beside a new Arabic one; a hidden field is never sent.
   const asksEnglish = !overtime && !inDays && !code && /\p{Script=Arabic}/u.test(values.name);
 
@@ -820,6 +821,11 @@ export function EntryDialog({
                 {amount !== null && !overtime ? <RiyalText>{t('many.total', { amount: formatSar(amount * group.length) })}</RiyalText> : null}
               </p>
             ) : null}
+          </InlineMessage>
+        ) : preview && waysFailed ? (
+          // A drawer repeats nothing it shows already, but that the way is not known is said there as well (q1063-1).
+          <InlineMessage tone="info">
+            <RiyalText>{preview}</RiyalText>
           </InlineMessage>
         ) : null}
         {twice.length > 0 && !saved ? (

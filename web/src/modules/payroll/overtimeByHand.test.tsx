@@ -12,6 +12,7 @@ import { monthOf } from '@/modules/leave/leaveModel';
 import { renderScreen } from '@/test/fakeApi';
 import { allByHand, unitOf } from './correctionModel';
 import { CorrectPayslipPage } from './CorrectPayslipPage';
+import { EntryDialog } from './EntryDialog';
 import { AttendanceFacts } from './AttendanceFacts';
 import { lineSource } from './lineSource';
 import { OutsideApart, OutsideRunSection } from './OutsideRun';
@@ -124,6 +125,29 @@ describe('the way in the form of hours', () => {
     await user.click(form.getByRole('button', { name: /^(إضافة|حفظ|احفظ)/ }));
     await waitFor(() => expect(api.sent).toHaveLength(1));
     expect(api.sent[0]).not.toHaveProperty('payment_way');
+  });
+
+  it('the drawer of the table says it as well (q1063-1)', async () => {
+    const api = setup({ extra: [http.get('*/v1/payroll/attendance-items', down)] });
+    const entry = await api.add(120);
+    const { user } = renderScreen(
+      <EntryDialog drawer item={{ code: 'OVERTIME', label: 'العمل الإضافي', whose: null }} run={api.run} employeeId={api.person.id} existing={[]} editing={entry} fixedKind source="TABLE_CELL" name="x" title={() => 'تعديل'} submitLabel={() => 'احفظ'} onClose={() => {}} />,
+      { client: api.client, permissions: HR },
+    );
+    const hours = await screen.findByLabelText(/^ساعات العمل الإضافي/);
+    await user.clear(hours);
+    await user.type(hours, '3:00');
+    expect(await screen.findByText(/KEPT_TEXT/)).toBeInTheDocument();
+  });
+
+  it('while the ways are on their way nothing is said of the net (q1063-5)', async () => {
+    let answer: (() => void) | undefined;
+    const api = setup({ extra: [http.get('*/v1/payroll/attendance-items', () => new Promise<undefined>((done) => (answer = () => done(undefined))))] });
+    const { form } = await openHours(api);
+    await waitFor(() => expect(answer).toBeDefined());
+    expect(screen.getByRole('dialog').textContent).not.toMatch(/صافي|إلى راتب/);
+    answer!();
+    expect(await form.findByText(/سيُضاف العمل الإضافي .* إلى راتب/)).toBeInTheDocument();
   });
 });
 

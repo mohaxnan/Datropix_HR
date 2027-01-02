@@ -62,7 +62,9 @@ export function ByHandFacts({ item }: { item: OutsidePaymentItem }) {
           ) : null}
         </p>
       ) : null}
-      {item.is_own && item.status !== 'NOTHING_TO_PAY' ? <p>{t('byHand.own')}</p> : null}
+      {item.amount < 0 ? <p>{t('byHand.over')}</p> : null}
+      {/* The account owner may record his own. */}
+      {item.is_own && item.status !== 'NOTHING_TO_PAY' && item.allowed_actions.length === 0 ? <p>{t('byHand.own')}</p> : null}
       {item.taken_back.length > 0 ? (
         <details>
           <summary className="w-fit cursor-pointer rounded-input outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:py-3">{t('byHand.takenBack', { n: item.taken_back.length })}</summary>

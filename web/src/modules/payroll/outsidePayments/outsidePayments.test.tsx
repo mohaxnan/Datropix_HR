@@ -23,6 +23,8 @@ const READ = [PERMISSION.employeeRead, PERMISSION.payrollRunRead];
 const HR = grantedPermissions([...READ, PERMISSION.payrollRunPayOutside]);
 const RECORD = '*/v1/payroll/runs/:id/outside-payments/record';
 const TRIP = { code: 'ADD_READY_BUSINESS_TRIP', name_ar: 'رحلة عمل', name_en: 'Business trip' };
+/** He got more overtime by hand than is right now. */
+const OVER = { code: 'ATTENDANCE_DIFFERENCE_2026_11', name_ar: 'فرق العمل الإضافي نوفمبر 2026', name_en: 'Overtime difference, November 2026' };
 const CLAIM = { code: 'ADD_READY_EXPENSE_CLAIM', name_ar: 'مطالبة مالية', name_en: 'Expense claim' };
 
 /** The last month is locked. Outside it: a trip of the first four, the reader among them, and two claims of the second. */
@@ -33,7 +35,7 @@ function setup(extra: RequestHandler[] = []) {
   const slips = db.payslips.get(run.id)!;
   slips.slice(0, 4).forEach((slip, n) => (slip.facts.outside_run = [{ ...TRIP, amount: (n + 1) * 100_00 }]));
   slips[1]!.facts.outside_run!.push({ ...CLAIM, amount: 30_00 }, { ...CLAIM, amount: 20_00 });
-  slips[3]!.facts.outside_run = [{ ...TRIP, amount: -5_00 }];
+  slips[3]!.facts.outside_run = [{ ...OVER, amount: -5_00 }];
   const nameOf = (n: number) => people.employees.find((one) => one.id === slips[n]!.employee_id)!.full_name_ar;
   const client = createMockApiClient([...extra, ...createPeopleHandlers(people), ...createPayrollHandlers(db)]);
   return { db, run, slips, nameOf, client };
@@ -162,6 +164,32 @@ describe('recording what was paid by hand', () => {
     expect(screen.getByText('تسجيلات أُلغيت (1)')).toBeInTheDocument();
     expect(screen.getByText(/خطأ في اختيار الموظف/)).toBeInTheDocument();
     expect(keptLocked(api.db, api.run)).not.toBe('RUN_PAID_BY_HAND');
+  });
+});
+
+describe('an amount below zero (q1047-7)', () => {
+  it('is nothing to pay: said, without a button, and in no total', async () => {
+    const api = setup();
+    const { user } = open(api);
+    await box(api, 1);
+    await user.click(tab(/^الكل/));
+    const line = screen.getByText(/^لا شيء يُدفع هنا: ما حُسب له يدويًا من قبل زاد على المستحق/).closest('tr')!;
+    expect(line).toHaveTextContent(OVER.name_ar);
+    expect(line).toHaveTextContent('لا مبلغ لدفعه');
+    expect(within(line).queryByRole('button')).toBeNull();
+    expect(within(line).queryByRole('checkbox')).toBeNull();
+    // 100 + 200 + 50 + 300, and not 5 less.
+    expect(screen.getByRole('row', { name: /^مجموع المعروض/ })).toHaveTextContent('650.00');
+    await user.click(tab(/^لا مبلغ لدفعها/));
+    expect(screen.queryByRole('row', { name: /^مجموع المعروض/ })).toBeNull();
+  });
+
+  it('alone in the run: nobody waits, and nothing is called recorded', async () => {
+    const api = setup();
+    api.slips.slice(0, 3).forEach((slip) => delete slip.facts.outside_run);
+    open(api);
+    expect(await screen.findByText('لا مبالغ بانتظار الدفع')).toBeInTheDocument();
+    expect(screen.queryByText('سُجّل دفع كل المبالغ')).toBeNull();
   });
 });
 

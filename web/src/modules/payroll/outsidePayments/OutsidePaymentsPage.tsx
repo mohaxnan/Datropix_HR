@@ -164,6 +164,7 @@ function AmountList({ run, list, onList, onReread }: { run: PayrollRun; list: Ou
       </span>
     </>
   );
+  const empty = tab !== 'due' || list.due.items > 0 ? 'noMatch' : list.paid.items > 0 ? 'dueEmpty' : 'noneDue';
   const caption = t(`byHand.tab.${tab}`);
   const Dialog = open?.step === 'back' ? TakeBackDialog : RecordByHandDialog;
 
@@ -226,7 +227,7 @@ function AmountList({ run, list, onList, onReread }: { run: PayrollRun; list: Ou
         ) : null}
       </div>
       {rows.length === 0 ? (
-        <EmptyState icon={HandCoinsIcon} title={t(tab === 'due' && list.due.items === 0 ? 'byHand.dueEmpty' : 'byHand.noMatch')} />
+        <EmptyState icon={HandCoinsIcon} title={t(`byHand.${empty}`)} description={t(`byHand.${empty}Text`)} />
       ) : wide ? (
         <TableRegion label={caption}>
           <table className="w-full text-sm">
@@ -260,7 +261,7 @@ function AmountList({ run, list, onList, onReread }: { run: PayrollRun; list: Ou
                 </tr>
               ))}
             </tbody>
-            <tfoot className="border-t-2 border-border font-semibold">
+            {rows.some(({ amount }) => amount > 0) ? <tfoot className="border-t-2 border-border font-semibold">
               <tr>
                 {pickable.length > 0 ? <td /> : null}
                 <th scope="row" colSpan={2} className={thClasses}>
@@ -271,7 +272,7 @@ function AmountList({ run, list, onList, onReread }: { run: PayrollRun; list: Ou
                 </td>
                 <td colSpan={2} />
               </tr>
-            </tfoot>
+            </tfoot> : null}
           </table>
         </TableRegion>
       ) : (
