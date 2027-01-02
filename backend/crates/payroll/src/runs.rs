@@ -3379,7 +3379,7 @@ mod tests {
     fn every_problem_of_an_entry_is_reported_at_once() {
         let mut input = entry(EntryKind::Deduction);
         input.code = None;
-        input.name_ar = Some("غياب".to_owned());
+        input.name_ar = Some("تأخير".to_owned());
         input.amount = None;
         let error = check_entry(&input).unwrap_err();
         let found: Vec<_> = error
