@@ -43,6 +43,9 @@ use payroll::open_differences::{
     self, OpenAttendanceDifference, OpenAttendanceDifferencePage, OpenDifferenceFilter,
     OpenDifferenceState,
 };
+use payroll::outside_payments::{
+    self, OutsidePaymentInput, OutsidePaymentStatus, OutsidePaymentTarget,
+};
 use payroll::payslips::{CarryReason, Payslip};
 use payroll::run_attendance::{RunAttendance, RunAttendanceState};
 use payroll::runs::{EntryKind, PayrollRun, PayrollRunInput, RunEntryInput, RunStatus};
@@ -3597,5 +3600,40 @@ async fn overtime_of_the_sheet_goes_the_way_its_run_was_calculated_with() {
         .unwrap();
     let only = seen.differences.iter().map(|one| (one.amount, one.by_hand));
     assert_eq!(only.collect::<Vec<_>>(), [(0, Some(-7_083))]);
+
+    // q1047-7: locked, the amount below zero is listed and is no money to hand over: in no sum, and it cannot be recorded.
+    // December is paid from live attendance here, so it is sent without a sheet.
+    source(&w, "LIVE").await;
+    calculate(&w, december).await;
+    send(&w, december).await.unwrap();
+    approve_and_lock(&w, december).await.unwrap();
+    let listed = outside_payments::list(&w.module, &owner, december)
+        .await
+        .unwrap();
+    let only = listed.items.iter().map(|one| {
+        let actions = one.allowed_actions.len();
+        (one.code.as_str(), one.amount.halalas(), one.status, actions)
+    });
+    assert_eq!(
+        only.collect::<Vec<_>>(),
+        [(DIFFERENCE, -7_083, OutsidePaymentStatus::NothingToPay, 0)]
+    );
+    for sum in [listed.due, listed.paid] {
+        assert_eq!((sum.items, sum.amount.halalas()), (0, 0));
+    }
+    let input = OutsidePaymentInput {
+        items: vec![OutsidePaymentTarget {
+            employee_id: w.extra,
+            code: DIFFERENCE.to_owned(),
+            expected_amount: Money::from_halalas(-7_083),
+        }],
+        paid_on: CivilDate::from_ymd(2026, 12, 1).unwrap(),
+        reference: None,
+        idempotency_key: Uuid::now_v7(),
+    };
+    let error = outside_payments::record(&w.module, &owner, &meta(), december, &input)
+        .await
+        .unwrap_err();
+    assert_eq!(refusal(&error), [("items[0]", "NOTHING_TO_PAY")]);
     w.db.drop_database().await;
 }

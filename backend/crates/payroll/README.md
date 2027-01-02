@@ -455,6 +455,8 @@ way HOUSING is worked out is set here (next section).
 - **One amount** = one person, one code, one run: the sum of that code in `facts.outside_run` of his payslip, whatever it is for. A new kind of amount
   outside the run is covered as soon as it stands there, with a code of its own. People the run leaves out are included.
 - **No record = due.** Only of a LOCKED run; the day of payment may be earlier. No run, payslip or total changes, and the system sends no money.
+- **Below zero** (q1047-7): a later difference of overtime by hand can be negative. He was then paid too much by hand, and NOTHING takes it back by itself: not this
+  run, not a later one, not the end of service. It is listed as NOTHING_TO_PAY, is in no sum and cannot be recorded; the company settles it with him.
 - **Taken back** with a reason: due again, the record stays in the history. A standing record keeps the run locked (409 RUN_PAID_BY_HAND, and a trigger).
 - The right is its own: `payroll.run.pay_outside`, or the role of a pay group with PAY_OUTSIDE. Nobody does it for himself, the account owner excepted.
 - Not built: a list over all months, the employee's own view and the payslip PDF (it says "to be paid by hand", also after it was).
