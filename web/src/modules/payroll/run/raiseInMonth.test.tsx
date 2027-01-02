@@ -23,8 +23,8 @@ import { inPayOrder } from './runPageModel';
 vi.setConfig({ testTimeout: 40_000 });
 
 const permissions = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage]);
-const BASIC = 'فرق الأيام قبل تغيير الراتب: الراتب الأساسي';
-const ALLOWANCES = 'فرق الأيام قبل تغيير الراتب: البدلات';
+const BASIC = 'تسوية زيادة الرواتب بأثر رجعي';
+const ALLOWANCES = 'تسوية زيادة الرواتب بأثر رجعي: البدلات';
 
 /** The second employee has another basic salary, housing and other allowances from the 11th on. */
 function setup(paid: 'WHOLE_MONTH' | 'FROM_ITS_DAY', moved = 100_000, /** And once more, on the 21st. */ again = 0, records?: PayrollDb['salaryRecords']) {
@@ -141,15 +141,15 @@ describe('a raise inside the month, paid from its day', () => {
     const { client, run } = setup('WHOLE_MONTH');
     renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions });
     await table();
-    expect(screen.queryByText(/^فرق الأيام قبل تغيير الراتب/)).toBeNull();
+    expect(screen.queryByText(/^تسوية زيادة الرواتب بأثر رجعي/)).toBeNull();
   });
 
   it('a cut is above zero; the payslip names both lines, in English too', async () => {
     const { client, run, who, slip } = setup('FROM_ITS_DAY', -40_000);
     expect(slip.lines.filter(({ code }) => code.startsWith('SALARY_CHANGE_')).every(({ amount }) => amount > 0)).toBe(true);
     renderScreen(<PayslipPage runId={run.id} employeeId={who} />, { client, permissions, locale: 'en' });
-    expect(await screen.findByRole('row', { name: /^Days before the salary change: basic salary 10 days/ })).toBeInTheDocument();
-    expect(screen.getByRole('row', { name: /^Days before the salary change: Housing/ })).toBeInTheDocument();
+    expect(await screen.findByRole('row', { name: /^Retroactive salary increase adjustment 10 days/ })).toBeInTheDocument();
+    expect(screen.getByRole('row', { name: /^Retroactive salary increase adjustment: Housing/ })).toBeInTheDocument();
   });
 
   it('the payslip says how days and hours are priced, only when it has some', async () => {

@@ -323,13 +323,13 @@
     "duplicate": "This value is already used.",
     "invalid": "This value isn't valid."
   },
-  "beforeJoining": "Days before joining: {{name}}",
-  "onLeave": "Annual leave: {{name}}",
+  "beforeJoining": "New joiner proration: {{name}}",
+  "onLeave": "Overlapping leave allowances: {{name}}",
   "line": {
-    "JOINER_DIFFERENCE_BASIC": "Days before joining: basic salary",
-    "JOINER_DIFFERENCE_ALLOWANCE": "Days before joining: allowances",
-    "PAID_LEAVE_BASIC": "Annual leave: basic salary",
-    "PAID_LEAVE_ALLOWANCE": "Annual leave: allowances",
+    "JOINER_DIFFERENCE_BASIC": "New joiner proration",
+    "JOINER_DIFFERENCE_ALLOWANCE": "New joiner proration: allowances",
+    "PAID_LEAVE_BASIC": "Leave salary adjustment",
+    "PAID_LEAVE_ALLOWANCE": "Overlapping leave allowances",
     "WORK_DAYS_ADDED": "Work days added",
     "WORK_DAYS_DEDUCTED": "Work days deducted",
     "CORRECTION_ADDED": "Correction of an earlier payslip",
@@ -381,9 +381,9 @@
     "ADD_READY_TRIP_EXPENSES": "Business trip expenses",
     "ADD_READY_BUSINESS_TRIP": "Business trip",
     "ADD_READY_EXPENSE_CLAIM": "Expense claim",
-    "SALARY_CHANGE_BASIC": "Days before the salary change: basic salary",
-    "SALARY_CHANGE_ALLOWANCE": "Days before the salary change: allowances",
-    "EARLIER_MONTH_PAY": "Pay of an earlier month"
+    "SALARY_CHANGE_BASIC": "Retroactive salary increase adjustment",
+    "SALARY_CHANGE_ALLOWANCE": "Retroactive salary increase adjustment: allowances",
+    "EARLIER_MONTH_PAY": "New joiner back pay"
   },
   "pay": {
     "contractTitle": "Contract components",
@@ -6072,7 +6072,8 @@
       "calendar": "(The earlier monthly amount − the new one) × the days before the change ÷ the days of the month.",
       "thirty": "(The earlier monthly amount − the new one) × the days before the change ÷ 30.",
       "formula": "For an allowance worked out by a formula: the difference between what the formula gives for those days with each of the two salaries."
-    }
+    },
+    "earlierMonth": "Pay of a month in which the employee had joined but whose run was locked before they were entered. It is paid with this run and is no part of the salary of this month."
   },
   "formula": {
     "label": "Formula",
@@ -6384,7 +6385,7 @@
       "list": "Nothing was saved, and the list could not be read again. Reload the page before you record anything else."
     }
   },
-  "beforeChange": "Days before the salary change: {{name}}",
+  "beforeChange": "Retroactive salary increase adjustment: {{name}}",
   "changeNote": "The salary changed inside the month: days and minutes taken off are taken from the days of the lower pay first, overtime is paid at the days that give the most for an hour, and work days added are paid at the higher pay.",
   "lateJoiners": {
     "title": "Months since joining that were not paid",
