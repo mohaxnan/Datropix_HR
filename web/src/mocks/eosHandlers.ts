@@ -39,6 +39,7 @@ import { leaves, onUnpaidPayslip } from './loansRules';
 import { MOCK_ME } from './approvalsHandlers';
 import { type FilesDb, fileCounts } from './filesHandlers';
 import { ENTRY_TYPES } from '@/modules/payroll/payrollModel';
+import { type OpenLeave, holdsBalance } from '@/modules/eos/leaves/openLeavesModel';
 import { type MockMonths, answerMonth, monthsOf, monthsStop, releaseMonths } from './earlierMonthsMock';
 import { printedName } from './entryNames';
 import { type MockSheet, createSettlementSheetHandlers, sheetOf, sheetStops, sheetWarnings } from './settlementSheetMock';
@@ -114,6 +115,10 @@ export interface EosDb {
   owner: boolean;
   /** What was done by hand, per settlement (T-0290 S-G): additions and deductions, remarks, and every edit of an amount. */
   /** Approved trips and tickets that no run pays, per settlement (0181). */
+  /** Leaves that are not final yet, by settlement (T-0153). */
+  openLeaves?: Map<string, OpenLeave[]>;
+  /** Settlements whose leave balance moved since they were calculated. */
+  leaveMoved?: Set<string>;
   unpaid?: Map<string, { trips: NonNullable<Settlement['unpaid_trips']>['trips']; tickets: NonNullable<Settlement['unpaid_tickets']>['tickets'] }>;
   byHand: Map<string, { entries: SettlementEntry[]; remarks: SettlementRemark[]; edits: SettlementAmountChange[] }>;
   /** An item of the settlement that an unlocked run has as well, by its code. */
@@ -161,6 +166,7 @@ export function decideSettlement(db: EosDb, id: string, outcome: 'APPROVED' | 'R
   const changed = now.length !== frozen.length || now.some((item) => !frozen.includes(item));
   if (outcome === 'APPROVED' && changed) Object.assign(settlement, toDraft, { warnings: [...settlement.warnings, 'CUSTODY_CHANGED'] });
   else if (outcome === 'APPROVED' && wageChanged(db, settlement)) Object.assign(settlement, toDraft, { warnings: [...settlement.warnings, 'WAGE_CHANGED'] });
+  else if (outcome === 'APPROVED' && db.leaveMoved?.has(id)) Object.assign(settlement, toDraft, { warnings: [...settlement.warnings, 'LEAVE_BALANCE_CHANGED'] });
   else if (outcome === 'APPROVED') Object.assign(settlement, { status: 'CONFIRMED', confirmed_at: T0 });
   else Object.assign(settlement, toDraft);
 }
@@ -254,30 +260,34 @@ function searched(db: EosDb, query: URLSearchParams): Settlement[] | Response {
 
 /**
  * The answer of a change: what is worked out only when a settlement is read on its own is empty in it. That of sending (`sent`) names
- * the months, which it had to look at, and never what the last days say.
+ * the months, which it had to look at, and never what the last days say. `leaves`: creating and recalculating name the open leaves too.
  */
-function asAnswered(db: EosDb, settlement: Settlement, sent = false): Settlement {
-  const codes = [...sheetWarnings(db, settlement), ...(sent ? [] : [...monthsOf(db, settlement).codes, 'BUSINESS_TRIPS_UNPAID', 'FLIGHT_TICKETS_UNPAID'])];
+function asAnswered(db: EosDb, settlement: Settlement, sent = false, leaves = sent): Settlement {
+  const codes = [...sheetWarnings(db, settlement), ...(leaves ? [] : ['LEAVE_WAITING']), ...(sent ? [] : [...monthsOf(db, settlement).codes, 'BUSINESS_TRIPS_UNPAID', 'FLIGHT_TICKETS_UNPAID'])];
   const read = asRead(db, settlement);
-  return { ...read, ...(sent ? {} : { owed_months: [], answered_months: [], unpaid_trips: null, unpaid_tickets: null }), attendance_sheet: { state: read.attendance_sheet!.state, changed: false }, warnings: read.warnings.filter((code) => !codes.includes(code)) };
+  return { ...read, ...(leaves ? {} : { open_leaves: [] }), ...(sent ? {} : { owed_months: [], answered_months: [], unpaid_trips: null, unpaid_tickets: null }), attendance_sheet: { state: read.attendance_sheet!.state, changed: false }, warnings: read.warnings.filter((code) => !codes.includes(code)) };
 }
 
 /** One settlement as it is read: with WAGE_CHANGED while it is not confirmed. The list does not say it. */
 function asRead(db: EosDb, settlement: Settlement): Settlement {
   const open = settlement.status === 'DRAFT' || settlement.status === 'PENDING_APPROVAL';
   const { codes, ...months } = monthsOf(db, settlement);
+  const leaves = settlement.status === 'CANCELLED' ? [] : (db.openLeaves?.get(settlement.id) ?? []);
   const read = {
     ...common(db, settlement),
     ...months,
-    warnings: [...settlement.warnings, ...codes, ...sheetWarnings(db, settlement)],
+    open_leaves: leaves,
+    warnings: [...settlement.warnings, ...codes, ...sheetWarnings(db, settlement), ...(leaves.length > 0 ? ['LEAVE_WAITING'] : [])],
     entries: settlement.entries?.map((entry) => ({ ...entry, ...fileCounts(db.files ?? undefined, 'eos_settlement_entry', entry.id) })),
     remarks: settlement.remarks?.map((remark) => ({ ...remark, ...fileCounts(db.files ?? undefined, 'eos_settlement_remark', remark.id) })),
   };
+  if (open && !settlement.warnings.includes('LEAVE_BALANCE_CHANGED') && db.leaveMoved?.has(settlement.id)) read.warnings.push('LEAVE_BALANCE_CHANGED');
   return open && !settlement.warnings.includes('WAGE_CHANGED') && wageChanged(db, settlement) ? { ...read, warnings: [...read.warnings, 'WAGE_CHANGED'] } : read;
 }
 
 function compute(db: EosDb, input: Pick<SettlementInput, 'employee_id' | 'termination_type' | 'last_working_day'>, settlementId?: string) {
   const { index, employee } = employeeOf(db, input.employee_id);
+  if (settlementId) db.leaveMoved?.delete(settlementId);
   if (!employee) throw new Invalid([{ field: 'employee_id', code: 'NOT_FOUND' }]);
   if (!ALL_TERMINATION_TYPES.includes(input.termination_type)) throw new Invalid([{ field: 'termination_type', code: 'INVALID_VALUE' }]);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.last_working_day ?? '')) throw new Invalid([{ field: 'last_working_day', code: 'INVALID_FORMAT' }]);
@@ -550,7 +560,7 @@ export function createEosHandlers(db: EosDb): RequestHandler[] {
           return error(409, 'CONFLICT', [{ field: 'employee_id', code: 'OPEN_SETTLEMENT' }]);
         }
         const settlement = stored(db, input, calculated);
-        return HttpResponse.json(asAnswered(db, settlement), { status: 201 });
+        return HttpResponse.json(asAnswered(db, settlement, false, true), { status: 201 });
       });
     }),
     http.get('*/v1/eos/settlements/:id/document', ({ params }) => {
@@ -595,7 +605,7 @@ export function createEosHandlers(db: EosDb): RequestHandler[] {
         };
         Object.assign(settlement, terms, compute(db, terms, settlement.id), { calculated_at: new Date().toISOString() });
         db.outdatedConfirmation.delete(settlement.id);
-        return HttpResponse.json(asAnswered(db, settlement));
+        return HttpResponse.json(asAnswered(db, settlement, false, true));
       });
     }),
     http.put('*/v1/eos/settlements/:id/custody', async ({ params, request }) => {
@@ -657,8 +667,10 @@ export function createEosHandlers(db: EosDb): RequestHandler[] {
       Object.assign(settlement, compute(db, settlement, settlement.id), { calculated_at: new Date().toISOString() });
       return HttpResponse.json(asAnswered(db, settlement));
     }),
-    http.post('*/v1/eos/settlements/:id/submit', ({ params }) => {
+    http.post('*/v1/eos/settlements/:id/submit', async ({ params, request }) => {
       const settlement = find(String(params.id));
+      const text = await request.text();
+      const seen = text ? ((JSON.parse(text) as { seen_open_leaves?: string[] } | null)?.seen_open_leaves ?? []) : [];
       if (!settlement) return error(404, 'NOT_FOUND');
       if (settlement.status !== 'DRAFT') return notDraft();
       if (own(settlement)) return refuseOwn();
@@ -688,6 +700,10 @@ export function createEosHandlers(db: EosDb): RequestHandler[] {
       if (db.outdatedConfirmation.has(settlement.id)) return error(409, 'CONFLICT', [{ field: 'exit_lines', code: 'CONFIRMATION_OUTDATED' }]);
       const owed = monthsStop(db, settlement, 'send');
       if (owed.length > 0) return error(409, 'CONFLICT', owed);
+      const leaves = db.openLeaves?.get(settlement.id) ?? [];
+      if (leaves.some(({ decided }) => decided)) return conflict('open_leaves', 'LEAVE_NOT_APPLIED');
+      if (holdsBalance(leaves)) return conflict('open_leaves', 'OPEN_LEAVES_HOLD_BALANCE');
+      if (leaves.some(({ id }) => !seen.includes(id))) return conflict('open_leaves', 'OPEN_LEAVES_UNSEEN');
       const sheet = sheetStops(db, settlement);
       if (sheet) return conflict('attendance_sheet', sheet);
       db.frozen.set(settlement.id, outstandingCustody(db, settlement.employee_id).map((item) => item.id));

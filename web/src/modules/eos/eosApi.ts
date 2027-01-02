@@ -40,9 +40,10 @@ export const eosApi = {
     client.PUT('/v1/eos/settlements/{settlement_id}/exit-lines', { params: one(id), body }),
   /**
    * DRAFT → PENDING_APPROVAL (recalculated in the same step; a person confirms it in the approvals
-   * inbox). 409 `custody: CUSTODY_OUTSTANDING` while an item is neither charged nor waived.
+   * inbox). 409 `custody: CUSTODY_OUTSTANDING` while an item is neither charged nor waived. `seen`: the open leaves that
+   * were on the screen when it was confirmed.
    */
-  submit: (client: ApiClient, id: string) => client.POST('/v1/eos/settlements/{settlement_id}/submit', { params: one(id) }),
+  submit: (client: ApiClient, id: string, seen: string[] = []) => client.POST('/v1/eos/settlements/{settlement_id}/submit', { params: one(id), body: { seen_open_leaves: seen } }),
   /** The last days to review before it is sent. Also for who decides them and may not read the settlement. */
   attendance: (client: ApiClient, id: string) => client.GET('/v1/eos/settlements/{settlement_id}/attendance-sheet', { params: one(id) }),
   /** One step of that review; `daysKey` names the days that were shown. Every step answers how it stands now. */

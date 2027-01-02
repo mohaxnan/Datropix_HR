@@ -161,7 +161,10 @@
     "LATE_UNPAID_LEAVE": "Leave of this employee, unpaid, paid or sick leave, changed after the runs of its months were locked. If there is a difference, it is not in this net amount.",
     "BUSINESS_TRIPS_NO_AMOUNT": "This employee has an approved business trip without an amount, so nobody pays it until HR types its amount on the trip itself.",
     "FLIGHT_TICKETS_UNPAID": "This employee has approved flight tickets that no payroll run pays. This settlement does not count them by itself.",
-    "FLIGHT_TICKET_BY_HAND": "The employee may be paid twice for flight tickets, for one of these reasons: the settlement has an addition for them and a payroll run also carries tickets, or the addition is more than the tickets that are not paid yet, or an amount for them was typed by hand in the run of a month that this settlement pays. Check that nothing is paid twice. A run that was never locked drops the tickets when it is calculated again."
+    "FLIGHT_TICKET_BY_HAND": "The employee may be paid twice for flight tickets, for one of these reasons: the settlement has an addition for them and a payroll run also carries tickets, or the addition is more than the tickets that are not paid yet, or an amount for them was typed by hand in the run of a month that this settlement pays. Check that nothing is paid twice. A run that was never locked drops the tickets when it is calculated again.",
+    "LEAVE_WAITING": "This employee has a leave, or a change of an approved leave, that is not final yet.",
+    "LEAVE_BALANCE_CHANGED": "The employee's annual leave balance on the last working day is not the one this settlement was calculated with. Recalculate, check the leave amount, then send it for approval.",
+    "leaveBalanceSent": "The employee's annual leave balance on the last working day is not the one this settlement was calculated with. If it is approved, it goes back to draft and is not confirmed, so that it is recalculated and sent again."
   },
   "custody": {
     "title": "Unreturned custody",
@@ -1695,7 +1698,7 @@
       "choose": "The settlement was not sent: a day changed after somebody chose what happens with its difference. Choose again, then send it.",
       "ATTENDANCE_CHOICE_OUTDATED": "The settlement was not sent: a day changed after somebody chose what happens with its difference. Recalculate to see which day it is, then choose again.",
       "ATTENDANCE_LINES_CHANGED": "The settlement was not sent: more is now deducted for attendance differences than at the last calculation. Recalculate, check the days, then send it.",
-      "PAYROLL_BUSY": "The settlement was not sent: a payroll run of this employee is being processed. Wait a moment, then send it again."
+      "PAYROLL_BUSY": "The settlement was not sent: a payroll run or a leave of this employee is being processed. Wait a moment, then send it again."
     },
     "waiting": "Overtime nobody accepted: {{time}}."
   },
@@ -1780,5 +1783,39 @@
     "runClosedPay": "The payroll run of a salary month in this settlement was sent or locked after the settlement was sent, so the month was not calculated again. Before you pay, check whether the salary, leave or attendance of that month changed since.",
     "runClosedWays": "There are two ways out: HR returns or reopens that run and then recalculates the settlement, or you leave the month out with a reason and add the salary by hand under \"Additions and deductions\".",
     "leftOutClosed": "This settlement does not calculate it, and its run was sent or locked without the employee. The salary is paid only if it is added by hand under \"Additions and deductions\", or if the run is returned or reopened to include the employee."
+  },
+  "openLeaves": {
+    "kind": {
+      "LEAVE": "Leave request",
+      "CANCEL": "Request to cancel an approved leave",
+      "EARLY_RETURN": "Request to return early from an approved leave",
+      "EXTEND": "Request to extend an approved leave"
+    },
+    "dates": "{{from}} to {{to}}",
+    "days": "Days: {{n}}",
+    "adds": "Days it adds: {{n}}",
+    "takes": "Days it takes off the leave: {{n}}",
+    "held": "Days of the annual leave balance that are not in the balance of this settlement now: {{n}}. They are neither taken nor lost; what becomes of them is known once this is decided.",
+    "notHeld": "The annual leave balance in this settlement is not lower because of it.",
+    "decided": "It is decided and is being applied now; the result does not show here yet.",
+    "open": "Open the request",
+    "next": {
+      "HOLDS": "The settlement is not sent before whatever makes the leave balance lower here is decided, approved or refused. Then recalculate and send it.",
+      "DRAFT": "The settlement can be sent before it is decided, but after that it can only be refused. If it should be approved, have that done before you send.",
+      "SENT": "The settlement was sent, so it can only be refused now."
+    },
+    "send": {
+      "title": "Leaves that are still open",
+      "hint": "This employee has the following, and it is not final yet. If you send the settlement now, it can only be refused afterwards.",
+      "late": "The settlement was not sent: a leave is still open that you had not been shown. Check the list before you choose.",
+      "confirm": "Send with these open",
+      "close": "Close"
+    },
+    "notSent": {
+      "OPEN_LEAVES_HOLD_BALANCE": "The settlement was not sent: its leave balance is lower because of a leave that is still open. That has to be decided first.",
+      "LEAVE_NOT_APPLIED": "The settlement was not sent: a leave of the employee was decided a moment ago and is being applied. Wait a moment, recalculate, check the leave balance, then send it.",
+      "gone": "The settlement was not sent: the employee had an open leave, and it is not open any more. Recalculate, check the leave balance, then send it.",
+      "unread": "The settlement was not sent: the employee has an open leave, and it could not be read. Reload the page to see it, then send the settlement again."
+    }
   }
 }

@@ -43,6 +43,8 @@ import { EarlierMonthsSection } from './months/EarlierMonthsSection';
 import { Receipt } from './salary/SalaryLines';
 import { SalarySection } from './salary/SalarySection';
 import { isPayrollBusy, isStuck, salaryStop } from './salary/salaryModel';
+import { SendDialog } from './leaves/OpenLeaves';
+import { holdsBalance, leaveStop, openLeavesOf } from './leaves/openLeavesModel';
 import { additionsOf, monthStop, paidBy, stoppedByMonth } from './months/monthsModel';
 import { EosBreakdown, SettlementStatusBadge, useServiceText } from './eosUi';
 import { EOS_PATHS } from './paths';
@@ -122,6 +124,9 @@ function SettlementView({
   const [monthBlocked, setMonthBlocked] = useState(false);
   const [differencesBlocked, setDifferencesBlocked] = useState<ReturnType<typeof differenceStop>>(null);
   const [salaryBlocked, setSalaryBlocked] = useState<ReturnType<typeof salaryStop>>(null);
+  const [leaveBlocked, setLeaveBlocked] = useState<'LEAVE_NOT_APPLIED' | 'OPEN_LEAVES_HOLD_BALANCE' | 'gone' | 'unread' | null>(null);
+  /** The last try was refused because of a leave that was not shown: the dialog opens again with it. */
+  const [lateLeave, setLateLeave] = useState(false);
   const salaryHeading = useRef<HTMLHeadingElement | null>(null);
   const differencesHeading = useRef<HTMLHeadingElement | null>(null);
   const monthsHeading = useRef<HTMLHeadingElement | null>(null);
@@ -163,7 +168,7 @@ function SettlementView({
   }
 
   /** The last word before it is sent: nothing can be changed while it is being approved. */
-  function askToSend() {
+  async function askToSend() {
     setNotice(null);
     setExitNotice(null);
     if (exitDirty) {
@@ -173,10 +178,24 @@ function SettlementView({
       return;
     }
     setExitBlocked(null);
+    setLeaveBlocked(null);
+    setLateLeave(false);
+    if (holdsBalance(openLeavesOf(s))) {
+      // It may have been decided since this page was read.
+      setBusy(true);
+      const fresh = await callApi(() => eosApi.get(client, s.id));
+      setBusy(false);
+      if (fresh.ok) onRead(fresh.data);
+      if (fresh.ok && openLeavesOf(fresh.data).length === 0) {
+        setLeaveBlocked('gone');
+        return;
+      }
+    }
     setDialog('send');
   }
 
-  async function submit() {
+  /** `seen`: the open leaves the dialog named. */
+  async function submit(seen: string[]) {
     setDialog(null);
     setBusy(true);
     setFailure(null);
@@ -190,7 +209,8 @@ function SettlementView({
     setDifferencesBlocked(null);
     setSalaryBlocked(null);
     setEditBlocked(false);
-    const outcome = await callApi(() => eosApi.submit(client, s.id));
+    setLeaveBlocked(null);
+    const outcome = await callApi(() => eosApi.submit(client, s.id, seen));
     if (outcome.ok) {
       setBusy(false);
       onChanged(outcome.data);
@@ -213,6 +233,21 @@ function SettlementView({
       if (fresh.ok) onRead(fresh.data);
       setMonthBlocked(true);
       requestAnimationFrame(() => jumpTo(monthsHeading));
+      return;
+    }
+    const leave = leaveStop(outcome.failure);
+    if (leave) {
+      // Which leaves are open changed since they were shown.
+      const fresh = await callApi(() => eosApi.get(client, s.id));
+      setBusy(false);
+      if (fresh.ok) onRead(fresh.data);
+      if (leave !== 'OPEN_LEAVES_UNSEEN') setLeaveBlocked(leave);
+      else if (!fresh.ok) setLeaveBlocked('unread');
+      else if (openLeavesOf(fresh.data).length === 0) setLeaveBlocked('gone');
+      else {
+        setLateLeave(true);
+        setDialog('send');
+      }
       return;
     }
     setBusy(false);
@@ -269,6 +304,7 @@ function SettlementView({
     setEditBlocked(false);
     setDifferencesBlocked(null);
     setSalaryBlocked(null);
+    setLeaveBlocked(null);
     setConfirmationOutdated(false);
   }
 
@@ -319,7 +355,7 @@ function SettlementView({
               {t('detail.print')}
             </Button>
             {actions.includes('submit') ? (
-              <Button type="button" disabled={busy} onClick={askToSend}>
+              <Button type="button" disabled={busy} onClick={() => void askToSend()}>
                 <SendIcon aria-hidden="true" />
                 {busy ? t('detail.submitting') : t('detail.submit')}
               </Button>
@@ -401,6 +437,11 @@ function SettlementView({
             <button type="button" className="mt-1 inline-flex min-h-11 items-center underline underline-offset-4" onClick={() => jumpTo(salaryHeading)}>
               {t('salary.goTo')}
             </button>
+          </InlineMessage>
+        ) : null}
+        {leaveBlocked ? (
+          <InlineMessage tone="danger" role="alert">
+            {t(`openLeaves.notSent.${leaveBlocked}`)}
           </InlineMessage>
         ) : null}
         {loanBlocked ? (
@@ -617,19 +658,7 @@ function SettlementView({
         />
       ) : null}
       {dialog === 'send' ? (
-        <FormDialog
-          title={t('detail.sendTitle')}
-          description={t('detail.sendHint')}
-          saving={false}
-          failure={null}
-          hasErrors={false}
-          onClose={() => setDialog(null)}
-          onSubmit={() => {
-            void submit();
-            return false;
-          }}
-          submitLabel={t('detail.sendConfirm')}
-        />
+        <SendDialog leaves={openLeavesOf(s)} late={lateLeave} onClose={() => setDialog(null)} onSend={(seen) => void submit(seen)} />
       ) : null}
       {dialog === 'cancel' ? (
         <CancelDialog
