@@ -229,7 +229,7 @@
     "sendConfirm": "Yes, send for approval",
     "cancelPerson": "Cancelling does not change the employee's status.",
     "cancelExit": "This does not cancel the exit case and does not change the employee's status.",
-    "lastSalary": "The salary of the last month is not part of this settlement. It is calculated in the payroll run."
+    "lastSalary": "The salary of the last month is not part of this settlement: it is calculated in the payroll run. The same last day to pay applies to it (Article 88), so make sure it is paid in time."
   },
   "terms": {
     "title": "Recalculate",
@@ -382,15 +382,16 @@
       "why": "Reason it was undone"
     },
     "doubt": {
-      "look": "Check whether it was recorded",
       "record": {
         "unknown": "The server's answer did not arrive, and we don't know whether the payment was recorded. Nothing is sent again until we are sure.",
         "notSaved": "The server's answer did not arrive, and when we checked, the payment was not recorded. You can try again in this window: it will not be recorded twice.",
-        "takenBack": "The payment was recorded, then somebody else undid the record. Close this window and check the records before doing anything else."
+        "takenBack": "The payment was recorded, then somebody else undid the record. Close this window and check the records before doing anything else.",
+        "look": "Check whether it was recorded"
       },
       "reverse": {
         "unknown": "The server's answer did not arrive, and we don't know whether the payment record was undone. Nothing is sent again until we are sure.",
-        "notSaved": "The server's answer did not arrive, and when we checked, the payment record was still there. You can try again in this window."
+        "notSaved": "The server's answer did not arrive, and when we checked, the payment record was still there. You can try again in this window.",
+        "look": "Check whether it was undone"
       }
     },
     "refused": {
@@ -408,6 +409,7 @@
       "reasonShort": "Write a reason of 10 to 300 characters.",
       "CASH_NOT_EXEMPT": "Cash cannot be recorded: the number or the date of the exemption is missing in the payroll settings. Nothing was saved.",
       "NOT_OFFERED": "This method is not available. Choose another one. Nothing was saved."
-    }
+    },
+    "toExemption": "Open the exemption setting"
   }
 }

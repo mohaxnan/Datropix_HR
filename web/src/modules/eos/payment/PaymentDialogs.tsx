@@ -1,7 +1,9 @@
 import { useState } from 'react';
+import { Link } from '@/app/router';
 import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
+import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { FormDialog } from '@/modules/approvals/approvalsUi';
 import { eosApi } from '../eosApi';
 import type { Settlement, SettlementPayment } from '../eosTypes';
@@ -24,9 +26,10 @@ export function RecordPaymentDialog({ settlement: s, name, onClose, onRead, onDo
   const client = useApiClient();
   const today = useTodayCivilDate();
   const dates = useDateFormatters();
+  const maySettings = usePermissions().can(PERMISSION.settingsUpdate);
   const [before] = useState((s.payment_reversals ?? []).length);
   const [values, setValues] = useState<PaymentValues>(EMPTY_PAYMENT);
-  const { saving, errors, setErrors, refused, failure, doubt, save } = useSettlementSave({
+  const { saving, errors, setErrors, refused, failure, doubt, inDoubt, save } = useSettlementSave({
     settlement: s,
     fields: ['paid_on', 'method', 'reference', 'method_reason', 'payee_note'] as const,
     onRead,
@@ -57,10 +60,10 @@ export function RecordPaymentDialog({ settlement: s, name, onClose, onRead, onDo
       saving={saving}
       failure={failure}
       hasErrors={Object.keys(errors).length > 0}
-      onClose={() => onClose(doubt !== null)}
+      onClose={() => onClose(inDoubt)}
       onSubmit={submit}
       submitDisabled={refused !== null || doubt === 'takenBack'}
-      submitLabel={t(doubt === 'unknown' ? 'payment.doubt.look' : 'payment.record.save')}
+      submitLabel={t(doubt === 'unknown' ? 'payment.doubt.record.look' : 'payment.record.save')}
     >
       <DoubtNote of={doubt} what="record" />
       <fieldset disabled={doubt === 'unknown' || saving} className="contents">
@@ -84,6 +87,13 @@ export function RecordPaymentDialog({ settlement: s, name, onClose, onRead, onDo
             </Select>
           )}
         </Field>
+        {errors.method === 'payment.error.CASH_NOT_EXEMPT' && maySettings ? (
+          <p className="text-sm">
+            <Link href="/admin/settings/payroll?focus=payroll.cash_exemption_reference" className="underline underline-offset-4">
+              {t('payment.toExemption')}
+            </Link>
+          </p>
+        ) : null}
         {cash ? (
           <Field label={t('payment.why')} hint={t('payment.whyHint')} required error={err('method_reason')}>
             {(control) => <Input {...control} name="method_reason" value={values.method_reason} onChange={(event) => set({ method_reason: event.target.value })} />}
@@ -110,7 +120,7 @@ export function ReversePaymentDialog({ settlement: s, payment, onClose, onRead, 
   // The record the reader saw as wrong: a later one is never taken back by this dialog.
   const [wrong] = useState(payment);
   const [reason, setReason] = useState('');
-  const { saving, errors, setErrors, refused, failure, doubt, save } = useSettlementSave({ settlement: s, fields: ['reason'] as const, onRead, onDone });
+  const { saving, errors, setErrors, refused, failure, doubt, inDoubt, save } = useSettlementSave({ settlement: s, fields: ['reason'] as const, onRead, onDone });
 
   function submit() {
     const problem = reasonProblem(reason);
@@ -129,10 +139,10 @@ export function ReversePaymentDialog({ settlement: s, payment, onClose, onRead, 
       saving={saving}
       failure={failure}
       hasErrors={Object.keys(errors).length > 0}
-      onClose={() => onClose(doubt !== null)}
+      onClose={() => onClose(inDoubt)}
       onSubmit={submit}
       submitDisabled={refused !== null}
-      submitLabel={t(doubt === 'unknown' ? 'payment.doubt.look' : 'payment.reverse.save')}
+      submitLabel={t(doubt === 'unknown' ? 'payment.doubt.reverse.look' : 'payment.reverse.save')}
       submitVariant={doubt === 'unknown' ? 'default' : 'destructive'}
       dismissLabel={t('payment.reverse.keep')}
     >

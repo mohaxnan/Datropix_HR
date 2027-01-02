@@ -33,6 +33,8 @@ export function PaymentBadge({ settlement: s }: { settlement: Settlement }) {
   );
 }
 
+type OpenDialog = { kind: 'record' } | { kind: 'reverse'; payment: SettlementPayment };
+
 /**
  * The payment of a settlement (T-0290 W4): the last day to pay from its exit case, in every state, and once it is confirmed the
  * recorded payment, with the records that were wrong and taken back. Nobody touches the payment record of his own settlement.
@@ -40,12 +42,15 @@ export function PaymentBadge({ settlement: s }: { settlement: Settlement }) {
 export function PaymentSection({
   settlement: s,
   name,
+  onOpen,
   onChange,
   onDone,
   onReload,
 }: {
   settlement: Settlement;
   name: string;
+  /** A dialog opens: what was said about the last one is over. */
+  onOpen: () => void;
   onChange: (now: Settlement) => void;
   /** It was recorded or taken back: what to say about it. */
   onDone: (now: Settlement, said: string) => void;
@@ -57,7 +62,7 @@ export function PaymentSection({
   const today = useTodayCivilDate();
   const mayManage = usePermissions().can(PERMISSION.eosManage);
   const me = useMyEmployee();
-  const [dialog, setDialog] = useState<{ kind: 'record' } | { kind: 'reverse'; payment: SettlementPayment } | null>(null);
+  const [dialog, setDialog] = useState<OpenDialog | null>(null);
   const state = paymentState(s);
   const late = daysLate(s, today);
   const reversals = s.payment_reversals ?? [];
@@ -67,6 +72,10 @@ export function PaymentSection({
   const own = me.state.status === 'ready' && me.state.data.employee_id === s.employee_id;
   const offered = mayManage && !own && me.state.status !== 'loading';
 
+  function open(next: OpenDialog) {
+    onOpen();
+    setDialog(next);
+  }
   function close(inDoubt: boolean) {
     setDialog(null);
     if (inDoubt) onReload();
@@ -83,13 +92,13 @@ export function PaymentSection({
           {t('payment.title')}
         </h2>
         {offered && state === 'unpaid' ? (
-          <Button type="button" onClick={() => setDialog({ kind: 'record' })}>
+          <Button type="button" onClick={() => open({ kind: 'record' })}>
             <CircleCheckIcon aria-hidden="true" />
             {t('payment.record.open')}
           </Button>
         ) : null}
         {offered && s.payment ? (
-          <Button type="button" variant="outline" onClick={() => setDialog({ kind: 'reverse', payment: s.payment! })}>
+          <Button type="button" variant="outline" onClick={() => open({ kind: 'reverse', payment: s.payment! })}>
             <Undo2Icon aria-hidden="true" />
             {t('payment.reverse.open')}
           </Button>

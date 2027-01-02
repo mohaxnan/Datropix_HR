@@ -33,6 +33,8 @@ export function useSettlementSave<F extends string>({
   const [refused, setRefused] = useState<string | null>(null);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const [doubt, setDoubt] = useState<Doubt | null>(null);
+  /** It was refused as things stand, and how they stand could not be read. */
+  const [unread, setUnread] = useState(false);
 
   /** True when the form had errors: `FormDialog` then moves the focus to the first one. */
   async function save(send: (key: string) => Promise<ClientResult<Settlement>>, see: (now: Settlement) => Seen): Promise<boolean> {
@@ -78,11 +80,12 @@ export function useSettlementSave<F extends string>({
     if (sentence) {
       const now = await callApi(() => eosApi.get(client, settlement.id));
       if (now.ok) onRead(now.data);
+      setUnread(!now.ok);
       setRefused(sentence);
     } else setFailure(outcome.failure);
     setSaving(false);
     return false;
   }
 
-  return { saving, errors, setErrors, refused, failure, doubt, save };
+  return { saving, errors, setErrors, refused, failure, doubt, inDoubt: doubt !== null || unread, save };
 }

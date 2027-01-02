@@ -279,6 +279,7 @@ function SettlementView({
         <PaymentSection
           settlement={s}
           name={name}
+          onOpen={() => setNotice(null)}
           onChange={onChange}
           onDone={(next, said) => {
             onChange(next);

@@ -197,6 +197,51 @@ describe('the payment of a settlement (T-0290 W4)', () => {
     expect(await section()).toHaveTextContent('OTHER');
   });
 
+  it('refused, and the settlement cannot be read: closing reads the page anew and never offers the payment (q1065-1)', async () => {
+    const { open, extra, server, settlement } = await confirmed();
+    let down = false;
+    extra.push(http.get(ONE, () => (down ? HttpResponse.error() : undefined)), http.get(`${ONE}/document`, () => (down ? HttpResponse.error() : undefined)));
+    const { user } = open();
+    await fill(user);
+    await eosApi.recordPayment(server, settlement.id, { paid_on: TODAY, method: 'BANK_TRANSFER', reference: 'OTHER', idempotency_key: '11111111-1111-4111-8111-111111111111' });
+    down = true;
+    await press(user, 'Save the payment record');
+    expect(await screen.findByText(/a payment of this settlement is already recorded/)).toBeInTheDocument();
+    await press(user, 'Cancel');
+    await waitFor(() => expect(screen.queryByText('No payment recorded')).toBeNull());
+    expect(screen.queryByRole('button', { name: 'Record payment' })).toBeNull();
+  });
+
+  it('undone by somebody else meanwhile: the word about the earlier record does not stay (q1065-2)', async () => {
+    const { open, server, settlement } = await confirmed();
+    const { user } = open();
+    await fill(user);
+    await press(user, 'Save the payment record');
+    expect(await screen.findByText('The payment was recorded.')).toBeInTheDocument();
+    await press(user, 'Undo the payment record');
+    await user.type(await screen.findByLabelText(/Reason/), 'The wrong day was typed');
+    await eosApi.reversePayment(server, settlement.id, { payment_id: settlement.payment!.id, reason: 'Somebody else did it', idempotency_key: '22222222-2222-4222-8222-222222222222' });
+    await press(user, 'Undo the record');
+    expect(await screen.findByText(/this payment record was already undone/)).toBeInTheDocument();
+    await press(user, 'Keep the record');
+    expect(await screen.findByText('No payment recorded')).toBeInTheDocument();
+    expect(screen.queryByText('The payment was recorded.')).toBeNull();
+  });
+
+  it('cash refused: who may change the settings gets the way to the exemption, nobody else (q1065-5)', async () => {
+    for (const [permissions, links] of [[grantedPermissions([PERMISSION.eosRead, PERMISSION.eosManage, PERMISSION.settingsUpdate]), 1], [MANAGE, 0]] as const) {
+      const { open } = await confirmed({ permissions });
+      const { user, unmount } = open();
+      const dialog = await fill(user);
+      await user.selectOptions(within(dialog).getByLabelText(/Payment method/), 'CASH');
+      await user.type(within(dialog).getByLabelText(/Why it was not paid/), 'He has no bank account');
+      await press(user, 'Save the payment record');
+      expect(await screen.findByText(/Cash cannot be recorded/)).toBeInTheDocument();
+      expect(screen.queryAllByRole('link', { name: 'Open the exemption setting' })).toHaveLength(links);
+      unmount();
+    }
+  });
+
   it('a lost answer of undoing is looked up', async () => {
     const { open, extra, server, settlement } = await confirmed();
     await eosApi.recordPayment(server, settlement.id, { paid_on: TODAY, method: 'BANK_TRANSFER', reference: 'TRF-1', idempotency_key: '11111111-1111-4111-8111-111111111111' });
