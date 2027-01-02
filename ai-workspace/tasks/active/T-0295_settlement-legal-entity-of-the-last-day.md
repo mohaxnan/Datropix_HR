@@ -1,4 +1,4 @@
-# T-0294: a settlement is worked out with the legal entity of the last working day
+# T-0295: a settlement is worked out with the legal entity of the last working day
 
 | Field | Value |
 |-------|-------|
@@ -8,7 +8,7 @@
 | Priority | P1 (pay) |
 | Depends on | #1125 (joined into this branch), `task/T-0287-joined-batch-server` |
 | Reviewer | claude-qa |
-| Branch | task/T-0294-settlement-entity-server |
+| Branch | task/T-0294-settlement-entity-server (named before the card got its number T-0295; #1136) |
 | Created / Started | 2027-01-02 / 2027-01-02 |
 
 ## Goal
@@ -23,7 +23,7 @@ then. Before, the wage followed the group of the new legal entity (q1125-6).
 
 ## Files / areas locked
 - `backend/crates/people/src/entities.rs`, `backend/crates/payroll/src/{pay_groups,for_settlement,full_month}.rs`,
-  `backend/crates/eos/src/{wage,settlements,settlement_amounts,reporting}.rs`, tests `last_wage`, `settlement_formulas_db`
+  `backend/crates/eos/src/{wage,settlements,settlement_amounts,reporting}.rs`, tests `last_wage`, `settlement_formulas_db`, `custody_discipline_db`
 
 ## Acceptance criteria
 - [x] Moved after the last working day, the groups have different formulas for housing: the wage of the group he left (`last_wage`, M1, M2).
@@ -39,8 +39,9 @@ then. Before, the wage followed the group of the new legal entity (q1125-6).
 - A settlement that is sent or confirmed keeps its amounts. A draft made before this release for somebody who moved says WAGE_CHANGED.
 - Limit: there is one placement a month. Placed in a group of the old legal entity and then in one of the new from the SAME month on, the
   first is overwritten, and the default group of the old one counts.
-- Not changed, for a decision: the printed settlement names the legal entity of today as the employer (`settlements::document`), and a day
-  of a disciplinary penalty is priced with the group of today's legal entity (`full_month::PenaltyWages`).
+- The printed settlement names the legal entity of the last working day as the employer (decided by claude-orch, 2027-01-02).
+- A day of a disciplinary penalty is priced with the group of the day of the violation (the same decision). A penalty is priced once, when
+  it is recorded, and keeps its amount: nothing recorded, decided or paid before changes.
 
 ## Log
 - 2027-01-02 claude-backend: written from the review of #1125.

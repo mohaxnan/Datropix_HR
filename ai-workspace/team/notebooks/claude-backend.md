@@ -2318,7 +2318,7 @@
   module knows: the API asks for the ids, then that module, and hands the numbers in; the crate keeps its layer. (2) A cursor of an order
   by name is the person's place, looked up again on the next page. (3) `CivilDate::as_naive` takes `&self`: `option.map(CivilDate::as_naive)`
   does not compile, a closure does. NEXT: its first CI run.
-- 2027-01-02 T-0294 the legal entity of the last working day (written, not compiled). Lessons: (1) `employees` knows only today's legal
+- 2027-01-02 T-0295 the legal entity of the last working day (written, not compiled). Lessons: (1) `employees` knows only today's legal
   entity: what was true of a past day is `people::entities::{entity_on, entities_on}`. (2) "The group of a day" is not "the group of the
   month as a run reads it": `pay_groups::of_people_on` for a day, `groups_of_people` for runs. (3) Some columns of `employees` take no
   INSERT from the app, only UPDATE: a test set-up writes them in two steps.

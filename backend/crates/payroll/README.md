@@ -498,7 +498,7 @@ way HOUSING is worked out is set here (next section).
   contract's amount. The end of service owes the full-month result and takes it (`eos::wage`, T-0280 S4a). No switch
   (`may_switch: false`): the contract owes it.
 - **For others:** `full_month::full_month_pay` gives the housing and the allowances of a full month with the formulas in force, as the run's full wage has them. The caller
-  gives each employee with his legal entity of that day; the group is the one he was in then (`pay_groups::of_people_on`, T-0294).
+  gives each employee with his legal entity of that day; the group is the one he was in then (`pay_groups::of_people_on`, T-0295).
 - **Shown, not used:** `item_rules::built_in` is the formula of BASIC and HOUSING as long as nobody states anything. It says what `calc.rs` pays; `in_force`
   leaves it out, so a run calculates, and its lines say, what they did before it existed.
 - **It cannot be worked out, or is below zero:** no line, `facts.formula_stops`, warning FORMULA_STOPPED, and the run cannot be sent (`sending.rs`).

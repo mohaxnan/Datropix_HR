@@ -2177,10 +2177,13 @@ pub async fn document(
         .into_iter()
         .next()
         .ok_or_else(AppError::internal)?;
+    // His employer on the last working day, also when he moved since.
+    let last_day = settlement.last_working_day.as_naive();
+    let employer = people::entities::entity_on(&mut tx, &facts, last_day).await?;
     let entity = tenancy::legal_entities::names(&mut tx)
         .await?
         .into_iter()
-        .find(|(entity, _, _)| *entity == facts.legal_entity_id)
+        .find(|(entity, _, _)| *entity == employer)
         .map(|(_, name_ar, name_en)| DocumentEntity { name_ar, name_en })
         .ok_or_else(AppError::internal)?;
     tx.commit().await?;
