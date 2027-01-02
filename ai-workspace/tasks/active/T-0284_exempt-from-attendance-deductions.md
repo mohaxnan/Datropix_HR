@@ -97,3 +97,6 @@ Decided while writing the contract:
 - 2027-01-02: claimed, on 5e129d94e. Files: `payroll/paySettings/exempt/**`, the sheet, board and payslip screens, `mocks/scheduleHandlers.ts`. `SpecialCasesPage.tsx` stays with the server branch.
   - Written, not run: the tab with both kinds (column, filter, what each does, choice when adding), the batch calls, the list by kind with its cursor.
   - Next: place names in the mock rows, tests of the tab, what the sheet, the board and the payslip say on exempt days, pictures. Paused for the review of #1029.
+  - Handoff 2027-01-02 (weekly limit): **this branch does not compile yet.** Typecheck fails in `mocks/scheduleHandlers.ts` 180-182 (employees have no unit, position or place names: take them from the units, the job data and the places) and in `time/sheet/confirmModel.ts` 79-80 (`deduction_exempt_days` may be absent). No test, lint or build was run.
+  - In `exempt.test.tsx` the single calls become `/batch` and `/end`, and nobody is signed in as the first employee (OWN_RECORD). To add: kind, filter, OWN_RECORD, more than one page.
+  - Exempt days still to be said in: `DayStatusBadge`, `ItemRow` and `sheetModel.actionsOf`, `SheetTotalsList`, `MyMonthSheet`, the board row, `payroll/AttendanceFacts.tsx`.
