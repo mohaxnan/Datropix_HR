@@ -51,6 +51,8 @@ export const KNOWN_KINDS = [
   'LOAN_SHIFTED',
   'LOAN_CARRIED',
   'LOAN_COMPLETED',
+  // T-0279 S4: what was left is forgiven; `decision` PART while a payroll run still deducts some of it.
+  'LOAN_FORGIVEN',
   'LOAN_CHANGE_DECIDED',
   // T-0228: the employee is asked whether he agrees to a loan deduction; his answer goes to whoever requested the loan.
   'LOAN_CONSENT_ASKED',
@@ -300,6 +302,8 @@ export function sentenceKey(n: Notification): { key: string; counted?: { key: 'w
       const what = CHARGE_DECIDED.find((known) => known === p.decision);
       return { key: `kind.CUSTODY_CHARGE_DECIDED${what ? `_${what}` : ''}` };
     }
+    case 'LOAN_FORGIVEN':
+      return { key: p.decision === 'PART' ? 'kind.LOAN_FORGIVEN_PART' : 'kind.LOAN_FORGIVEN' };
     case 'LOAN_CHANGE_DECIDED':
       // Approved but not carried out, also when HR closed an early payment nobody paid: the reason stands on the loan.
       return { key: p.decision === 'NOT_APPLIED' ? 'kind.LOAN_CHANGE_DECIDED_NOT_APPLIED' : 'kind.LOAN_CHANGE_DECIDED' };

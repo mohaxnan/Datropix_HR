@@ -2816,7 +2816,8 @@
         "gone": "This item was not found. The list shows what is there now.",
         "denied": "You do not have the right to manage payroll runs.",
         "settleOnly": "A loan installment can only be marked as deducted outside this system. Change the loan itself on the loan's page.",
-        "laterRunHolds": "The run of {{month}} already holds a later installment of this loan, so closing this one now would make one month deduct two installments. Delete that run first if it was never sent, or change the loan on the loan's page."
+        "laterRunHolds": "The run of {{month}} already holds a later installment of this loan, so closing this one now would make one month deduct two installments. Delete that run first if it was never sent, or change the loan on the loan's page.",
+        "installmentForgiven": "This installment was forgiven, so no run deducts it. If the amount was deducted outside this system, check the loan with whoever manages it."
       },
       "loanOutcome": "This month's installment was deducted outside this system",
       "loanOutcomeHint": "Only this one installment counts as paid, not the rest of the loan. The loan's other installments keep their months and amounts. A loan installment cannot be waived here: change the loan itself on the loan's page."
@@ -3945,7 +3946,9 @@
     "none": "No loans being repaid",
     "noneHint": "This run deducts no loan from this employee.",
     "over_one": "1 repaid loan",
+    "overForgiven_one": "1 repaid or forgiven loan",
     "over_other": "{{count}} repaid loans",
+    "overForgiven_other": "{{count}} repaid or forgiven loans",
     "outdated": "Something changed after the last calculation. It enters the run when you calculate it again. Until then the total stays as calculated.",
     "meFailed": "We couldn't check that this is not your own loan, so it cannot be edited now.",
     "tabs": "Parts of the loan",
@@ -4005,7 +4008,8 @@
       "settled": "Paid early",
       "settledEos": "End of service",
       "skipped": "Skipped",
-      "waiting": "Waiting"
+      "waiting": "Waiting",
+      "forgiven": "Forgiven"
     },
     "note": {
       "unsaved": "Not saved yet",
@@ -4780,7 +4784,7 @@
       "order": "The smallest amount cannot be more than the largest.",
       "readOnly": "These limits are changed by those who may manage loans or the company settings.",
       "denied": "The loan policy is not shown to you. Those who may manage loans or the company settings see it.",
-      "kindsAbout": "Financial support the employee asks for, or HR asks for them, paid back from the wage. The general policy applies to every type.",
+      "kindsAbout": "Optional financial support for the employee, whether it is paid back or not.",
       "wageBasis": "Worked out from",
       "types": {
         "add": "Add a loan type",

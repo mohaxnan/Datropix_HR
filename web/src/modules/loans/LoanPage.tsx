@@ -1,7 +1,7 @@
-import { BadgeCheckIcon, CalendarClockIcon, CircleMinusIcon, HandCoinsIcon, ListRestartIcon, type LucideIcon, MessageSquarePlusIcon } from 'lucide-react';
-import { useState } from 'react';
+import { BadgeCheckIcon, CalendarClockIcon, CircleMinusIcon, HandCoinsIcon, HandHeartIcon, ListRestartIcon, type LucideIcon, MessageSquarePlusIcon } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { mayListRoute } from '@/app/routePermissions';
-import { Link, useLocationSearch, usePathname } from '@/app/router';
+import { Link, navigate, useLocationSearch, usePathname } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
@@ -20,6 +20,8 @@ import { AskConsent, ConsentAnswers } from './ConsentAnswers';
 import { ConsentPage } from './ConsentPage';
 import { CorrectPayoutDialog } from './CorrectPayoutDialog';
 import { EndRequestDialog } from './EndRequestDialog';
+import { ForgiveDialog } from './ForgiveDialog';
+import { ForgivenNote } from './ForgivenNote';
 import { LoanConsentNote, goToPapers } from './LoanConsent';
 import { loansApi } from './loansApi';
 import { LoanPapers, RequestFiles, mayOpenPapers } from './LoanPapers';
@@ -27,7 +29,7 @@ import { LoanFacts, PayoutFacts, Schedule, StageNote } from './LoanSections';
 import { LoanTimeline } from './LoanTimeline';
 import { loanActions, payoutWayChange, recordActions } from './loansModel';
 import { useMonthLabel } from './loansUi';
-import type { EarlySettlement, Loan, LoanChangeRequest } from './loanTypes';
+import type { EarlySettlement, Loan, LoanChangeRequest, LoanForgiving } from './loanTypes';
 import { LOANS_PATHS, readConsentPath, readLoanPath } from './paths';
 import { PayoutDialog } from './PayoutDialog';
 import { PayoutWayDialog } from './PayoutWay';
@@ -58,13 +60,17 @@ export function LoanPage({ id }: { id: string }) {
 
 type Action = keyof ReturnType<typeof loanActions>;
 
-/** In the order they are shown; the first one that applies is the main button, never the cancel. */
+/** The last steps of a loan: never the main button. */
+const ENDS: readonly Action[] = ['cancel', 'forgive'];
+
+/** In the order they are shown; the first one that applies is the main button, never one that ends the loan. */
 const ACTIONS: ReadonlyArray<{ action: Action; label: string; icon: LucideIcon }> = [
   { action: 'disburse', label: 'payout.open', icon: HandCoinsIcon },
   { action: 'cancel', label: 'cancel.open', icon: CircleMinusIcon },
   { action: 'settle', label: 'settle.open', icon: BadgeCheckIcon },
   { action: 'postpone', label: 'postpone.open', icon: CalendarClockIcon },
   { action: 'reschedule', label: 'reschedule.open', icon: ListRestartIcon },
+  { action: 'forgive', label: 'forgive.open', icon: HandHeartIcon },
   { action: 'requestChange', label: 'change.request', icon: MessageSquarePlusIcon },
 ];
 
@@ -77,8 +83,13 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
   const directory = useEmployeeDirectory();
   const me = useMyEmployee();
   const [dialog, setDialog] = useState<Action | null>(null);
-  const repeated = new URLSearchParams(useLocationSearch()).has('repeated');
-  const [notice, setNotice] = useState<{ text: string; tone: 'success' | 'warning' } | null>(() => (repeated ? { text: t('request.already'), tone: 'success' } : null));
+  const pathname = usePathname();
+  const repeated = new URLSearchParams(useLocationSearch()).get('repeated');
+  const [notice, setNotice] = useState<{ text: string; tone: 'success' | 'warning' } | null>(() => (repeated ? { text: t(repeated === 'changed' ? 'request.alreadyChanged' : 'request.already'), tone: repeated === 'changed' ? 'warning' : 'success' } : null));
+  // It is said once: loading the page again or sharing its address does not say it again (q1045-5).
+  useEffect(() => {
+    if (repeated) navigate(`${pathname}${window.location.hash}`, { replace: true });
+  }, [repeated, pathname]);
   /** Grows with every change made here: the requests and the history are read again. */
   const [revision, setRevision] = useState(0);
   const changes = useApiLoad(() => loansApi.changeRequests(client, loan.id), [client, loan.id, revision]);
@@ -140,7 +151,8 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
     setRevision((current) => current + 1);
   }
 
-  const settled = (result: EarlySettlement, problem: FileResult | null) => saved(result.loan, doneText.settled(result, problem, 'inFile'), problem ? 'warning' : undefined);
+  const settled = (result: EarlySettlement, problem: FileResult | null, changed: boolean) => saved(result.loan, doneText.settled(result, problem, 'inFile', changed), problem || changed ? 'warning' : undefined);
+  const forgiven = (result: LoanForgiving, changed: boolean) => saved(result.loan, doneText.forgiven(loan, result, changed), changed ? 'warning' : undefined);
   const paidOut = (next: Loan) => saved(next, doneText.paidOut(loan, next));
   const wayChanged = (next: Loan) => saved(next, doneText.wayChanged(loan, next));
 
@@ -172,7 +184,7 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
         actions={
           offered.length > 0
             ? offered.map(({ action, label, icon: Icon }) => (
-                <Button key={action} type="button" variant={action === main && action !== 'cancel' ? 'default' : 'outline'} onClick={() => openDialog(action)}>
+                <Button key={action} type="button" variant={action === main && !ENDS.includes(action) ? 'default' : 'outline'} onClick={() => openDialog(action)}>
                   <Icon aria-hidden="true" />
                   {t(label)}
                 </Button>
@@ -190,6 +202,7 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
         </InlineMessage>
       ) : null}
       {(known && (own || !payoutStopped)) || loan.stage === 'AWAITING_APPROVAL' ? <StageNote loan={loan} own={own} run={payoutRun} /> : null}
+      <ForgivenNote loan={loan} own={own} className="mb-4" />
       {known && loan.consent_check ? (
         <LoanConsentNote
           check={loan.consent_check}
@@ -254,6 +267,7 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
           onSettled={settled}
         />
       ) : null}
+      {dialog === 'forgive' ? <ForgiveDialog {...dialogProps} requestWaits={approvedSettle !== null} onForgiven={forgiven} /> : null}
       {dialog === 'requestChange' ? <ChangeRequestDialog {...dialogProps} mayPay={!approvedSettle} onSent={() => done(t('change.sent'))} /> : null}
     </>
   );

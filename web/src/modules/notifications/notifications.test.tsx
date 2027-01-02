@@ -127,6 +127,8 @@ describe('notification model', () => {
     expect(sentenceKey(notification({ kind: 'VIOLATION_DECIDED', params: { decision: 'ODD' } })).key).toBe(
       'kind.VIOLATION_DECIDED',
     );
+    expect(sentenceKey(notification({ kind: 'LOAN_FORGIVEN', params: { decision: 'CLOSED' } })).key).toBe('kind.LOAN_FORGIVEN');
+    expect(sentenceKey(notification({ kind: 'LOAN_FORGIVEN', params: { decision: 'PART' } })).key).toBe('kind.LOAN_FORGIVEN_PART');
     expect(sentenceKey(notification({ kind: 'LOAN_CONSENT_ANSWERED', params: { decision: 'REFUSED' } })).key).toBe('kind.LOAN_CONSENT_ANSWERED_REFUSED');
     expect(sentenceKey(notification({ kind: 'CUSTODY_CHARGE_DECIDED', params: { decision: 'WAIVED' } })).key).toBe('kind.CUSTODY_CHARGE_DECIDED_WAIVED');
     expect(sentenceKey(notification({ kind: 'CUSTODY_CHARGE_DECIDED', params: { decision: 'ODD' } })).key).toBe('kind.CUSTODY_CHARGE_DECIDED');

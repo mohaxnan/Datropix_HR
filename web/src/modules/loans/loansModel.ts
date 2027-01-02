@@ -170,6 +170,28 @@ export function freeInstallments(loan: Pick<Loan, 'installments'>): LoanInstallm
   return loan.installments.filter((item) => item.status === 'SCHEDULED' && !item.payroll_run_id);
 }
 
+/** Is the loan over and paid or forgiven? Then what was repaid is said of it too, as while it is being repaid. */
+export const wasPaidOut = ({ stage }: Pick<Loan, 'stage'>): boolean => stage === 'REPAYING' || stage === 'REPAID' || stage === 'FORGIVEN';
+
+/** `kept`: the run was sent, approved or locked, or its bank file went out; null = the reader may not see that run. */
+export type RunKeeps = (runId: string) => boolean | null;
+
+/** What a forgiving takes of what is open (`forgive.rs`): what a run keeps is still deducted. `unknown`: in a run the reader may not see. */
+export function forgivingOf(loan: Pick<Loan, 'installments'>, keeps: RunKeeps): { now: number; kept: number; unknown: number; recalculate: boolean } {
+  const sums = { now: 0, kept: 0, unknown: 0, recalculate: false };
+  for (const { status, payroll_run_id: run, amount } of loan.installments) {
+    if (status !== 'SCHEDULED') continue;
+    const kept = run ? keeps(run) : false;
+    sums[kept === null ? 'unknown' : kept ? 'kept' : 'now'] += amount;
+    if (run && kept === false) sums.recalculate = true;
+  }
+  return sums;
+}
+
+/** Did a run that was only calculated let an installment go that is forgiven now? Then it is calculated again. */
+export const leftARun = (before: Pick<Loan, 'installments'>, after: Pick<Loan, 'installments'>): boolean =>
+  before.installments.some((row) => row.status === 'SCHEDULED' && row.payroll_run_id && after.installments.some((now) => now.seq === row.seq && now.status === 'FORGIVEN'));
+
 /**
  * What the server would accept from this person at this stage (`crates/loans/src/lifecycle.rs`).
  * Nobody acts on their own loan (OWN_LOAN), whatever they hold.
@@ -184,6 +206,8 @@ export function loanActions(loan: Pick<Loan, 'stage' | 'installments' | 'payout_
     settle: manage && changeable,
     postpone: manage && changeable,
     reschedule: manage && changeable,
+    /** All that is left, and not by who manages loans as such: it has its own right. */
+    forgive: !own && can(PERMISSION.loansForgive) && loan.stage === 'REPAYING',
     /** The only thing someone does on their own loan: ask. */
     requestChange: own && can(PERMISSION.loansRequest) && changeable,
   };
@@ -420,6 +444,7 @@ export const REFUSALS: readonly string[] = [
   'AFTER_EXIT',
   'NOTHING_TO_SETTLE',
   'NOTHING_TO_RESCHEDULE',
+  'NOTHING_TO_FORGIVE',
   'TOO_MANY_CHANGES',
   // One month of the plan (T-0279).
   'MONTH_CLOSED',
@@ -455,6 +480,9 @@ export const ABOUT: Readonly<Record<string, string>> = {
   'amount NOTHING_CHANGED': 'refused.SAME_AMOUNT',
   'amount OUT_OF_RANGE': 'refused.AMOUNT_RANGE',
 };
+
+/** An approved early payment stands before both a payment and a forgiving: what is to be done about it is not the same. */
+export const beforeForgiving = (refused: string | null): string | null => (refused === 'refused.APPROVED_REQUEST_OPEN' ? `${refused}_FORGIVE` : refused);
 
 /** `month` MONTH_CLOSED says more where it is about an installment that a sent run left over, not about a chosen month. */
 export const closedFor = (refused: string | null, action: 'SETTLE' | 'POSTPONE'): string | null => (refused === 'refused.MONTH_CLOSED' ? `${refused}_${action}` : refused);

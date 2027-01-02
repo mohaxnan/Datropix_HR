@@ -111,7 +111,8 @@ export function RequestLoanDialog({
   onClose: () => void;
   /** It is closed without knowing whether the request is there: the list is read again. */
   onDoubt?: () => void;
-  onCreated: (loan: Loan) => void;
+  /** `changed`: the one that is there was sent first, and not as it was changed after. */
+  onCreated: (loan: Loan, changed?: boolean) => void;
 }) {
   const { t } = useLoansTranslation();
   const client = useApiClient();
@@ -280,12 +281,12 @@ export function RequestLoanDialog({
     if (reused) {
       // The first one is stored: it is shown, and this one is not sent under another key.
       const seen = await lookForRequest(client, borrower, open);
-      if (seen.kind === 'saved') ended(of, { kind: 'saved', data: { ...seen.data, repeated: true } });
+      if (seen.kind === 'saved') ended(of, { kind: 'saved', data: { ...seen.data, repeated: true }, changed: true });
       else if (seen.kind === 'unknown') ended(of, seen);
       else {
         setSaving(false);
         remember(of, null);
-        setFound({ of, kind: 'taken' });
+        setFound({ of, kind: seen.kind === 'cannotRead' ? 'takenUnseen' : 'taken' });
       }
       return false;
     }
@@ -305,7 +306,7 @@ export function RequestLoanDialog({
     setSaving(false);
     if (seen.kind === 'saved') {
       remember(of, null);
-      onCreated(seen.data);
+      onCreated(seen.data, seen.changed);
     } else setFound({ of, kind: seen.kind });
   }
 
@@ -354,7 +355,7 @@ export function RequestLoanDialog({
       }}
       onSubmit={submit}
       submitLabel={t(doubt === 'unknown' ? 'request.lost.look' : 'request.submit')}
-      submitDisabled={doubt === 'taken' || (doubt !== 'unknown' && (types.state.status !== 'ready' || offered.length === 0))}
+      submitDisabled={doubt === 'taken' || doubt === 'takenUnseen' || (doubt !== 'unknown' && (types.state.status !== 'ready' || offered.length === 0))}
     >
       {onBehalf ? (
         <Field label={t('request.employee')} required error={err('employee_id')}>

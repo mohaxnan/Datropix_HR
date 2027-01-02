@@ -39,7 +39,7 @@ export interface LoansDb {
   /** The recorded early payments of each loan, oldest first (T-0279 S3). */
   settlements: Map<string, Schemas['LoanSettlement'][]>;
   /** What was stored under an `idempotency_key`. */
-  sent: Map<string, { content: string; loan: string; payment?: { payment_id: string; settled_amount: number } }>;
+  sent: Map<string, { content: string; loan: string; payment?: { payment_id: string; settled_amount: number }; forgiven?: number }>;
   /** Months whose payroll is approved or locked: nothing can be planned in them. */
   lockedMonths: Set<string>;
   /** The largest installment the employee agreed to with his own request, by loan (T-0228). */
@@ -90,6 +90,8 @@ function build(db: LoansDb, employeeId: string, input: Omit<LoanInput, 'employee
     completed_via: null,
     approval_request_id: loanUuid('a1000000', db.seq),
     repaid: 0,
+    forgiven: 0,
+    open_after_forgiving: null,
     outstanding: 0,
     note: input.note ?? null,
     guarantor_names: input.guarantor_names ?? null,
@@ -304,6 +306,7 @@ const ON_ONE_LOAN = [
   ['post', '/reschedule', 200],
   ['post', '/reschedule/preview', 200],
   ['post', '/settle', 200],
+  ['post', '/forgive', 200],
   ['get', '/change-requests', 200],
   ['post', '/change-requests', 201],
   ['post', '/change-requests/:requestId/close', 200],
@@ -395,6 +398,7 @@ export function createLoansHandlers(db: LoansDb): RequestHandler[] {
         count: loans.length,
         principal_total: loans.reduce((sum, loan) => sum + loan.principal, 0),
         repaid_total: loans.reduce((sum, loan) => sum + loan.repaid, 0),
+        forgiven_total: loans.reduce((sum, loan) => sum + (loan.forgiven ?? 0), 0),
         outstanding_total: loans.reduce((sum, loan) => sum + loan.outstanding, 0),
         this_month_total: sumOf(open.filter((item) => item.due_month === monthOf(db.today))),
         awaiting_payout: unpaid.length,

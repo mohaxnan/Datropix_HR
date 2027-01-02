@@ -1,5 +1,5 @@
 import type { ApiClient } from '@datropix/api-client';
-import type { CancelLoanInput, ChangeLoanMonthAmountInput, CorrectDisbursementInput, DisburseInput, LoanAdditionInput, LoanChangeInput, LoanConsentInput, LoanEntityPolicyInput, LoanInput, LoanPayoutWayInput, LoanStage, LoanTypeEntityInput, LoanTypeInput, LoanTypePatch, PlanInput, PostponeInput, RescheduleInput, SettleInput, SkipLoanMonthInput, UndoLoanSkipInput } from './loanTypes';
+import type { CancelLoanInput, ChangeLoanMonthAmountInput, CorrectDisbursementInput, DisburseInput, ForgiveInput, LoanAdditionInput, LoanChangeInput, LoanConsentInput, LoanEntityPolicyInput, LoanInput, LoanPayoutWayInput, LoanStage, LoanTypeEntityInput, LoanTypeInput, LoanTypePatch, PlanInput, PostponeInput, RescheduleInput, SettleInput, SkipLoanMonthInput, UndoLoanSkipInput } from './loanTypes';
 
 const one = (id: string) => ({ path: { loan_id: id } });
 const oneRequest = (id: string, requestId: string) => ({ path: { loan_id: id, request_id: requestId } });
@@ -68,6 +68,8 @@ export const loansApi = {
     client.POST('/v1/loans/{loan_id}/reschedule', { params: one(id), body }),
   /** Records an early payment: all that no payroll run holds, or a part of it. */
   settle: (client: ApiClient, id: string, body: SettleInput) => client.POST('/v1/loans/{loan_id}/settle', { params: one(id), body }),
+  /** Everything that is open and that no sent run holds. Nothing takes it back. */
+  forgive: (client: ApiClient, id: string, body: ForgiveInput) => client.POST('/v1/loans/{loan_id}/forgive', { params: one(id), body }),
   /** The employee's requests to change this loan, newest first. */
   changeRequests: (client: ApiClient, id: string) => client.GET('/v1/loans/{loan_id}/change-requests', { params: one(id) }),
   /** One's own loan only; it goes to approval at once. */

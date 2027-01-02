@@ -1,4 +1,4 @@
-import { HandCoinsIcon, ListRestartIcon, type LucideIcon, PlusIcon } from 'lucide-react';
+import { HandCoinsIcon, HandHeartIcon, ListRestartIcon, type LucideIcon, PlusIcon } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { RecordPapers } from '@/components/attachments/RecordPapers';
 import { Button } from '@/components/ui/button';
@@ -9,6 +9,7 @@ import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { RiyalText } from '@/modules/payroll/RiyalText';
 import { LoanDetails } from '@/modules/payroll/run/loans/LoanDetails';
 import { CancelLoanDialog, RescheduleDialog } from '../ChangeDialogs';
+import { ForgiveDialog } from '../ForgiveDialog';
 import { LOAN_PAPER_OWNER_TYPE, RequestFilesButton, hasRequestFiles, mayOpenPapers } from '../LoanPapers';
 import { AddToLoanDialog } from '../LoanWords';
 import { loansApi } from '../loansApi';
@@ -24,7 +25,7 @@ import { usePayoutRun } from '../usePayoutRun';
 import { Settlements } from './Settlements';
 import { useHolders } from './useHolders';
 
-type Dialog = 'disburse' | 'way' | 'reschedule' | 'add' | 'cancel' | 'settle';
+type Dialog = 'disburse' | 'way' | 'reschedule' | 'add' | 'cancel' | 'settle' | 'forgive';
 
 /**
  * One loan in the employee's file (T-0279 S3): the drawer of the payroll run, with what is done only here. That is another
@@ -73,6 +74,7 @@ export function FileLoan({ loan, whose, name, own, known, onLoan, onClose }: { l
     { key: 'reschedule', label: t('reschedule.open'), icon: ListRestartIcon, may: known && allowed.reschedule },
     { key: 'add', label: t('words.add'), icon: PlusIcon, may: manages && open },
     { key: 'cancel', label: t('cancel.open'), may: known && allowed.cancel && !(payoutRun?.known && !payoutRun.open) },
+    { key: 'forgive', label: t('forgive.open'), icon: HandHeartIcon, may: known && allowed.forgive },
   ];
   const offered = actions.filter(({ may }) => may);
   const papers = known && open && (own || mayOpenPapers(can));
@@ -161,8 +163,11 @@ export function FileLoan({ loan, whose, name, own, known, onLoan, onClose }: { l
           answers={answering ?? approved}
           requests={requests.state.status}
           onReadRequests={requests.reload}
-          onSettled={(result, problem) => saved(result.loan, doneText.settled(result, problem, 'here'), problem ? 'warning' : 'success')}
+          onSettled={(result, problem, changed) => saved(result.loan, doneText.settled(result, problem, 'here', changed), problem || changed ? 'warning' : 'success')}
         />
+      ) : null}
+      {dialog === 'forgive' ? (
+        <ForgiveDialog {...dialogProps} requestWaits={approved !== null} onForgiven={(result, changed) => saved(result.loan, doneText.forgiven(loan, result, changed), changed ? 'warning' : 'success')} />
       ) : null}
     </>
   );

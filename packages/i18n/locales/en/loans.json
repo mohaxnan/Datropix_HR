@@ -21,7 +21,8 @@
   "via": {
     "PAYROLL": "through payroll",
     "EARLY_SETTLEMENT": "by early settlement",
-    "EOS": "by the end-of-service settlement"
+    "EOS": "by the end-of-service settlement",
+    "FORGIVEN": "by forgiving what was left"
   },
   "col": {
     "employee": "Employee",
@@ -41,7 +42,9 @@
     "totalToPayOut": "Total waiting for payout",
     "inOutstanding": "In the total above",
     "notPaidOut_one": "One approved loan whose payout is not recorded yet",
-    "notPaidOut_other": "{{count}} approved loans whose payout is not recorded yet"
+    "notPaidOut_other": "{{count}} approved loans whose payout is not recorded yet",
+    "totalForgiven": "Total forgiven",
+    "forgivenNotRepaid": "Not paid, and not part of what was repaid"
   },
   "mine": {
     "title": "My loans",
@@ -149,9 +152,11 @@
       "look": "Check whether it was sent",
       "cannotRead": "The server did not answer, and you may not see this employee's loans, so we cannot check whether the request was sent. You can send it again: it is recorded once.",
       "taken": "The first request was recorded with what was in it then, and this one was not sent. Look at the employee's loans before a new request.",
-      "notKept": "The note, the guarantors and the files of that request are not kept here. If you send it again, enter them again."
+      "notKept": "The note, the guarantors and the files of that request are not kept here. If you send it again, enter them again.",
+      "takenUnseen": "The first request was recorded with what was in it then, and this one was not sent. You may not see the loans of this employee: ask whoever manages the loans before a new request."
     },
-    "already": "This request was already recorded the first time. You see it as it is now."
+    "already": "This request was already recorded the first time. You see it as it is now.",
+    "alreadyChanged": "This request was already recorded the first time. You see it as it is now. What you changed after that was not sent."
   },
   "detail": {
     "title": "{{kind}} — {{name}}",
@@ -175,7 +180,8 @@
     "replaced": "Installments replaced by a new plan",
     "toPayOut": "Amount to pay out",
     "ownerUnknown": "We could not check whether this is your own loan, so no actions are shown.",
-    "ownerRetry": "Check again"
+    "ownerRetry": "Check again",
+    "closedOn": "Closed on"
   },
   "settle": {
     "open": "Early settlement",
@@ -207,7 +213,8 @@
     "unreadAll": "The employee's requests and payments could not be read, so an early payment cannot be recorded now. There may be an approved request that the payment must close.",
     "readAll": "Read them again",
     "notKept": "The note and the file of that payment are not kept here. If you record it again, enter them again.",
-    "already": "This payment was already recorded the first time: {{amount}} SAR. {{remaining}} SAR of the loan is left."
+    "already": "This payment was already recorded the first time: {{amount}} SAR. {{remaining}} SAR of the loan is left.",
+    "changedNotSaved": "What you changed after that was not saved."
   },
   "conflict": {
     "PAYROLL_BUSY": "Another change is being saved right now, so this change was not saved. Wait a moment, then try again.",
@@ -219,7 +226,8 @@
     "REPAYING": "Repaying",
     "REPAID": "Repaid",
     "REJECTED": "Rejected",
-    "CANCELLED": "Cancelled"
+    "CANCELLED": "Cancelled",
+    "FORGIVEN": "Forgiven"
   },
   "state": {
     "SCHEDULED": "Scheduled",
@@ -230,7 +238,8 @@
     "SETTLED_EARLY": "Paid early",
     "SETTLED_EOS": "Paid from the end-of-service settlement",
     "CANCELLED": "Cancelled",
-    "RESCHEDULED": "Replaced by a new plan"
+    "RESCHEDULED": "Replaced by a new plan",
+    "FORGIVEN": "Forgiven"
   },
   "method": {
     "BANK_TRANSFER": "Bank transfer",
@@ -383,7 +392,9 @@
     "CORRECT_PAID_IN_RUN": "This loan was paid with a salary, so its payout is not corrected here. Undo the payment record of that salary, then record it again.",
     "LOAN_CLOSED": "This loan is closed, so nothing is added to it.",
     "ALREADY_ADDED": "This text was added to the loan before.",
-    "TOO_MANY_ADDITIONS": "This loan has as many additions as it can take."
+    "TOO_MANY_ADDITIONS": "This loan has as many additions as it can take.",
+    "NOTHING_TO_FORGIVE": "All that is left is in a payroll run that was sent, approved or locked, or whose bank file was exported, so there is nothing to forgive now.",
+    "APPROVED_REQUEST_OPEN_FORGIVE": "The employee has an approved early-payment request that waits for its payment, so nothing can be forgiven now. Record the payment or close the request first."
   },
   "cancel": {
     "open": "Cancel the loan",
@@ -537,7 +548,11 @@
     "installment": "The monthly installment was {{before}} SAR and is now {{after}} SAR.",
     "PAYOUT_DUE_CHANGED": "The due date of the payout changed from {{before}} to {{after}}.",
     "dueSet": "The due date of the payout was set: {{after}}.",
-    "dueGone": "The due date of the payout was removed; it was {{before}}."
+    "dueGone": "The due date of the payout was removed; it was {{before}}.",
+    "FORGIVEN_one": "What was left was forgiven: {{amount}} SAR, one installment.",
+    "FORGIVEN_other": "What was left was forgiven: {{amount}} SAR, {{count}} installments from {{month}} to {{to}}.",
+    "forgivenOne": "What was left was forgiven: {{amount}} SAR, the {{month}} installment.",
+    "closed": "The loan was closed. A part or all of it was forgiven."
   },
   "correct": {
     "open": "Correct the payout record",
@@ -867,7 +882,8 @@
       "fileMaybe": "The payment was recorded, and its file may not have been uploaded.",
       "fileLost": "The payment was recorded, but its file was not uploaded: the window was closed before we knew.",
       "addFileHere": "If it is not there, add it from the payment itself.",
-      "addFileInFile": "Add it in the employee's file: open the loan in the pay tab, then “Early payments”."
+      "addFileInFile": "Add it in the employee's file: open the loan in the pay tab, then “Early payments”.",
+      "fileOther": "The file you chose was not added, because you chose it for the changed payment."
     }
   },
   "words": {
@@ -893,5 +909,32 @@
     "unknown": "The server did not answer, and we do not know whether what you sent was recorded. Nothing is sent again until we know.",
     "look": "Check whether it was recorded",
     "taken": "What you sent first was recorded, and this was not sent. Close this window and read the loan before anything else."
+  },
+  "forgiven": {
+    "label": "Forgiven",
+    "openHeld": "{{amount}} SAR of this loan was forgiven. {{open}} SAR is still owed: the payroll run that held it then deducts it.",
+    "openFree": "{{amount}} SAR of this loan was forgiven. {{open}} SAR is still owed: a payroll run held it then, and does not any more.",
+    "again": "It can be forgiven too."
+  },
+  "forgive": {
+    "open": "Forgive the rest",
+    "title": "Forgive what is left of the loan",
+    "hint": "The company gives up all that is left: the employee no longer owes it, and it does not count as repaid.",
+    "reading": "Reading the payroll runs that hold installments of this loan.",
+    "now": "Forgiven now",
+    "kept": "Stays, and is deducted from the salary",
+    "unknown": "In a payroll run you may not see",
+    "keptWhy": "The payroll run with this installment was sent, approved or locked, or its bank file was exported, so the forgiving leaves it out.",
+    "unknownWhy": "If that run was sent, approved or locked, it still deducts this. Otherwise this is forgiven too. You see the final amount once it is saved.",
+    "recalculated": "An installment is in a payroll run that is not sent yet. It leaves that run, and the run must be calculated again.",
+    "forGood": "This cannot be undone.",
+    "confirm": "Forgive it for good",
+    "keep": "Do not forgive",
+    "done": "{{amount}} SAR was forgiven and the loan is closed.",
+    "donePart": "{{amount}} SAR was forgiven.",
+    "already": "This was already forgiven the first time: {{amount}} SAR.",
+    "firstReason": "The reason you sent first stays. What you changed after it was not saved.",
+    "left": "{{amount}} SAR stays in a payroll run and is deducted from the salary.",
+    "recalculate": "An installment was in a payroll run that is not sent yet: calculate that run again."
   }
 }

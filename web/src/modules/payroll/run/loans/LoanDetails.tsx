@@ -9,6 +9,7 @@ import { callApi, useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
 import { cn } from '@/lib/utils';
 import { FormDialog, usePick } from '@/modules/approvals/approvalsUi';
+import { ForgivenNote } from '@/modules/loans/ForgivenNote';
 import { useSentence } from '@/modules/loans/LoanTimeline';
 import type { Loan } from '@/modules/loans/loanTypes';
 import { LoanWords } from '@/modules/loans/LoanWords';
@@ -408,6 +409,7 @@ function Info({ loan, month, paying, own, children }: { loan: Loan; month: strin
     ...(loan.payout_way ? [{ label: t('runLoans.info.way'), value: tLoans(`payout.way.${loan.payout_way}`) }] : []),
     ...(loan.payout_due_on ? [{ label: tLoans('payout.due'), value: loan.disbursement || (loan.status !== 'PENDING' && loan.status !== 'ACTIVE') ? dates.civil(loan.payout_due_on) : `${dates.civil(loan.payout_due_on)} · ${tLoans('payout.notPaid')}` }] : []),
     { label: t('runLoans.info.repaid'), value: <Sar halalas={loan.repaid} unit /> },
+    ...(loan.forgiven ? [{ label: tLoans('forgiven.label'), value: <Sar halalas={loan.forgiven} unit /> }] : []),
     // Nothing is owed before it is approved, as the list says too.
     { label: t('runLoans.left'), value: loan.stage === 'AWAITING_APPROVAL' ? '—' : <Sar halalas={loan.outstanding} unit /> },
     ...(next
@@ -428,6 +430,7 @@ function Info({ loan, month, paying, own, children }: { loan: Loan; month: strin
   return (
     <>
       <FactRows facts={facts} />
+      <ForgivenNote loan={loan} own={own} />
       <LoanWords loan={loan} />
       {children}
       <section aria-labelledby={heading}>
@@ -447,7 +450,7 @@ function Info({ loan, month, paying, own, children }: { loan: Loan; month: strin
 }
 
 /** The server names who did these; without a name it was a user who has no employee record (or it is the reader's own loan). */
-const NAMES_ACTOR: ReadonlySet<string> = new Set(['MONTH_SKIPPED', 'SKIP_UNDONE', 'AMOUNT_CHANGED', 'GUARANTORS_ADDED', 'DESCRIPTION_ADDED']);
+const NAMES_ACTOR: ReadonlySet<string> = new Set(['MONTH_SKIPPED', 'SKIP_UNDONE', 'AMOUNT_CHANGED', 'GUARANTORS_ADDED', 'DESCRIPTION_ADDED', 'FORGIVEN']);
 
 /** What happened to the loan, when, and who changed a month; the newest first. */
 function History({ loanId, own, revision }: { loanId: string; own: boolean; revision: number }) {
@@ -484,7 +487,7 @@ function History({ loanId, own, revision }: { loanId: string; own: boolean; revi
               ) : null}
               <p className="text-muted-foreground">{dates.instant(entry.at)}</p>
               <p className="wrap-anywhere">
-                {entry.kind === 'POSTPONED' && entry.month && entry.to_month ? t('runLoans.moved', { month: monthLabel(entry.month), to: monthLabel(entry.to_month) }) : <RiyalText>{sentence(entry)}</RiyalText>}
+                {entry.kind === 'POSTPONED' && entry.month && entry.to_month ? t('runLoans.moved', { month: monthLabel(entry.month), to: monthLabel(entry.to_month) }) : <RiyalText>{sentence(entry, state.data.items)}</RiyalText>}
               </p>
               {entry.reason ? <p className="wrap-anywhere text-muted-foreground">{t('runLoans.because', { reason: entry.reason })}</p> : null}
             </li>

@@ -96,7 +96,7 @@ export function LoanSchedule({
   const before = (row: OpenRow) => stored.open.find((one) => one.key === row.key && one.month === row.month) ?? stored.open.find((one) => one.month === row.month);
   /** Months before the run whose own payroll is closed: the server changes nothing in them. */
   const closedMonths = useClosedMonths(run, run && editable ? stored.open.filter((row) => row.month < run.month && row.runId === run.id).map((row) => row.month) : []);
-  const closed = loan.installments.filter((item) => item.status === 'DEDUCTED' || item.status === 'SETTLED');
+  const closed = loan.installments.filter((item) => item.status === 'DEDUCTED' || item.status === 'SETTLED' || item.status === 'FORGIVEN');
   const isNew = (id: string) => changes.some((change) => change.id === id);
   const rows: Row[] = [
     ...closed.map((item): Row => ({ kind: 'closed', month: item.due_month, amount: item.amount, state: item.state })),
@@ -117,7 +117,7 @@ export function LoanSchedule({
     return row.month >= run.month || (held === run.id && closedMonths !== null && !closedMonths.includes(row.month));
   };
   const statusOf = (row: Row): { text: string; note: string | null; unsaved: boolean } => {
-    if (row.kind === 'closed') return { text: t(`runLoans.state.${row.state === 'DEDUCTED' ? 'deducted' : row.state === 'SETTLED_EOS' ? 'settledEos' : 'settled'}`), note: null, unsaved: false };
+    if (row.kind === 'closed') return { text: t(`runLoans.state.${row.state === 'DEDUCTED' ? 'deducted' : row.state === 'SETTLED_EOS' ? 'settledEos' : row.state === 'FORGIVEN' ? 'forgiven' : 'settled'}`), note: null, unsaved: false };
     if (row.kind === 'skipped') return { text: t('runLoans.state.skipped'), note: row.fresh ? t('runLoans.note.unsaved') : null, unsaved: row.fresh };
     const { open, was, added } = row;
     const inRun = (id: string) => {

@@ -86,6 +86,7 @@ describe('skipModel (T-0244 S5)', () => {
     expect(closeRefusal(conflict({ field: 'item', code: 'NOT_WAITING' }))?.refusal).toBe('notWaiting');
     expect(closeRefusal(conflict({ field: 'item', code: 'INSTALLMENT_DEDUCTED' }))?.refusal).toBe('installmentDeducted');
     expect(closeRefusal(conflict({ field: 'item', code: 'INSTALLMENT_SETTLED' }))?.refusal).toBe('installmentSettled');
+    expect(closeRefusal(conflict({ field: 'item', code: 'INSTALLMENT_FORGIVEN' }))?.refusal).toBe('installmentForgiven');
     expect(closeRefusal(conflict({ field: 'item', code: 'INSTALLMENT_CHANGED' }))?.refusal).toBe('installmentChanged');
     expect(closeRefusal(conflict({ field: 'item', code: 'LOAN_REPLANNED' }))?.refusal).toBe('loanReplanned');
     expect(closeRefusal(conflict({ field: 'item', code: 'LOAN_NOT_ACTIVE' }))?.refusal).toBe('loanNotActive');

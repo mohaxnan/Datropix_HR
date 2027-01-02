@@ -31,6 +31,8 @@ function Loans({ data }: { data: LoansReport }) {
   const monthLabel = useMonthLabel();
   // Approved loans not paid out yet: their own column, only when the server counts them apart (T-0193).
   const unpaid = data.awaiting_payout_total ?? null;
+  // The company forgave a part while a payroll run still deducts the rest: beside what was repaid, never in it (T-0279 S4).
+  const anyForgiven = data.items.some(({ forgiven }) => forgiven);
   return (
     <>
       <ReportMeta>{t('asOf', { date: dates.civil(data.as_of) })}</ReportMeta>
@@ -79,6 +81,7 @@ function Loans({ data }: { data: LoansReport }) {
               <th scope="col" className={thClasses}>{t('loans.kind')}</th>
               <th scope="col" className={`${thClasses} text-end`}>{t('loans.principal')}</th>
               <th scope="col" className={`${thClasses} text-end`}>{t('loans.repaid')}</th>
+              {anyForgiven ? <th scope="col" className={`${thClasses} text-end`}>{t('loans.forgiven')}</th> : null}
               <th scope="col" className={`${thClasses} text-end`}>{t('loans.outstanding')}</th>
               {unpaid === null ? null : <th scope="col" className={`${thClasses} text-end`}>{t('loans.toPayOut')}</th>}
               <th scope="col" className={thClasses}>{t('loans.installments')}</th>
@@ -93,6 +96,7 @@ function Loans({ data }: { data: LoansReport }) {
               <td className={tdClasses}>{row.loan_type ? pick(row.loan_type.name_ar, row.loan_type.name_en) : t(`loans.kindName.${row.kind}`)}</td>
               <td className={numClasses}><Sar halalas={row.principal} unit={false} /></td>
               <td className={numClasses}><Sar halalas={row.repaid} unit={false} /></td>
+              {anyForgiven ? <td className={numClasses}><Sar halalas={row.forgiven ?? 0} unit={false} /></td> : null}
               <td className={`${numClasses} font-semibold`}><Sar halalas={row.outstanding} unit={false} /></td>
               {unpaid === null ? null : <ToPayOutCell halalas={row.awaiting_payout} />}
               <td className={tdClasses}>{t('loans.installmentsValue', { open: row.open_installments, total: row.installment_count })}</td>

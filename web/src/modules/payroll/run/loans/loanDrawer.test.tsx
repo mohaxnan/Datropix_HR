@@ -8,7 +8,7 @@ import { createMockApiClient } from '@/mocks/mockApiClient';
 import { type PayrollDb, calculate, sendRun } from '@/mocks/payrollHandlers';
 import { loansApi } from '@/modules/loans/loansApi';
 import type { Loan } from '@/modules/loans/loanTypes';
-import { sumOf } from '@/mocks/loansRules';
+import { actOnLoan, sumOf } from '@/mocks/loansRules';
 import type { Payslip, PayslipSource } from '../../payrollTypes';
 import { READ, EVERY, NOW, at, label, setup, type Api, drawer, openLoans, card, openSchedule, rowOf, read, choose, setAmount, openRows } from './loanTestKit';
 import { putOff } from './runLoans';
@@ -47,6 +47,21 @@ describe('the loans of a person', () => {
     await user.click(closed.getByRole('tab', { name: 'جدولة السلفة' }));
     expect(closed.getAllByText('تم خصمها')).toHaveLength(3);
     expect(closed.queryByRole('button', { name: /^إجراءات قسط/ })).toBeNull();
+  });
+
+  it('a forgiven loan is over too, and is not called repaid (T-0279 S4)', async () => {
+    const api = await setup({ prepare: ({ loans, payroll }) => {
+      actOnLoan(loans, loans.loans.find((one) => one.principal === 80_000)!, 'post /forgive', { reason: 'The family lost its home.', schedule_version: 1 }, '');
+      calculate(payroll, payroll.runs.find((one) => one.month === NOW)!);
+    } });
+    const { user } = api.show();
+    const panel = await openLoans(api, user);
+    await user.click(panel.getByRole('button', { name: 'سلفتان مسددتان أو معفى عنهما' }));
+    await user.click(panel.getByRole('button', { name: /معفى عنها/ }));
+    const closed = await drawer('تفاصيل السلفة');
+    expect(closed.getByText('معفى عنه').parentElement).toHaveTextContent('800.00');
+    await user.click(closed.getByRole('tab', { name: 'جدولة السلفة' }));
+    expect(closed.getAllByText('معفى عنه')).toHaveLength(2);
   });
 
   it('an earlier month that the run takes too is retroactive', async () => {

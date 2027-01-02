@@ -15,7 +15,8 @@ import { useLoanTitle } from '@/modules/payroll/run/loans/useLoanTitle';
 import { PersonHead } from '@/modules/payroll/run/SideDrawer';
 import type { DirectoryEmployee } from '@/modules/people/employeeDirectory';
 import { useMonthLabel, useMyEmployee } from '@/modules/time/timeUi';
-import { LoanStageBadge, Money, moneyClasses, tdClasses, thClasses } from '../loansUi';
+import { wasPaidOut } from '../loansModel';
+import { ForgivenLine, LoanStageBadge, Money, moneyClasses, tdClasses, thClasses } from '../loansUi';
 import type { Loan } from '../loanTypes';
 import { RequestLoanDialog } from '../RequestLoanDialog';
 import { useLoanTypeName } from '../useLoanTypeName';
@@ -48,6 +49,8 @@ export function EmployeeLoans({ person }: { person: FilePerson }) {
   const name = pick(person.full_name_ar, person.full_name_en);
   const mayFile = known && person.active && can(own ? PERMISSION.loansRequest : PERMISSION.loansRequestOnBehalf);
   const manages = can(PERMISSION.loansManage);
+  /** Something of a loan can be changed by this reader. */
+  const acts = manages || can(PERMISSION.loansForgive);
   const current = loans.find(({ id }) => id === opened);
   const paidOut = loans.filter((loan) => loan.disbursement !== null || loan.stage === 'AWAITING_PAYOUT');
   if (!reads && !mayFile) return null;
@@ -71,7 +74,7 @@ export function EmployeeLoans({ person }: { person: FilePerson }) {
       <div role="status" className="empty:hidden">
         {notice ? <InlineMessage tone="success">{notice}</InlineMessage> : null}
       </div>
-      {me.state.status === 'failed' && manages && loans.length > 0 ? (
+      {me.state.status === 'failed' && acts && loans.length > 0 ? (
         <InlineMessage tone="warning">
           <p>{t('inFile.ownerUnknown')}</p>
           <Button type="button" size="sm" variant="outline" className="mt-2 max-md:h-11" onClick={me.reload}>
@@ -79,8 +82,8 @@ export function EmployeeLoans({ person }: { person: FilePerson }) {
           </Button>
         </InlineMessage>
       ) : null}
-      {own && manages && loans.length > 0 ? <InlineMessage>{t('refused.OWN_LOAN')}</InlineMessage> : null}
-      {known && !own && !manages && loans.length > 0 ? <p className="text-sm text-muted-foreground">{t('inFile.noRight')}</p> : null}
+      {own && acts && loans.length > 0 ? <InlineMessage>{t('refused.OWN_LOAN')}</InlineMessage> : null}
+      {known && !own && !acts && loans.length > 0 ? <p className="text-sm text-muted-foreground">{t('inFile.noRight')}</p> : null}
       {!reads ? <InlineMessage>{t('manage.fileOnly')}</InlineMessage> : null}
       {state.status === 'loading' ? <LoadingState lines={4} /> : null}
       {state.status === 'failed' ? <ApiFailureState failure={state.failure} onRetry={reload} headingLevel={3} /> : null}
@@ -94,9 +97,9 @@ export function EmployeeLoans({ person }: { person: FilePerson }) {
           employee={own ? undefined : person}
           onDoubt={reload}
           onClose={() => setRequesting(false)}
-          onCreated={({ repeated }) => {
+          onCreated={({ repeated }, changed) => {
             setRequesting(false);
-            setNotice(t(repeated ? 'request.already' : 'inFile.requested'));
+            setNotice(t(repeated ? (changed ? 'request.alreadyChanged' : 'request.already') : 'inFile.requested'));
             reload();
           }}
         />
@@ -137,13 +140,18 @@ function LoansTable({ loans, caption, titleOf, edits, onOpen }: { loans: readonl
   const typeName = useLoanTypeName();
   const monthLabel = useMonthLabel();
   const cells = (loan: Loan): Record<Exclude<(typeof COLUMNS)[number], 'kind'>, ReactNode> => {
-    const paid = loan.stage === 'REPAYING' || loan.stage === 'REPAID';
+    const paid = wasPaidOut(loan);
     const ended = loan.stage === 'REJECTED' || loan.stage === 'CANCELLED';
     const money = (halalas: number | null | undefined, known = true) => (known && halalas != null ? <Money halalas={halalas} /> : '—');
     const month = (value: string | null | undefined) => (value && !ended ? monthLabel(value) : '—');
     return {
       amount: money(loan.principal),
-      repaid: money(loan.repaid, paid),
+      repaid: (
+        <>
+          {money(loan.repaid, paid)}
+          <ForgivenLine loan={loan} />
+        </>
+      ),
       rest: money(loan.outstanding, paid),
       monthly: money(loan.monthly_amount, !ended),
       first: month(loan.first_deduction_month),
