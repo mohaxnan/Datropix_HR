@@ -553,7 +553,8 @@ pub(super) async fn paid_before(
 }
 
 /// The run of `people` is locked with the leave of today, and `version` took force between its sending and now: what it paid of each day is
-/// measured again (q1106-9). A day HR has answered already keeps its answer. The caller holds the lock of the legal entity.
+/// measured again (q1106-9). A day HR ignored keeps that answer and only gets the measured row (q1106-13); one that was settled is paid as it
+/// was settled. The caller holds the lock of the legal entity.
 pub(super) async fn paid_at_lock(
     calendar: &dyn AbsenceCalendar,
     tx: &mut TenantTx,
@@ -584,11 +585,12 @@ pub(super) async fn paid_at_lock(
         let Some(confirmed) = known.confirmed.as_ref() else {
             continue;
         };
-        if known.settled.is_some() || known.ignored.is_some() {
+        if known.settled.is_some() {
             continue;
         }
-        let day = match (&known.pending, &known.paid_before) {
-            (Some((_, day)), _) => day,
+        let waits = known.pending.as_ref().map(|(_, day)| day);
+        let day = match (waits.or(known.ignored.as_ref()), &known.paid_before) {
+            (Some(day), _) => day,
             (None, None) => confirmed,
             // Nothing waits: the day is what was paid.
             (None, Some(Some(day))) => day,
@@ -610,7 +612,9 @@ pub(super) async fn paid_at_lock(
         if effect(paid.as_ref()) == effect(known.paid()) {
             continue;
         }
-        let same = effect(paid.as_ref()) == effect(Some(day));
+        // HR left the day as it is: the row keeps what was paid and waits for nobody.
+        let left = known.pending.is_none() && known.ignored.is_some();
+        let same = left || effect(paid.as_ref()) == effect(Some(day));
         if let Some((id, _)) = &known.pending {
             end(tx, *id).await?;
         }
