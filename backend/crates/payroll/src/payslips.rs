@@ -384,13 +384,21 @@ pub struct PayslipSalaryChange {
     /// Who entered what moved, in the order of `items`: two people can have entered parts of it for the same day. A code that is in none
     /// was entered by no salary change (another contract, an allowance added on its own). Only when ONE payslip of a run is read;
     /// empty in a list and for the employee himself, also when he reads the run. Never stored.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nobody")]
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub recorded: Vec<PayslipSalaryChangeRecord>,
 }
 
+/// The stored facts name nobody: whatever stands there is passed over.
+fn nobody<'de, D: serde::Deserializer<'de>>(
+    stored: D,
+) -> Result<Vec<PayslipSalaryChangeRecord>, D::Error> {
+    serde::de::IgnoredAny::deserialize(stored)?;
+    Ok(Vec::new())
+}
+
 /// One salary change behind a [`PayslipSalaryChange`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct PayslipSalaryChangeRecord {
     /// What he entered last for that day, of `items`.
