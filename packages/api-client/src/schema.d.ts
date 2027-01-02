@@ -2203,6 +2203,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/eos/settlements/{settlement_id}/attendance-differences/{difference_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * @description Takes one attendance difference of a leaver into his settlement, or leaves it out with a reason (T-0290), and recalculates the
+         *     draft. Without a choice a priced difference is taken, in both directions: this is needed to leave one out, to take it again, and to
+         *     answer overtime nobody accepted yet. One the company does not take back (`NOT_TAKEN_BACK`) stays out whatever is sent here. When the
+         *     settlement is confirmed, the difference is settled on its attendance sheet too. Needs `eos.settlement.manage`; whoever chooses does not
+         *     approve the settlement. Audited, without the reason.
+         */
+        put: operations["chooseEosSettlementDifference"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/eos/settlements/{settlement_id}/attendance-sheet": {
         parameters: {
             query?: never;
@@ -10262,7 +10285,8 @@ export interface paths {
          *     that pay run is locked. IGNORE and SETTLE_OUTSIDE need a reason. It is
          *     final: a later change of the same day makes a new difference. 404 for an unknown id and for a person outside the
          *     caller's reach. 409 `difference_id` ALREADY_DECIDED, or SHEET_REOPENED when the sheet of the day is no longer confirmed
-         *     by the same version, or IN_REVIEW while that sheet waits for its approval chain (settle it after the approval);
+         *     by the same version, IN_REVIEW while that sheet waits for its approval chain (settle it after the approval), or IN_SETTLEMENT while his final
+         *     settlement that was sent has it;
          *     409 `facts_key` DAY_CHANGED; with ADD also 409 `action` NO_OPEN_SHEET (no later month has an open sheet whose pay run was not sent),
          *     NOT_ON_SHEET (he is not employed there in that month), RECOVERY_OFF (it goes against the employee and the company does
          *     not recover differences) or PAYROLL_BUSY, and 409 `salary_month` MONTH_NOT_OPEN (that month cannot take it any more);
@@ -10291,7 +10315,7 @@ export interface paths {
          *     who, when, the day, the accepted overtime. An amount against the employee keeps its rules (company setting, consent to exactly
          *     this amount, half of the wage). Needs `time.sheet.manage` covering the person; nobody moves his own (403 OWN_RECORD; the
          *     account owner may). 404 for an unknown id and for a person outside the caller's reach. 409 `difference_id` NOT_ADDED,
-         *     ALREADY_PAID (a locked salary paid or took it), IN_RUN (a payslip of a run that is not locked holds it: delete or calculate
+         *     ALREADY_PAID (a locked salary paid or took it), IN_SETTLEMENT (his final settlement that was sent has it: have it returned to draft first), IN_RUN (a payslip of a run that is not locked holds it: delete or calculate
          *     that run first); 409 `expected_month` STALE_VERSION (it was moved since it was read: read it again); 409 `salary_month`
          *     MONTH_NOT_OPEN, RECOVERY_OFF, NOT_ON_SHEET; 409 PAYROLL_BUSY (a run is being processed: try again). 400 `expected_month` /
          *     `salary_month` INVALID_FORMAT, `salary_month` REQUIRED / NOT_ALLOWED / SAME_MONTH, `reason` REQUIRED / NOT_ALLOWED /
@@ -10647,7 +10671,8 @@ export interface paths {
          * @description Needs `time.sheet.confirm` covering every person on the sheet. The decisions stay, the confirmed version stays in the
          *     history, and the differences that still wait are closed, because the days count in the sheet again. 409 `month`
          *     NOT_CONFIRMED; 409 `month` PAYROLL_SENT when the pay run of the month was sent for approval, approved or locked; 409
-         *     `differences` DIFFERENCE_SETTLED when a difference of this sheet was already added to a later salary or settled outside
+         *     `differences` IN_SETTLEMENT while a final settlement that was sent has a difference of this sheet, or
+         *     DIFFERENCE_SETTLED when a difference of this sheet was already added to a later salary or settled outside
          *     payroll (the same money would count twice); 409 `month` PAYROLL_BUSY while the pay run is being processed (try again).
          *     409 `month` IN_REVIEW while the sheet waits for its approval chain (`review_request_id`): cancelling that request
          *     opens the sheet. A sheet whose request was decided without an approval while the pay run was sent keeps
@@ -28306,10 +28331,23 @@ export interface components {
             answered_months?: components["schemas"]["AnsweredEarlierMonth"][];
             /** Format: uuid */
             approval_request_id: string | null;
-            /** @description Changed attendance days of his that no run has, and what they are worth now (warning ATTENDANCE_DIFFERENCES_OPEN). Nobody pays or takes them by himself. Filled where `owed_months` is, except in the answer of that operation; null when there is none. Always sent. */
+            /** @description Changed attendance days of his that no run has and that `attendance_lines` neither take nor leave out, and what they are worth now (warning ATTENDANCE_DIFFERENCES_OPEN): those without an amount or an answer, and those that became known after the calculation (recalculate the draft). Those the company does not take back are not in it. Filled where `owed_months` is, except in the answer of that operation; null when there is none. Always sent. */
             attendance_differences?: components["schemas"]["OpenDifferenceSum"] | null;
+            /**
+             * @description Changed days of closed months that no payroll run has, once no later run covers him, as calculated; the oldest day first. Only
+             *     those with the state TAKEN are in the net: show each with its day, cause and amount before it is sent. Choose with
+             *     `PUT …/attendance-differences/{difference_id}`. Once sent they no longer change. Always sent.
+             */
+            attendance_lines?: components["schemas"]["SettlementDifferenceLine"][];
             /** @description The review of his days before the settlement (`…/attendance-sheet`). Always sent. */
             attendance_sheet?: components["schemas"]["SettlementSheet"];
+            /** @description Sum of the TAKEN `attendance_lines` in his favour, paid by this settlement (line ATTENDANCE_TO_PAY). Always sent. */
+            attendance_to_pay?: components["schemas"]["Money"];
+            /**
+             * @description Sum of the TAKEN `attendance_lines` against him as an amount of 0 or more, deducted by this settlement (line
+             *     ATTENDANCE_TO_TAKE). As for loans and custody, neither a consent nor the limit of half a wage is asked for. Always sent.
+             */
+            attendance_to_take?: components["schemas"]["Money"];
             /** @description The award that is paid: `award_calculated`, or the amount of `award_edit`. */
             award_amount: components["schemas"]["Money"];
             /** @description What the rules of the company give, or the formula of his pay group when that is more (`formulas`). Always sent. */
@@ -28408,8 +28446,8 @@ export interface components {
             /** @description Installments a calculated payroll run already holds (deducted by that run, not here). */
             loans_in_payroll: components["schemas"]["Money"];
             /**
-             * @description award + leave encashment + notice pay + compensation + additions − loan deduction − custody deduction −
-             *     notice owed − deductions (may be negative: the employee owes the rest; see `loan_uncovered`).
+             * @description award + leave encashment + notice pay + compensation + additions + attendance to pay − loan deduction −
+             *     custody deduction − notice owed − deductions − attendance to take (may be negative: the employee owes the rest; see `loan_uncovered`).
              */
             net_amount: components["schemas"]["Money"];
             note: string | null;
@@ -28491,8 +28529,10 @@ export interface components {
              *     used was corrected after the calculation: a draft takes the correction at its next calculation; one already sent keeps its
              *     amounts, and to take the correction its approval is rejected or withdrawn: it is a draft then, to be calculated again; said by the settlement and its document until it is confirmed, not in the list), NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
              *     CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED,
-             *     ATTENDANCE_DIFFERENCES_OPEN (changed attendance days that no run has: see `GET /v1/payroll/open-differences?employee_id=`;
-             *     they are not in `net_amount`, `attendance_differences` says what they are worth), PAID_WITHOUT_SHEET (`unconfirmed_sheets`: a
+             *     ATTENDANCE_DIFFERENCES_OPEN (`attendance_differences`: changed attendance days that neither a run nor this settlement has; they
+             *     are not in `net_amount`; it stops nothing), ATTENDANCE_CHOICE_OUTDATED (a day changed after somebody chose about its difference:
+             *     blocks sending until he chooses again, line CHANGED), ATTENDANCE_DIFFERENCES_CHANGED (one of `attendance_lines` was worth
+             *     something else when it was approved, so it went back to DRAFT: read the lines and send it again), PAID_WITHOUT_SHEET (`unconfirmed_sheets`: a
              *     monthly sheet of his is open although his run was sent without it; what it will say is not known; it stops nothing; not in the
              *     list), NOTICE_OWED_NOT_DEDUCTED (the worker's notice debt waits for HR's confirmation),
              *     NOTICE_CONFIRMATION_TAKEN_BACK (HR had confirmed that deduction and its amount changed: blocks sending while a
@@ -28614,6 +28654,75 @@ export interface components {
              */
             override_reason?: string | null;
         };
+        /** @enum {string} */
+        SettlementDifferenceChoice: "TAKE" | "LEAVE_OUT";
+        /** @description The choice about one attendance difference in a settlement. */
+        SettlementDifferenceChosen: {
+            /**
+             * Format: int64
+             * @description Overtime that was accepted with TAKE; null when none waited.
+             */
+            accepted_minutes: number | null;
+            choice: components["schemas"]["SettlementDifferenceChoice"];
+            chosen_at: components["schemas"]["Timestamp"];
+            /** @description Null for a user without an employee record. */
+            chosen_by: components["schemas"]["EmployeeRef"] | null;
+            reason: string | null;
+        };
+        SettlementDifferenceInput: {
+            /**
+             * Format: int64
+             * @description With TAKE, required when `overtime_waiting_minutes` is above 0 (0 to those minutes); not allowed otherwise.
+             */
+            accepted_minutes?: number | null;
+            choice: components["schemas"]["SettlementDifferenceChoice"];
+            /** @description The `facts_key` of the line. The day is another one by now: 409 `facts_key` DAY_CHANGED. */
+            facts_key: string;
+            /** @description 10–300 characters after trimming. Required with LEAVE_OUT, and with TAKE when other overtime is accepted than offered. */
+            reason?: string | null;
+        };
+        /** @description A changed attendance day of a closed month in a settlement. */
+        SettlementDifferenceLine: {
+            /**
+             * @description What it is worth, as a payroll run would pay it; below zero = taken from him. The days of one month are priced one after
+             *     another, so they add up to the one line of a run. Null while it cannot be priced or its overtime is not answered.
+             */
+            amount: components["schemas"]["Money"] | null;
+            /** @description The part for overtime when its month paid overtime by hand: in neither `amount` nor the net, for HR to settle by hand. Null when there is none. */
+            by_hand: components["schemas"]["Money"] | null;
+            cause: components["schemas"]["SheetDifferenceCause"];
+            /** @description What somebody chose about it in this settlement; null when nobody did. */
+            choice: components["schemas"]["SettlementDifferenceChosen"] | null;
+            /**
+             * Format: uuid
+             * @description `/v1/time/sheet-differences/{id}`.
+             */
+            difference_id: string;
+            /** @description The day as it is now; sent back with the choice. */
+            facts_key: string;
+            /** @description `YYYY-MM`: the month whose attendance sheet has the day. */
+            month: string;
+            /**
+             * Format: int64
+             * @description How many of them to offer: fewer than waiting when an approved request asked for fewer.
+             */
+            overtime_offered_minutes: number;
+            /**
+             * Format: int64
+             * @description Overtime of the day that nobody accepted or refused on its sheet; 0 = none.
+             */
+            overtime_waiting_minutes: number;
+            state: components["schemas"]["SettlementDifferenceState"];
+            work_date: components["schemas"]["CivilDate"];
+        };
+        /**
+         * @description TAKEN: it is in the net. LEFT_OUT: HR left it out with a reason. OVERTIME_OPEN: overtime of the day waits for an answer
+         *     (`accepted_minutes`). CHANGED: the day changed after the choice; choose again (blocks sending). NOT_PRICED: its month was not paid
+         *     from its sheet or a formula cannot be worked out: settle it with an addition or a deduction and leave it out. NOT_TAKEN_BACK: it is
+         *     against him and the company does not take back attendance differences. IN_REVIEW: its sheet waits for its review.
+         * @enum {string}
+         */
+        SettlementDifferenceState: "TAKEN" | "LEFT_OUT" | "OVERTIME_OPEN" | "CHANGED" | "NOT_PRICED" | "NOT_TAKEN_BACK" | "IN_REVIEW";
         /**
          * @description Everything the web needs to render (and print to PDF) the settlement: the settlement, who it is
          *     for and the employer. Rendering stays in the client.
@@ -37798,6 +37907,43 @@ export interface operations {
             };
         };
     };
+    chooseEosSettlementDifference: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `difference_id` of one of `attendance_lines`. */
+                difference_id: string;
+                settlement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettlementDifferenceInput"];
+            };
+        };
+        responses: {
+            /** @description The recalculated DRAFT. The same choice again changes nothing. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted), `reason` REQUIRED / LENGTH (10 to 300), `accepted_minutes` REQUIRED / NOT_ALLOWED / INVALID_VALUE; 404 unknown; 409 `status` NOT_DRAFT, `difference_id` NOT_HERE (a payroll run has it, a later one covers him, or it is settled by now), IN_REVIEW (its sheet waits for its review) or NOT_TAKEN_BACK, `facts_key` DAY_CHANGED (read the settlement again). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settlement"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     getEosSettlementAttendance: {
         parameters: {
             query?: never;
@@ -38498,7 +38644,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The settlement, recalculated and PENDING_APPROVAL (a person confirms it in the approvals inbox). Nothing is sent and nothing of the recalculation is stored when it is refused: 409 `custody` CUSTODY_OUTSTANDING; `wage` NO_CONTRACT (no contract covers his last working day) or FORMULA_STOPPED (a formula of his pay cannot be worked out for him); `rules` RULES_BELOW_LAW (a value in the rules version of his last working day is below the legal minimum: the values, their articles and what to do in the message; when that version starts on the last working day itself it is corrected for that day, T-0290); `exit_lines` CONFIRMATION_OUTDATED (an amount HR confirmed on the exit lines changed since, or an earlier change took the notice deduction back and HR has not answered, warning NOTICE_CONFIRMATION_TAKEN_BACK: recalculate, read the new amounts, set the exit lines again); `exit_lines` NOTICE_AND_COMPENSATION_BOTH (both lines, not confirmed); `award` / `leave` EDIT_OUTDATED (set by hand for another calculated amount); `owed_months.YYYY-MM` EARLIER_MONTH_UNDECIDED, one for each month that is owed and nobody decided about (`PUT …/earlier-months/{month}`); NOT_DRAFT. 400 `settlement_id` OWN_SETTLEMENT: nobody sends his own, the account owner excepted. */
+            /** @description The settlement, recalculated and PENDING_APPROVAL (a person confirms it in the approvals inbox). Nothing is sent and nothing of the recalculation is stored when it is refused: 409 `custody` CUSTODY_OUTSTANDING; `wage` NO_CONTRACT (no contract covers his last working day) or FORMULA_STOPPED (a formula of his pay cannot be worked out for him); `rules` RULES_BELOW_LAW (a value in the rules version of his last working day is below the legal minimum: the values, their articles and what to do in the message; when that version starts on the last working day itself it is corrected for that day, T-0290); `exit_lines` CONFIRMATION_OUTDATED (an amount HR confirmed on the exit lines changed since, or an earlier change took the notice deduction back and HR has not answered, warning NOTICE_CONFIRMATION_TAKEN_BACK: recalculate, read the new amounts, set the exit lines again); `exit_lines` NOTICE_AND_COMPENSATION_BOTH (both lines, not confirmed); `award` / `leave` EDIT_OUTDATED (set by hand for another calculated amount); `attendance_lines` ATTENDANCE_CHOICE_OUTDATED (a day changed after the choice about it) or ATTENDANCE_LINES_CHANGED (a line that takes money from him is new or takes more than when the draft was calculated: recalculate and read the lines); `owed_months.YYYY-MM` EARLIER_MONTH_UNDECIDED, one for each month that is owed and nobody decided about (`PUT …/earlier-months/{month}`); NOT_DRAFT. 400 `settlement_id` OWN_SETTLEMENT: nobody sends his own, the account owner excepted. */
             200: {
                 headers: {
                     [name: string]: unknown;
