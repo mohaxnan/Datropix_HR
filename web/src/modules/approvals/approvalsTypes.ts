@@ -137,8 +137,12 @@ export function isMoneyType(type: { code: string; module?: string | null }): boo
 }
 
 /** Not money, but a person approves it (`RequestKindDescriptor.needs_person`), and a resignation he rejects too. */
-const PERSON_APPROVES: readonly string[] = ['attendance_review', 'resignation', 'discipline_penalty'];
+const PERSON_APPROVES: readonly string[] = ['attendance_review', 'resignation', 'discipline_penalty', 'violation_report'];
 const PERSON_REJECTS: readonly string[] = ['resignation'];
+
+/** Built-in types the employee concerned must not know of: the server never tells him, whatever is set (`RequestKindDescriptor.subject_told`). */
+const SUBJECT_NOT_TOLD: readonly string[] = ['violation_report'];
+export const subjectTold = (type: { code: string }): boolean => !SUBJECT_NOT_TOLD.includes(type.code);
 
 /** Why no step of a type passes when its time is over. */
 export type NoSilence = 'money' | 'person' | 'amount';

@@ -39,7 +39,7 @@
 ## Checked
 - Typecheck clean on the last code. Before parts 10 to 13: lint of the whole web clean; afterwards the changed files only.
 - After part 10: approvals 392 passed; late leave, salary and attendance of a settlement passed. Texts 37 passed.
-- NOT run: the whole web suite (stopped twice part-way, without a failure up to there), the build and its budgets, Rust, a browser, a real server.
+- NOT run: the whole web suite (two runs were stopped to save the battery: the first during lint, before the suite began; the second part-way through the suite, with no failure up to there), the build and its budgets, Rust, a browser, a real server.
 
 ## HANDOFF
 - #1191 (payroll words in parts) is not in main yet: join it and run `words.test.ts`, which names missing imports.

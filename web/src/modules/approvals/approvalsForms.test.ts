@@ -315,6 +315,7 @@ describe('what the time limit of a step may do (T-0236)', () => {
     [{ code: 'x', module: 'payroll' }, [], 'money'],
     [{ code: 'attendance_review' }, [], 'person'],
     [{ code: 'discipline_penalty' }, [], 'person'],
+    [{ code: 'violation_report', module: 'discipline' }, [], 'person'],
     [{ code: 'general' }, [{ field_type: 'AMOUNT' }], 'amount'],
   ] as const)('%o passes no step by silence', (type, fields, why) => {
     const rules = stepRules(type, fields);
@@ -335,6 +336,7 @@ describe('what the time limit of a step may do (T-0236)', () => {
   it('only a resignation refuses an automatic rejection', () => {
     expect(stepRules({ code: 'resignation' })).toMatchObject({ person: true, rejects: true });
     expect(stepRules({ code: 'attendance_review' })).toMatchObject({ person: true, rejects: false });
+    expect(stepRules({ code: 'violation_report' })).toMatchObject({ person: true, rejects: false });
     // An amount in the form still lets the system approve a step.
     expect(stepRules({ code: 'general' }, [{ field_type: 'AMOUNT' }])).toMatchObject({ person: false, rejects: false });
   });

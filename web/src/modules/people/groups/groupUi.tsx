@@ -3,6 +3,7 @@ import { type ReactNode, useState } from 'react';
 import { Link } from '@/app/router';
 import { Button } from '@/components/ui/button';
 import { Field, Input, Select } from '@/components/ui/field';
+import { DISCIPLINE_PATHS } from '@/modules/discipline/paths';
 import { TIME_PATHS } from '@/modules/time/paths';
 import { Ltr, useBilingual } from '../peopleUi';
 import { usePeopleSearch } from '../usePeopleSearch';
@@ -16,6 +17,8 @@ function hrefOfUse({ kind, id, code }: GroupUse): string {
       return '/admin/leave';
     case 'TIME_POLICY_TARGET':
       return code === 'PUNCH_LOCATION' ? TIME_PATHS.punchPlaces('policies') : `${TIME_PATHS.policies}?kind=${encodeURIComponent(code ?? 'OVERTIME')}`;
+    case 'VIOLATION_RULE_AUDIENCE':
+      return DISCIPLINE_PATHS.table;
     default:
       return `/admin/request-types/${encodeURIComponent(id)}?tab=${kind === 'APPROVAL_PATH_CONDITION' ? 'paths' : 'audience'}`;
   }

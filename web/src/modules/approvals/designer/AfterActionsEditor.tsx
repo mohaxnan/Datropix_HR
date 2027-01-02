@@ -10,19 +10,20 @@ import { useMemberLabel, usePick, useRoleName } from '../approvalsUi';
 import { type Loaded, MemberField } from '../pickers';
 import { useApprovalsTranslation } from '../useApprovalsTranslation';
 
-/** An action in one line: what it does and who gets it. */
-export function useActionLine(roles?: readonly RoleView[] | null) {
+/** An action in one line: what it does and who gets it. `told`: see {@link subjectTold}. */
+export function useActionLine(roles?: readonly RoleView[] | null, told = true) {
   const { t } = useApprovalsTranslation();
   const member = useMemberLabel();
   const roleName = useRoleName(roles);
   return ({ kind, to, text_ar, text_en }: AfterAction, people: Chain['people']): string => {
     const who = [
       ...(to.requester ? [t('chains.after.to.requester')] : []),
-      ...(to.subject ? [t('chains.after.to.subject')] : []),
+      ...(to.subject && told ? [t('chains.after.to.subject')] : []),
       ...(to.manager ? [t('chains.after.to.manager')] : []),
       ...(to.role_codes ?? []).map((code) => t('actor.roleNamed', { role: roleName(code) })),
       ...(to.membership_ids ?? []).map((id) => member(id, people.find((one) => one.membership_id === id)?.person)),
     ].join(t('fact.separator'));
+    if (!who) return t('chains.after.lineNobody', { kind: t(`chains.after.kind.${kind}`) });
     return t(text_ar || text_en ? 'chains.after.lineWithText' : 'chains.after.line', { kind: t(`chains.after.kind.${kind}`), who });
   };
 }
@@ -34,6 +35,7 @@ export function AfterActionsEditor({
   people,
   members,
   roles,
+  told = true,
   onChange,
 }: {
   actions: readonly ActionValues[];
@@ -42,6 +44,8 @@ export function AfterActionsEditor({
   people: Chain['people'];
   members: Loaded<Member>;
   roles: Loaded<RoleView>;
+  /** False: a type the employee concerned must not know of, so he is not offered. */
+  told?: boolean;
   /** `removed`: the place of an action taken out, so its errors go with it. */
   onChange: (actions: ActionValues[], removed?: number) => void;
 }) {
@@ -50,6 +54,7 @@ export function AfterActionsEditor({
     <fieldset className="flex flex-col gap-3 rounded-card border border-border p-4">
       <legend className="px-1 text-sm font-semibold">{t('chains.after.title')}</legend>
       <p className="text-sm text-muted-foreground">{t('chains.after.intro')}</p>
+      {told ? null : <InlineMessage tone="info">{t('chains.after.subjectNotTold')}</InlineMessage>}
       {actions.length === 0 ? <p className="text-sm">{t('chains.after.empty')}</p> : null}
       <ol className="flex flex-col gap-3">
         {actions.map((action, index) => (
@@ -61,6 +66,7 @@ export function AfterActionsEditor({
               people={people}
               members={members}
               roles={roles}
+              told={told}
               onChange={(patch) => onChange(actions.map((one, i) => (i === index ? { ...one, ...patch } : one)))}
               onRemove={() => onChange(actions.filter((_, i) => i !== index), index)}
             />
@@ -86,6 +92,7 @@ function ActionEditor({
   people,
   members,
   roles,
+  told,
   onChange,
   onRemove,
 }: {
@@ -95,6 +102,7 @@ function ActionEditor({
   people: Chain['people'];
   members: Loaded<Member>;
   roles: Loaded<RoleView>;
+  told: boolean;
   onChange: (patch: Partial<ActionValues>) => void;
   onRemove: () => void;
 }) {
@@ -147,7 +155,7 @@ function ActionEditor({
       <fieldset className="flex flex-col gap-1">
         <legend className="text-sm font-medium">{t('chains.after.who')}</legend>
         {box('requester', true)}
-        {box('subject')}
+        {told ? box('subject') : null}
         {box('manager')}
         {errors?.to ? (
           <p id={errorId} className="text-xs font-medium text-danger-fg" role="alert">
