@@ -31,6 +31,7 @@
 
 pub mod decision;
 pub mod demo;
+pub mod earlier_months;
 pub mod exit_cases;
 pub mod exit_close;
 pub mod exit_lines;
@@ -152,6 +153,7 @@ impl Eos {
             approvals: Approvals::new(database.clone(), Arc::new(PeopleDirectory), clock.clone())
                 .with_decide_guard(resignations::decide_guard(clock))
                 .with_decide_guard(Arc::new(settlement_makers::MakersGuard))
+                .with_decide_guard(Arc::new(earlier_months::EarlierMonthsGuard))
                 .with_stand_in_guard(Arc::new(settlement_makers::MakersGuard)),
             database,
         }

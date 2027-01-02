@@ -18,6 +18,9 @@
 //! [`settlements::WAGE_CHANGED`], so nobody is settled with a wage that left out an allowance. A formula changed
 //! since does not: a settlement keeps its rules once sent (ADR-0018, point 7).
 //!
+//! And for months still owed from before (T-0280 S7): while one is left the settlement goes back to DRAFT with
+//! [`crate::earlier_months::EARLIER_MONTH_OWED`].
+//!
 //! Idempotent: a settlement that is no longer PENDING_APPROVAL with that request is left alone (the
 //! row is locked while the job decides). Events of other modules are ignored.
 
@@ -25,6 +28,7 @@ use jobs::{BoxFuture, JobContext, JobFailure, JobHandler, JobKind};
 use serde::Deserialize;
 use uuid::Uuid;
 
+use crate::earlier_months::EARLIER_MONTH_OWED;
 use crate::settlements::{self, SettlementStatus};
 use crate::{MODULE, exit_close};
 
@@ -169,6 +173,16 @@ pub async fn apply(job: &JobContext) -> Result<Applied, JobFailure> {
         {
             next = SettlementStatus::Draft;
             warning = Some(settlements::WAGE_CHANGED);
+        }
+    }
+    if next == SettlementStatus::Confirmed {
+        // The approval asked already (`EarlierMonthsGuard`): a month became open since, or a deployment approved without the guard.
+        let owed = payroll::late_joiners::owed_to(&mut tx, employee_id)
+            .await
+            .map_err(|_| JobFailure::retry("read the months owed failed"))?;
+        if !owed.is_empty() {
+            next = SettlementStatus::Draft;
+            warning = Some(EARLIER_MONTH_OWED);
         }
     }
     sqlx::query(

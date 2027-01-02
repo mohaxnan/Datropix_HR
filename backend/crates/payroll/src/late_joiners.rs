@@ -6,7 +6,9 @@
 //! - **Until somebody decides** the month is proposed again in every run that covers him, also when the run before was locked
 //!   undecided.
 //! - **Who left** is covered by no later run. The runs of his last pay group go on naming him ([`PayrollLateJoiner::left_on`]), and
-//!   his final settlement asks for him ([`owed_to`]). None of them pays him: the answer is PAID_OTHERWISE.
+//!   his final settlement asks for him ([`owed_to`]). None of them pays him: the answer is PAID_OTHERWISE, or the settlement pays the
+//!   month with one of its additions: IN_SETTLEMENT ([`answer_for_settlement`]). Without that addition the month is open again
+//!   ([`released_by_settlement`]).
 //! - **The amount** is what that run would have paid: its day rules, the formulas it kept, his days and his pay. The days of a
 //!   confirmed attendance sheet count; without one nothing is taken off for attendance, and that is said
 //!   ([`LateJoinerAttendance`]). Overtime and additions are entered by HR in the open run. No loan, penalty or limit, and no
@@ -71,6 +73,8 @@ pub enum LateJoinerDecision {
     Pay,
     /// He was paid in another way, or nothing is owed: no run pays it.
     PaidOtherwise,
+    /// His final settlement pays it with one of its additions: no run pays it. Decided and taken back there, never in a run.
+    InSettlement,
 }
 
 impl LateJoinerDecision {
@@ -78,11 +82,13 @@ impl LateJoinerDecision {
         match self {
             LateJoinerDecision::Pay => "PAY",
             LateJoinerDecision::PaidOtherwise => "PAID_OTHERWISE",
+            LateJoinerDecision::InSettlement => "IN_SETTLEMENT",
         }
     }
 
     fn from_db(value: &str) -> Option<Self> {
-        [LateJoinerDecision::Pay, LateJoinerDecision::PaidOtherwise]
+        use LateJoinerDecision::{InSettlement, PaidOtherwise, Pay};
+        [Pay, PaidOtherwise, InSettlement]
             .into_iter()
             .find(|one| one.as_db() == value)
     }
@@ -172,17 +178,17 @@ pub struct LateJoinerItem {
 pub struct LateJoinerDecided {
     pub id: Uuid,
     pub decision: LateJoinerDecision,
-    /// Of PAID_OTHERWISE; else null.
+    /// Of PAID_OTHERWISE and IN_SETTLEMENT; null with PAY.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub reason: Option<String>,
     /// Null for a user without an employee record.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub decided_by: Option<EmployeeRef>,
     pub decided_at: Timestamp,
-    /// The run whose payslip has it, also while it is open. Null before one is calculated, and for PAID_OTHERWISE.
+    /// The run whose payslip has it, also while it is open. Null before one is calculated, and without PAY.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub paid_in_run_id: Option<Uuid>,
-    /// False once that run is sent, approved or locked. Taking back needs an open run.
+    /// False once that run is sent, approved or locked, and for IN_SETTLEMENT. Taking back needs an open run.
     pub can_take_back: bool,
     /// Of PAY, until a run that pays it is sent: his first day, his pay or his sheet of that month is another now than when it was
     /// decided. No run pays it until it is taken back and decided again.
@@ -502,8 +508,9 @@ pub struct OwedEarlierMonth {
 }
 
 /// For the final settlement of `employee_id`: the months whose runs were locked without him and that are neither paid nor settled,
-/// oldest first. Any open run of his last pay group answers them ([`decide`], [`take_back`]), also one of a later month. What no run
-/// of today's month would ask about any more ([`MONTHS_BACK`]) is not UNDECIDED here either. No rights are checked.
+/// oldest first. Any open run of his last pay group answers those it asks about ([`decide`], [`take_back`]). The settlement answers
+/// every one ([`answer_for_settlement`]), also what no run asks about any more because he joined more than [`MONTHS_BACK`] months ago.
+/// No rights are checked.
 pub async fn owed_to(
     tx: &mut TenantTx,
     employee_id: Uuid,
@@ -511,27 +518,23 @@ pub async fn owed_to(
     let Some(facts) = people::directory::employee_facts(tx, employee_id).await? else {
         return Ok(Vec::new());
     };
-    let joined_in = first_day(facts.hire_date)?;
-    let until = joined_in.checked_add_months(Months::new(MONTHS_BACK));
-    let months = (joined_in, until.ok_or_else(AppError::internal)?);
-    let this_month = first_day(crate::payslip_files::today(tx).await?)?;
-    let asked_from = this_month.checked_sub_months(Months::new(MONTHS_BACK));
-    let mut owed = Vec::new();
-    if asked_from.is_some_and(|from| from <= joined_in) {
-        let joiner = Joiner {
-            id: facts.id,
-            hire_date: facts.hire_date,
-            left_on: facts.end_date,
-        };
-        let missing = missing_months(tx, vec![joiner], months).await?;
-        owed.extend(missing.into_iter().map(|(_, one)| OwedEarlierMonth {
+    let months = months_since(tx, &facts).await?;
+    let joiner = Joiner {
+        id: facts.id,
+        hire_date: facts.hire_date,
+        left_on: facts.end_date,
+    };
+    let missing = missing_months(tx, vec![joiner], months).await?;
+    let mut owed: Vec<OwedEarlierMonth> = missing
+        .into_iter()
+        .map(|(_, one)| OwedEarlierMonth {
             month: month_text(one.month),
             closed_run_id: one.run_id,
             state: OwedEarlierMonthState::Undecided,
             amount: None,
             run_id: None,
-        }));
-    }
+        })
+        .collect();
     let mut decided = standing(tx, months, &[employee_id]).await?;
     decided.retain(|one| one.decision == LateJoinerDecision::Pay.as_db());
     let ids: Vec<Uuid> = decided.iter().map(|one| one.id).collect();
@@ -550,6 +553,214 @@ pub async fn owed_to(
     }
     owed.sort_by(|a, b| a.month.cmp(&b.month));
     Ok(owed)
+}
+
+/// From the month he joined in until after this month, or after the one he leaves in: what can be owed to him.
+async fn months_since(
+    tx: &mut TenantTx,
+    facts: &people::directory::EmployeeFacts,
+) -> Result<(NaiveDate, NaiveDate), AppError> {
+    let joined_in = first_day(facts.hire_date)?;
+    let this_month = first_day(crate::payslip_files::today(tx).await?)?;
+    let leaves_in = first_day(facts.end_date.unwrap_or(this_month))?;
+    Ok((
+        joined_in,
+        month_after(joined_in.max(this_month).max(leaves_in))?,
+    ))
+}
+
+fn month_after(month: NaiveDate) -> Result<NaiveDate, AppError> {
+    let next = month.checked_add_months(Months::new(1));
+    next.ok_or_else(AppError::internal)
+}
+
+/// A month his final settlement answers.
+#[derive(Debug, Clone, Copy)]
+pub struct SettlementAnswer<'a> {
+    pub settlement_id: Uuid,
+    pub employee_id: Uuid,
+    /// `YYYY-MM`.
+    pub month: &'a str,
+    /// The addition of the settlement that pays it, and its amount. `None`: he was paid in another way, or nothing is owed.
+    pub paid_by: Option<(Uuid, Money)>,
+    pub reason: &'a str,
+}
+
+/// A month that was answered in a settlement.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SettlementAnswered {
+    /// `YYYY-MM`.
+    pub month: String,
+    /// The addition that pays it; `None` = paid in another way.
+    pub entry_id: Option<Uuid>,
+    pub reason: String,
+    pub decided_by_membership_id: Uuid,
+    pub decided_at: Timestamp,
+}
+
+/// Answers one of [`owed_to`], or replaces an answer of the same settlement. A standing PAY that no sent run pays is taken back with the
+/// same reason. `eos` checks the rights, holds the row of the settlement and knows the addition. 400 `month` INVALID_FORMAT, `reason`
+/// LENGTH (10–300); 409 `month` NOT_OWED, `check` CHANGED. Later open runs that cover him are marked `needs_recalculation`. Audited,
+/// without the reason.
+pub async fn answer_for_settlement(
+    tx: &mut TenantTx,
+    (actor, member): (&Actor, Uuid),
+    meta: &RequestMeta,
+    answer: SettlementAnswer<'_>,
+) -> Result<(), AppError> {
+    let reason = checked_reason(answer.reason)?;
+    let month = month_start(answer.month)?;
+    let facts = people::directory::employee_facts(tx, answer.employee_id).await?;
+    let facts = facts.ok_or_else(AppError::not_found)?;
+    let seen = open_for(tx, &answer, month).await?;
+    lock_status(tx, seen).await?;
+    let later = lock_later_open(tx, month).await?;
+    // Again under the locks: a run that pays it was sent, or somebody decided, while we waited.
+    if open_for(tx, &answer, month).await? != seen {
+        return Err(changed());
+    }
+    let next = month_after(month)?;
+    let before = standing(tx, (month, next), &[answer.employee_id]).await?;
+    for one in before {
+        store_taken_back(tx, (actor, member), meta, (&one, None), reason).await?;
+    }
+    let decision = match answer.paid_by {
+        Some(_) => LateJoinerDecision::InSettlement,
+        None => LateJoinerDecision::PaidOtherwise,
+    };
+    let amount = answer.paid_by.map_or(0, |(_, amount)| amount.halalas());
+    let from = facts.hire_date.max(month);
+    let to = facts
+        .end_date
+        .map_or(next, |end| next.min(end.succ_opt().unwrap_or(next)));
+    let days = (to - from).num_days().clamp(0, 31);
+    let this_month = first_day(crate::payslip_files::today(tx).await?)?;
+    let id: Uuid = sqlx::query_scalar(
+        "INSERT INTO payroll_late_joiners (tenant_id, run_id, employee_id, month_start, joined_on, decision, amount, items, \
+         employed_days, reason, decided_by_membership_id, decided_in_month, settlement_id, settlement_entry_id) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, '[]', $8, $9, $10, $11, $12, $13) RETURNING id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(seen)
+    .bind(answer.employee_id)
+    .bind(month)
+    .bind(facts.hire_date)
+    .bind(decision.as_db())
+    .bind(amount)
+    .bind(i32::try_from(days).unwrap_or(0))
+    .bind(reason)
+    .bind(member)
+    .bind(this_month.max(next))
+    .bind(answer.settlement_id)
+    .bind(answer.paid_by.map(|(entry, _)| entry))
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("store the answer of a settlement about a month"))?;
+    ask_again(tx, &later, answer.employee_id).await?;
+    audit::record(
+        tx,
+        actor,
+        meta,
+        AuditEvent {
+            action: LATE_JOINER_DECIDED,
+            entity_type: "payroll_late_joiner",
+            entity_id: Some(id),
+            before: None,
+            after: Some(json!({
+                "settlement_id": answer.settlement_id, "closed_run_id": seen, "employee_id": answer.employee_id,
+                "month": month_text(month), "decision": decision, "amount": amount,
+            })),
+        },
+    )
+    .await?;
+    Ok(())
+}
+
+/// The locked run of a month that the settlement may answer now.
+async fn open_for(
+    tx: &mut TenantTx,
+    answer: &SettlementAnswer<'_>,
+    month: NaiveDate,
+) -> Result<Uuid, AppError> {
+    let text = month_text(month);
+    let owed = owed_to(tx, answer.employee_id).await?;
+    if let Some(one) = owed.iter().find(|one| one.month == text) {
+        return Ok(one.closed_run_id);
+    }
+    let here = standing(tx, (month, month_after(month)?), &[answer.employee_id]).await?;
+    here.iter()
+        .find(|one| one.settlement_id == Some(answer.settlement_id))
+        .map(|one| one.run_id)
+        .ok_or_else(|| {
+            conflict(
+                "This month is not owed to him: a run has paid it, somebody answered it elsewhere, or its run is not locked.",
+                "month",
+                "NOT_OWED",
+            )
+        })
+}
+
+/// What was answered in `settlement_id` and stands, oldest month first.
+pub async fn answered_by(
+    tx: &mut TenantTx,
+    settlement_id: Uuid,
+) -> Result<Vec<SettlementAnswered>, AppError> {
+    type Row = (NaiveDate, Option<Uuid>, Option<String>, Uuid, DateTime<Utc>);
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT month_start, settlement_entry_id, reason, decided_by_membership_id, decided_at FROM payroll_late_joiners \
+         WHERE tenant_id = $1 AND settlement_id = $2 AND taken_back_at IS NULL ORDER BY month_start",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(settlement_id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the months a settlement answered"))?;
+    Ok(rows
+        .into_iter()
+        .map(|(month, entry_id, reason, by, at)| SettlementAnswered {
+            month: month_text(month),
+            entry_id,
+            reason: reason.unwrap_or_default(),
+            decided_by_membership_id: by,
+            decided_at: Timestamp::from_datetime(at),
+        })
+        .collect())
+}
+
+/// The addition `entry_id` of the settlement is deleted, or (`None`) the settlement is cancelled: what it paid is owed again. That he was
+/// paid in another way stays. In the same transaction, under the row lock of the settlement. Audited.
+pub async fn released_by_settlement(
+    tx: &mut TenantTx,
+    (actor, member): (&Actor, Uuid),
+    meta: &RequestMeta,
+    (settlement_id, entry_id): (Uuid, Option<Uuid>),
+) -> Result<(), AppError> {
+    let held: Vec<(Uuid, NaiveDate)> = sqlx::query_as(
+        "SELECT employee_id, month_start FROM payroll_late_joiners WHERE tenant_id = $1 AND settlement_id = $2 \
+         AND decision = 'IN_SETTLEMENT' AND ($3::uuid IS NULL OR settlement_entry_id = $3) AND taken_back_at IS NULL ORDER BY month_start",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(settlement_id)
+    .bind(entry_id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the months a settlement pays"))?;
+    let Some((employee_id, first)) = held.first().copied() else {
+        return Ok(());
+    };
+    let reason = match entry_id {
+        Some(_) => "The addition of the settlement was deleted.",
+        None => "The settlement was cancelled.",
+    };
+    // Only this settlement takes its own answers back, and its row is locked: nothing moves while we wait for the runs.
+    let later = lock_later_open(tx, first).await?;
+    for (_, month) in held {
+        let standing = standing(tx, (month, month_after(month)?), &[employee_id]).await?;
+        for one in standing {
+            store_taken_back(tx, (actor, member), meta, (&one, None), reason).await?;
+        }
+    }
+    ask_again(tx, &later, employee_id).await
 }
 
 /// The months of `employee_id` whose runs were locked without him and that a later run, sent, approved or locked, pays.
@@ -810,7 +1021,7 @@ pub(crate) async fn owed_for_run(
 ) -> Result<LateJoinersOwed, AppError> {
     let rows: Vec<Stored> = sqlx::query_as(
         "SELECT id, run_id, employee_id, month_start, joined_on, decision, amount, items, employed_days, attendance, insurable_wage, \
-                reason, decided_by_membership_id, decided_at, decided_in_month FROM payroll_late_joiners \
+                reason, decided_by_membership_id, decided_at, decided_in_month, settlement_id FROM payroll_late_joiners \
          WHERE tenant_id = $1 AND employee_id = ANY($2) AND decision = 'PAY' AND taken_back_at IS NULL \
            AND month_start < $3 AND ($4::timestamptz IS NULL OR decided_at <= $4) \
          ORDER BY month_start, id FOR UPDATE",
@@ -962,6 +1173,7 @@ struct Stored {
     decided_by_membership_id: Uuid,
     decided_at: DateTime<Utc>,
     decided_in_month: NaiveDate,
+    settlement_id: Option<Uuid>,
 }
 
 /// The standing decisions about `employees` and the months from the first of `months` until before the second.
@@ -972,7 +1184,7 @@ async fn standing(
 ) -> Result<Vec<Stored>, AppError> {
     sqlx::query_as(
         "SELECT id, run_id, employee_id, month_start, joined_on, decision, amount, items, employed_days, attendance, insurable_wage, \
-                reason, decided_by_membership_id, decided_at, decided_in_month FROM payroll_late_joiners \
+                reason, decided_by_membership_id, decided_at, decided_in_month, settlement_id FROM payroll_late_joiners \
          WHERE tenant_id = $1 AND month_start >= $2 AND month_start < $3 AND employee_id = ANY($4) AND taken_back_at IS NULL \
          ORDER BY month_start",
     )
@@ -1056,7 +1268,8 @@ async fn list_in(
             .as_deref()
             .map(|value| LateJoinerAttendance::from_db(value).ok_or_else(AppError::internal))
             .transpose()?;
-        let can_take_back = runs.iter().all(|(_, status)| status.is_open());
+        let can_take_back = decision != LateJoinerDecision::InSettlement
+            && runs.iter().all(|(_, status)| status.is_open());
         let changed = can_take_back
             && decision == LateJoinerDecision::Pay
             && changed_since(module, tx, &one).await?;
@@ -1141,6 +1354,7 @@ fn check_input(input: &LateJoinerDecisionInput) -> Result<(Option<&str>, Option<
             let reason = checked_reason(input.reason.as_deref().unwrap_or_default())?;
             Ok((None, Some(reason)))
         }
+        LateJoinerDecision::InSettlement => Err(invalid("decision", "NOT_ALLOWED")),
     }
 }
 
@@ -1294,7 +1508,7 @@ async fn ask_again(
 
 /// Needs `payroll.run.edit_amounts` on `run_id`, an open run that asks about him, as [`decide`] does. The decision about one row of
 /// [`list`] is taken back; the month is proposed again. 404 unknown run, one that does not ask about him, or nothing decided; 403
-/// `employee_id` OWN_PAYSLIP; 400 `reason` LENGTH; 409 `status` RUN_NOT_OPEN, or IN_SENT_RUN when a run that was sent, approved or locked pays it. Audited, without the reason.
+/// `employee_id` OWN_PAYSLIP; 400 `reason` LENGTH; 409 `status` RUN_NOT_OPEN, or IN_SENT_RUN when a run that was sent, approved or locked pays it, `decision` IN_SETTLEMENT when his settlement pays it. Audited, without the reason.
 pub async fn take_back(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -1336,37 +1550,58 @@ pub async fn take_back(
             "IN_SENT_RUN",
         ));
     }
+    if now.decision == LateJoinerDecision::InSettlement.as_db() {
+        return Err(conflict(
+            "His final settlement pays this month. Change it there.",
+            "decision",
+            "IN_SETTLEMENT",
+        ));
+    }
+    let actor = Actor::from_principal(&caller.principal);
+    let by = (&actor, caller.principal.membership_id);
+    store_taken_back(&mut tx, by, meta, (&now, Some(run_id)), reason).await?;
+    ask_again(&mut tx, &later, employee_id).await?;
+    let run = loaded(&mut tx, run_id).await?;
+    let items = list_in(module, &mut tx, &run, None).await?;
+    tx.commit().await?;
+    Ok(PayrollLateJoinerList { items })
+}
+
+/// `run_id`: the run in which it is taken back, `None` = in a settlement.
+async fn store_taken_back(
+    tx: &mut TenantTx,
+    (actor, member): (&Actor, Uuid),
+    meta: &RequestMeta,
+    (one, run_id): (&Stored, Option<Uuid>),
+    reason: &str,
+) -> Result<(), AppError> {
     sqlx::query(
         "UPDATE payroll_late_joiners SET taken_back_at = now(), taken_back_by_membership_id = $3, taken_back_reason = $4 \
          WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(now.id)
-    .bind(caller.principal.membership_id)
+    .bind(one.id)
+    .bind(member)
     .bind(reason)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await
     .map_err(query_failed("take back the decision about a late joiner"))?;
-    ask_again(&mut tx, &later, employee_id).await?;
     audit::record(
-        &mut tx,
-        &Actor::from_principal(&caller.principal),
+        tx,
+        actor,
         meta,
         AuditEvent {
             action: LATE_JOINER_TAKEN_BACK,
             entity_type: "payroll_late_joiner",
-            entity_id: Some(now.id),
-            before: Some(json!({ "decision": now.decision, "amount": now.amount })),
+            entity_id: Some(one.id),
+            before: Some(json!({ "decision": one.decision, "amount": one.amount })),
             after: Some(
-                json!({ "taken_back": true, "employee_id": employee_id, "run_id": run_id }),
+                json!({ "taken_back": true, "employee_id": one.employee_id, "run_id": run_id }),
             ),
         },
     )
     .await?;
-    let run = loaded(&mut tx, run_id).await?;
-    let items = list_in(module, &mut tx, &run, None).await?;
-    tx.commit().await?;
-    Ok(PayrollLateJoinerList { items })
+    Ok(())
 }
 
 async fn decided(
@@ -1474,13 +1709,23 @@ mod tests {
         assert!(accepted(PaidOtherwise, None, Some("Paid in cash")));
         assert!(!accepted(PaidOtherwise, None, Some(" short        ")));
         assert!(!accepted(PaidOtherwise, None, None));
+        // Only a settlement says that it pays a month.
+        assert!(!accepted(
+            LateJoinerDecision::InSettlement,
+            None,
+            Some("Paid in cash")
+        ));
     }
 
     /// The codes of both lists are those of the database (0167).
     #[test]
     fn the_migration_names_the_same_codes() {
         let sql = include_str!("../../../migrations/0167_payroll_late_joiners.sql");
-        let decisions = [LateJoinerDecision::Pay, LateJoinerDecision::PaidOtherwise];
+        let decisions = [
+            LateJoinerDecision::Pay,
+            LateJoinerDecision::PaidOtherwise,
+            LateJoinerDecision::InSettlement,
+        ];
         let decisions = decisions.map(|one| format!("'{}'", one.as_db()));
         assert!(sql.contains(&format!("decision IN ({})", decisions.join(", "))));
         let attendance = [

@@ -2203,6 +2203,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/eos/settlements/{settlement_id}/earlier-months/{month}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * @description Says how one month of `owed_months` is settled (T-0280): he was paid outside, or an addition of this settlement pays it; add that
+         *     first (`POST …/entries`). Without an answer the settlement is not sent, confirmed or paid. Payroll keeps the answer with who, when and
+         *     why, and no run pays the month. Deleting the addition or cancelling the settlement opens the month again; that he was paid outside
+         *     stays. Needs `eos.settlement.manage`; whoever answers does not approve the settlement. Audited, without the reason.
+         */
+        put: operations["answerEosSettlementMonth"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/eos/settlements/{settlement_id}/entries": {
         parameters: {
             query?: never;
@@ -5647,7 +5669,7 @@ export interface paths {
         /**
          * @description Takes the decision about one `month` of his back, with a reason: the month is proposed again. Needs and refuses what the decision
          *     does, an open run of his pay group too (409 `status` RUN_NOT_OPEN); 404 also when this run does not ask about him or nothing is decided; 400 `month` INVALID_FORMAT, `reason` LENGTH; 409 `status` IN_SENT_RUN when a run that was sent, approved or locked
-         *     pays it, `check` CHANGED when somebody else took it back and decided again meanwhile. Audited, without the reason.
+         *     pays it, `decision` IN_SETTLEMENT when his final settlement pays it, `check` CHANGED when somebody else took it back and decided again meanwhile. Audited, without the reason.
          */
         post: operations["takeBackPayrollLateJoiner"];
         delete?: never;
@@ -10798,6 +10820,21 @@ export interface components {
             radius_m: number;
             side: components["schemas"]["PunchSide"];
         };
+        /** @description A month that was answered in this settlement. */
+        AnsweredEarlierMonth: {
+            answer: components["schemas"]["EarlierMonthAnswer"];
+            answered_at: components["schemas"]["Timestamp"];
+            /** @description Null for a user without an employee record. */
+            answered_by: components["schemas"]["EmployeeRef"] | null;
+            /**
+             * Format: uuid
+             * @description Of IN_SETTLEMENT: the addition in `entries` that pays it; else null. One addition can pay several months.
+             */
+            entry_id: string | null;
+            /** @description `YYYY-MM`. */
+            month: string;
+            reason: string;
+        };
         /** @description A question asked with the request of a kind; its answer prints as `{{request.<key>}}`. */
         AnswerField: {
             /** @description `^[a-z][a-z0-9_]{0,30}$`, unique in the kind. */
@@ -13418,6 +13455,21 @@ export interface components {
             /** Format: int32 */
             manager_level: number | null;
             role_code: string | null;
+        };
+        /**
+         * @description PAID_OUTSIDE: he was paid in another way, or nothing is owed. IN_SETTLEMENT: an addition of this settlement pays it.
+         * @enum {string}
+         */
+        EarlierMonthAnswer: "PAID_OUTSIDE" | "IN_SETTLEMENT";
+        EarlierMonthAnswerInput: {
+            answer: components["schemas"]["EarlierMonthAnswer"];
+            /**
+             * Format: uuid
+             * @description Of IN_SETTLEMENT: an ADDITION of this settlement (400 REQUIRED, NOT_FOUND, NOT_AN_ADDITION). With PAID_OUTSIDE: 400 NOT_ALLOWED.
+             */
+            entry_id?: string | null;
+            /** @description 10–300 characters after trimming (400 LENGTH). */
+            reason: string;
         };
         /** @description The month an EARLIER_MONTH_PAY line pays (T-0280 S7): he had joined, and its run was locked without him. */
         EarlierMonthPay: {
@@ -17342,7 +17394,7 @@ export interface components {
         LateJoinerAttendance: "SHEET" | "NO_SHEET" | "NOT_USED";
         /** @description What HR decided. */
         LateJoinerDecided: {
-            /** @description False once that run is sent, approved or locked. Taking back needs an open run. */
+            /** @description False once that run is sent, approved or locked, and for IN_SETTLEMENT. Taking back needs an open run. */
             can_take_back: boolean;
             /** @description Of PAY, until a run that pays it is sent: his first day, his pay or his sheet of that month is another now than when it was decided. No run pays it until it is taken back and decided again. */
             changed: boolean;
@@ -17354,17 +17406,17 @@ export interface components {
             id: string;
             /**
              * Format: uuid
-             * @description The run whose payslip has it, also while it is open. Null before one is calculated, and for PAID_OTHERWISE.
+             * @description The run whose payslip has it, also while it is open. Null before one is calculated, and without PAY.
              */
             paid_in_run_id: string | null;
-            /** @description Of PAID_OTHERWISE; else null. */
+            /** @description Of PAID_OTHERWISE and IN_SETTLEMENT; null with PAY. */
             reason: string | null;
         };
         /**
-         * @description PAY: the next run that covers him pays it. PAID_OTHERWISE: he was paid in another way, or nothing is owed, and no run pays it.
+         * @description PAY: the next run that covers him pays it. PAID_OTHERWISE: he was paid in another way, or nothing is owed, and no run pays it. IN_SETTLEMENT: his final settlement pays it with one of its additions, and no run pays it; decided and taken back there only, a run takes it neither as an answer (400 `decision` NOT_ALLOWED) nor back (409 `decision` IN_SETTLEMENT).
          * @enum {string}
          */
-        LateJoinerDecision: "PAY" | "PAID_OTHERWISE";
+        LateJoinerDecision: "PAY" | "PAID_OTHERWISE" | "IN_SETTLEMENT";
         LateJoinerDecisionInput: {
             /** @description Of PAY: the `check` that was shown (else 400 REQUIRED). Another one now: 409 `check` CHANGED. */
             check?: string | null;
@@ -21205,6 +21257,29 @@ export interface components {
             leave: components["schemas"]["OverviewLeave"];
             status: null | components["schemas"]["PresenceStatus"];
         };
+        /** @description One month somebody is still owed. */
+        OwedEarlierMonth: {
+            /** @description Of DECIDED_NOT_PAID; else null. */
+            amount: components["schemas"]["Money"] | null;
+            /**
+             * Format: uuid
+             * @description The locked run that has no payslip of him.
+             */
+            closed_run_id: string;
+            /** @description `YYYY-MM`. */
+            month: string;
+            /**
+             * Format: uuid
+             * @description Of DECIDED_NOT_PAID: the open run whose payslip has it. Null when no calculated run does: after he left maybe none ever will.
+             */
+            run_id: string | null;
+            state: components["schemas"]["OwedEarlierMonthState"];
+        };
+        /**
+         * @description UNDECIDED: nobody decided. DECIDED_NOT_PAID: a run is to pay it, and no sent, approved or locked run does.
+         * @enum {string}
+         */
+        OwedEarlierMonthState: "UNDECIDED" | "DECIDED_NOT_PAID";
         /** @description A whole formula of overtime with what it needs of one person beside the full wage, the basic salary, the hours and the rate. */
         OwnFormula: {
             /** @description Code of an allowance it names → its amount for a full month, in riyals and exact, as `monthly`. */
@@ -27159,6 +27234,8 @@ export interface components {
         Settlement: {
             /** @description Sum of the ADDITION `entries`, paid by this settlement. Always sent. */
             additions_total?: components["schemas"]["Money"];
+            /** @description The months that were answered in this settlement, oldest first. Filled where `owed_months` is. Always sent. */
+            answered_months?: components["schemas"]["AnsweredEarlierMonth"][];
             /** Format: uuid */
             approval_request_id: string | null;
             /** @description The award that is paid: `award_calculated`, or the amount of `award_edit`. */
@@ -27270,6 +27347,12 @@ export interface components {
             notice_owed_confirmed?: boolean;
             /** @description Art. 76: the wage of the notice days the employer did not give (line NOTICE_PAY), from the exit case. Always sent. */
             notice_pay?: components["schemas"]["Money"];
+            /**
+             * @description Months since he joined whose payroll run was locked without him and that nothing has paid (warning EARLIER_MONTH_OWED), oldest
+             *     first. Answer each with `PUT …/earlier-months/{month}`. Filled by the settlement and its document until it is paid, and in the
+             *     answers of sending it and of that operation; empty in the list and in the answers of other changes. Always sent.
+             */
+            owed_months?: components["schemas"]["OwedEarlierMonth"][];
             /** @description The recorded payment (`POST …/payment`); absent while it is not paid, also after the payment was reversed. */
             payment?: components["schemas"]["SettlementPayment"] | null;
             /**
@@ -27338,7 +27421,8 @@ export interface components {
              *     monthly amount of his: he would get or lose it twice. Worked out anew when the settlement or its document is read, until it is
              *     confirmed; in the list as of its calculation), NO_FREE_APPROVER (it waits for its approval, and everybody it waits for had a
              *     hand in its amounts: hand the step to another person, or the account owner decides it; also in the answer of the sending, not
-             *     in the list).
+             *     in the list)., EARLIER_MONTH_OWED
+             *     (`owed_months`: blocks sending while nobody decided about one of them, and confirming and paying while one is left).
              */
             warnings: string[];
         };
@@ -36276,6 +36360,43 @@ export interface operations {
             };
         };
     };
+    answerEosSettlementMonth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `YYYY-MM`. */
+                month: string;
+                settlement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EarlierMonthAnswerInput"];
+            };
+        };
+        responses: {
+            /** @description The settlement with the answer. PAID_OUTSIDE is possible until it is paid, IN_SETTLEMENT while it is a draft. Answering a month of `answered_months` again replaces the answer. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted), `month` INVALID_FORMAT, `reason` LENGTH (10 to 300), `entry_id` REQUIRED / NOT_FOUND / NOT_AN_ADDITION / NOT_ALLOWED; 404 unknown; 409 `status` NOT_DRAFT / CANCELLED, `payment` ALREADY_PAID, `month` NOT_OWED, `check` CHANGED (read it again). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settlement"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     addEosSettlementEntry: {
         parameters: {
             query?: never;
@@ -36468,7 +36589,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The settlement with its recorded payment (its whole net amount; the system records, it sends no money). 400 `settlement_id` OWN_SETTLEMENT, `method` CASH_NOT_EXEMPT / NOT_OFFERED, bad fields; 409 `status` NOT_CONFIRMED, `payment` ALREADY_PAID, `net_amount` NOTHING_TO_PAY, `idempotency_key` KEY_REUSED. */
+            /** @description The settlement with its recorded payment (its whole net amount; the system records, it sends no money). 400 `settlement_id` OWN_SETTLEMENT, `method` CASH_NOT_EXEMPT / NOT_OFFERED, bad fields; 409 `status` NOT_CONFIRMED, `payment` ALREADY_PAID, `net_amount` NOTHING_TO_PAY, `owed_months.YYYY-MM` EARLIER_MONTH_UNDECIDED / EARLIER_MONTH_NOT_PAID (one for each month still owed), `idempotency_key` KEY_REUSED. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -36675,7 +36796,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The settlement, recalculated and PENDING_APPROVAL (a person confirms it in the approvals inbox). Nothing is sent and nothing of the recalculation is stored when it is refused: 409 `custody` CUSTODY_OUTSTANDING; `wage` NO_CONTRACT (no contract covers his last working day) or FORMULA_STOPPED (a formula of his pay cannot be worked out for him); `rules` RULES_BELOW_LAW (a value in the rules version of his last working day is below the legal minimum: the values, their articles and what to do in the message; when that version starts on the last working day itself it is corrected for that day, T-0290); `exit_lines` CONFIRMATION_OUTDATED (an amount HR confirmed on the exit lines changed since, or an earlier change took the notice deduction back and HR has not answered, warning NOTICE_CONFIRMATION_TAKEN_BACK: recalculate, read the new amounts, set the exit lines again); `exit_lines` NOTICE_AND_COMPENSATION_BOTH (both lines, not confirmed); `award` / `leave` EDIT_OUTDATED (set by hand for another calculated amount); NOT_DRAFT. 400 `settlement_id` OWN_SETTLEMENT: nobody sends his own, the account owner excepted. */
+            /** @description The settlement, recalculated and PENDING_APPROVAL (a person confirms it in the approvals inbox). Nothing is sent and nothing of the recalculation is stored when it is refused: 409 `custody` CUSTODY_OUTSTANDING; `wage` NO_CONTRACT (no contract covers his last working day) or FORMULA_STOPPED (a formula of his pay cannot be worked out for him); `rules` RULES_BELOW_LAW (a value in the rules version of his last working day is below the legal minimum: the values, their articles and what to do in the message; when that version starts on the last working day itself it is corrected for that day, T-0290); `exit_lines` CONFIRMATION_OUTDATED (an amount HR confirmed on the exit lines changed since, or an earlier change took the notice deduction back and HR has not answered, warning NOTICE_CONFIRMATION_TAKEN_BACK: recalculate, read the new amounts, set the exit lines again); `exit_lines` NOTICE_AND_COMPENSATION_BOTH (both lines, not confirmed); `award` / `leave` EDIT_OUTDATED (set by hand for another calculated amount); `owed_months.YYYY-MM` EARLIER_MONTH_UNDECIDED, one for each month that is owed and nobody decided about (`PUT …/earlier-months/{month}`); NOT_DRAFT. 400 `settlement_id` OWN_SETTLEMENT: nobody sends his own, the account owner excepted. */
             200: {
                 headers: {
                     [name: string]: unknown;
