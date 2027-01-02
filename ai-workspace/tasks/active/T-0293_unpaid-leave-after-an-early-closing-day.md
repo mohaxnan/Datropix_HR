@@ -23,5 +23,6 @@ The sheet keeps no day after its closing day. `verdict` in `attendance/src/sheet
 10. Tests: 600.00 once; a leave the run knew, nothing; absence then leave, one day; half a day; a run not locked; a group with a cut-off day and a legal entity.
 
 ## Open questions
-- Months paid without a confirmed sheet (source LIVE or NONE) have no differences at all. Is a leave approved after their lock in this card? Not checked yet what happens there today.
+- Months paid without a confirmed sheet (source LIVE or NONE): by reading the code, the run takes the unpaid leave approved when it is calculated (`leave::payroll::unpaid_days_x100`), and no later run looks back. So an unpaid leave approved after the lock is lost there on every day of the month, not only after a closing day. Not shown by a test yet. In this card, or a card of its own?
+- Taking back an approved leave with a day in a locked run is refused (PAYROLL_LOCKED, `leave/src/cancel.rs`), so this card is mostly about late approvals.
 - Months that are wrong already: only a list for HR, or nothing?
