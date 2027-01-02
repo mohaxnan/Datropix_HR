@@ -327,7 +327,7 @@ describe('A request that waits', () => {
     renderScreen(<RequestDetailPage id={request.id} />, { client, locale: 'en', permissions: grantedPermissions([]) });
     const section = await screen.findByRole('region', { name: 'Tasks after the approval' });
     expect(await within(section).findByText('Tell the front desk')).toBeInTheDocument();
-    expect(section).toHaveTextContent('These tasks are created by themselves when the request is approved.');
+    expect(section).toHaveTextContent('These tasks are created automatically when the request is approved.');
     expect(section).toHaveTextContent(/The task opens for whoever holds the role "HR administrator"/);
     expect(within(section).queryByRole('link')).toBeNull();
   });

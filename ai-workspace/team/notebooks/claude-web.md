@@ -2467,3 +2467,9 @@
 - The loaders of the settings, catalogue and access pages are in `web/src/app/settingsPages.ts`, loaded with the first of them; new pages of that kind go there, not into `pages.tsx` (budget of the page table: 45 kB).
 - 2027-01-02: run table part 4 (#1145, #1147) approved; names of pay lines must change on server and web together (`payslipNames.test.tsx` reads `payslip_pdf.rs`).
 - 2027-01-02: page of a pay group. `SettingsHead part=` names the open part in the browser tab for a page with its own menu. Links from a group carry `&group=`. The currency shows only with a right on the company settings: tests need `createSettingsHandlers()` and `settingsRead`.
+
+## 2027-01-02 — T-0209: company tasks (branch `task/T-0209-company-tasks-web`)
+- `modules/tasks/company/`. The `assignee` of an answer is never null: nobody yet = kind PERSON without a person, `missing` true (`isUnassigned`). What is sent may be null.
+- A 204 of the client has no data and `callApi` takes that for a failure: return `{ data: true, response }` (see `remove` in `companyTasks.ts`).
+- A new settings page needs its link in `settingsSections.ts`, its place in `paySettings/menuModel.ts`, and its path in `lib/themeScope.tsx`; without the second the menu marks another page.
+- `role="alert"` on a notice of one's own breaks tests of the page around it that look for the only alert.
