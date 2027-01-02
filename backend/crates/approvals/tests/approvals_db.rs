@@ -3054,7 +3054,7 @@ async fn a_path_is_copied_and_removed() {
     use approvals::config::{ChainCopyInput, copy_chain, list_chains, remove_chain};
 
     let w = World::new().await;
-    let condition = json!({"field": "days", "op": "gte", "value": 5});
+    let condition = json!({"field": "request.days", "op": "gte", "value": 5});
     let step = || vec![manager_step(1, 2, OnTimeout::Escalate)];
     let request_type = w
         .request_type(
