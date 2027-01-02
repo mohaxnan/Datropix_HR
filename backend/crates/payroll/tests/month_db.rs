@@ -492,7 +492,8 @@ async fn leave_waits(w: &World) -> leave::requests::LeaveRequest {
     let module = leave::Leave::new(
         w.db.app_user().clone(),
         w.module.attendance.approvals.clock.clone(),
-    );
+    )
+    .with_settlements(Arc::new(leave::demo::NoSettlements));
     leave::requests::submit(
         &module,
         &caller(&w.hr),

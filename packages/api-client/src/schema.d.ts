@@ -19571,8 +19571,9 @@ export interface components {
          */
         LeaveChangeKind: "CANCEL" | "EARLY_RETURN" | "EXTEND" | "CONFIRM_RETURN";
         /**
-         * @description Why an approved change was not applied. PAYROLL_LOCKED = the month of sick leave that it would change was locked before it
-         *     could be applied: correct it with an entry in the next run. LEAVE_CHANGED = the leave was taken back.
+         * @description Why an approved change was not applied. PAYROLL_LOCKED = its pay was closed before it could be applied: the month of sick leave
+         *     was locked (correct it with an entry in the next run), or a final settlement that counted the leave was sent (settle it by
+         *     hand). LEAVE_CHANGED = the leave was taken back.
          * @enum {string}
          */
         LeaveChangeNotApplied: "PAYROLL_LOCKED" | "LEAVE_CHANGED";
@@ -43806,7 +43807,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The leave request, PENDING in its approval chain. */
+            /** @description The leave request, PENDING in its approval chain. 409 `settlement: SETTLED` (a final settlement that was sent or confirmed counted these days); the last approval is refused the same way on `request_id`. */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -43903,7 +43904,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description HR took the approved leave back: CANCELLED with `cancellation`, the days are back in the balance and attendance no longer counts them as leave, the open tasks a rule made for it are cancelled, and the employee is told (LEAVE_CANCELLED). Pressed again: the same answer, nothing happens twice. Needs `leave.type.manage` on the employee; 400 `leave_request_id: OWN_LEAVE`, `reason: LENGTH`; 409 `status: NOT_APPROVED`, `pay_run: PAYROLL_LOCKED` (a day is in a locked pay run: correct it with an entry in the next run), `month: PAYROLL_BUSY` (try again), `balance: DAYS_NOT_COUNTED` (imported leave that is not in the used days). Audited. */
+            /** @description HR took the approved leave back: CANCELLED with `cancellation`, the days are back in the balance and attendance no longer counts them as leave, the open tasks a rule made for it are cancelled, and the employee is told (LEAVE_CANCELLED). Pressed again: the same answer, nothing happens twice. Needs `leave.type.manage` on the employee; 400 `leave_request_id: OWN_LEAVE`, `reason: LENGTH`; 409 `status: NOT_APPROVED`, `settlement: SETTLED` (a final settlement that was sent or confirmed counted this leave), `pay_run: PAYROLL_LOCKED` (a day is in a locked pay run: correct it with an entry in the next run), `month: PAYROLL_BUSY` (try again), `balance: DAYS_NOT_COUNTED` (imported leave that is not in the used days). Audited. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -43969,7 +43970,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The change waits in the approval chain of the type `leave_change`; the leave stays as it was approved until then. Withdraw it with `/v1/approvals/requests/{id}/cancel`. Your own leave needs `leave.request.submit`, another employee `leave.request.submit_on_behalf` with him in scope. Audited. Refusals: 404 unknown leave; 403 without the right on the employee; 409 `status: NOT_APPROVED`, `kind: CHANGE_OPEN` (one waits already), `kind: NOT_OPEN` (the reader may not send this change now: it is not in `follow_ups`), `pay_run: PAYROLL_LOCKED` (sick leave with a changed day in a locked pay run), `end_date: OVERLAPS`; 400 `return_date` REQUIRED | NOT_EXPECTED | OUT_OF_RANGE | IN_FUTURE, `end_date` REQUIRED | NOT_EXPECTED | OUT_OF_RANGE | SPAN_TOO_LONG | NO_LEAVE_DAYS | ABOVE_MAX_DAYS | ABOVE_YEARLY_LIMIT | INSUFFICIENT_BALANCE (the message tells the days left) | AFTER_EMPLOYMENT_END | PAPER_REQUIRED | MANDATORY_AFTER_BIRTH, `reason` REQUIRED | LENGTH. */
+            /** @description The change waits in the approval chain of the type `leave_change`; the leave stays as it was approved until then. Withdraw it with `/v1/approvals/requests/{id}/cancel`. Your own leave needs `leave.request.submit`, another employee `leave.request.submit_on_behalf` with him in scope. Audited. Refusals: 404 unknown leave; 403 without the right on the employee; 409 `status: NOT_APPROVED`, `kind: CHANGE_OPEN` (one waits already), `kind: NOT_OPEN` (the reader may not send this change now: it is not in `follow_ups`), `settlement: SETTLED` (a final settlement that was sent or confirmed counted this leave), `pay_run: PAYROLL_LOCKED` (sick leave with a changed day in a locked pay run), `end_date: OVERLAPS`; 400 `return_date` REQUIRED | NOT_EXPECTED | OUT_OF_RANGE | IN_FUTURE, `end_date` REQUIRED | NOT_EXPECTED | OUT_OF_RANGE | SPAN_TOO_LONG | NO_LEAVE_DAYS | ABOVE_MAX_DAYS | ABOVE_YEARLY_LIMIT | INSUFFICIENT_BALANCE (the message tells the days left) | AFTER_EMPLOYMENT_END | PAPER_REQUIRED | MANDATORY_AFTER_BIRTH, `reason` REQUIRED | LENGTH. */
             201: {
                 headers: {
                     [name: string]: unknown;

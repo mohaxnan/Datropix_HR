@@ -6917,7 +6917,8 @@ async fn an_approved_leave_is_taken_back_until_its_month_is_locked() {
         w.db.app_user().clone(),
         w.module.attendance.approvals.clock.clone(),
     )
-    .with_pay_runs(Arc::new(payroll::time_locks::LockedMonths));
+    .with_pay_runs(Arc::new(payroll::time_locks::LockedMonths))
+    .with_settlements(Arc::new(leave::demo::NoSettlements));
     let reason = CancelLeaveInput {
         reason: "Entered for the wrong person".into(),
     };

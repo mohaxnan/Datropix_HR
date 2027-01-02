@@ -60,7 +60,8 @@ pub(super) async fn apply_in(
     (change, approval): (Uuid, Uuid),
 ) -> Result<Option<LeaveStatus>, AppError> {
     let module = leave::Leave::new(w.db.app_worker().clone(), w.clock.clone())
-        .with_pay_runs(Arc::new(LockedMonths));
+        .with_pay_runs(Arc::new(LockedMonths))
+        .with_settlements(Arc::new(leave::demo::NoSettlements));
     leave::change_decision::apply_in(&module, tx, approval, change, LeaveStatus::Approved).await
 }
 

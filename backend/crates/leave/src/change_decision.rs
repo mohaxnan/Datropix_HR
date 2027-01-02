@@ -15,6 +15,8 @@
 //! change is closed as CANCELLED without touching the leave, and HR, who asked for it and the employee are told why
 //! (LEAVE_CHANGE_NOT_APPLIED); the change itself shows it as `not_applied`.
 //!
+//! The same when a final settlement that counted the leave was sent meanwhile: it is held too.
+//!
 //! **Told.** A change that somebody else asked for is told to the employee once it is applied: LEAVE_CANCELLED, or
 //! LEAVE_CHANGED with the new day. His own request is answered by the approvals engine.
 //!
@@ -85,7 +87,12 @@ async fn find(tx: &mut TenantTx, id: Uuid, hold: bool) -> Result<Option<Stored>,
          days_change_x100, reason, requested_by_membership_id FROM leave_changes WHERE tenant_id = $1 AND id = $2";
     const HOLD: &str = "SELECT leave_request_id, kind, status, end_date_before, end_date_after, return_date, \
          days_change_x100, reason, requested_by_membership_id FROM leave_changes WHERE tenant_id = $1 AND id = $2 FOR UPDATE";
-    let row: Option<Row> = sqlx::query_as(if hold { HOLD } else { READ })
+    let query = if hold {
+        sqlx::query_as(HOLD)
+    } else {
+        sqlx::query_as(READ)
+    };
+    let row: Option<Row> = query
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(id)
         .fetch_optional(&mut **tx)
@@ -215,7 +222,7 @@ async fn rules_hold(
 }
 
 /// The refusal of a rule as the approver reads it: 409 on the request he decides. Anything else stays what it is.
-fn to_approver(error: AppError) -> AppError {
+pub(crate) fn to_approver(error: AppError) -> AppError {
     if !matches!(
         error.code,
         ErrorCode::ValidationFailed | ErrorCode::Conflict
@@ -340,7 +347,7 @@ pub async fn apply_in(
         None
     } else if !change.fits(&request) {
         Some(LeaveChangeNotApplied::LeaveChanged)
-    } else if in_locked_run(leave, tx, &request, &change).await? {
+    } else if pay_is_closed(leave, tx, &request, &change).await? {
         Some(LeaveChangeNotApplied::PayrollLocked)
     } else {
         None
@@ -396,10 +403,11 @@ pub async fn apply_in(
     Ok(Some(status))
 }
 
-/// Would the change move a day of sick leave in a locked run? The runs with a changed day are held until the transaction ends,
+/// Would the change move a day of sick leave in a locked run, or a leave that a final settlement counted? The settlements of the
+/// employee and the runs with a changed day are held until the transaction ends,
 /// for every type of leave, as for a direct take-back: none is locked between this answer and the commit, and none was locked
 /// since the transaction began. Other leave changes in a locked run too; what becomes of its pay is said in [`crate::changes`].
-async fn in_locked_run(
+async fn pay_is_closed(
     leave: &Leave,
     tx: &mut TenantTx,
     request: &LeaveRequest,
@@ -418,6 +426,9 @@ async fn in_locked_run(
     let Some(days) = outcome.touched else {
         return Ok(false);
     };
+    if cancel::in_settlement(leave, tx, &employee, &leave_type, days.0, true).await? {
+        return Ok(true);
+    }
     let runs = cancel::runs_of(leave, tx, &employee, days, true).await?;
     Ok(changes::closed_by_a_locked_run(&leave_type) && cancel::any_locked(&runs))
 }

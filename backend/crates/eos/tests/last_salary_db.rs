@@ -1172,6 +1172,74 @@ async fn another_amount_goes_back() {
     w.db.drop_database().await;
 }
 
+/// The last working day that the real settlements tell leave, or the field and code of the refusal.
+async fn told_to_leave(w: &World, employee: Uuid, hold: bool) -> Result<Option<NaiveDate>, String> {
+    use leave::cancel::Settlements;
+    let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
+    eos::leavers::KnownLeavers
+        .sent_to(&mut tx, employee, hold)
+        .await
+        .map_err(|error| error.details[0].code.clone())
+}
+
+/// A settlement that was sent or confirmed keeps the leave it counted: HR cannot take it back. While it is a draft, or in the hands of somebody
+/// else, leave hears that too.
+#[tokio::test]
+async fn a_leave_that_was_settled_is_not_taken_back() {
+    let w = world().await;
+    let (one, two) = (w.people[0], w.people[1]);
+    unpaid_leave(&w, one, day(2, 3), day(2, 4)).await;
+    let s = draft(&w, one, day(2, 20)).await;
+    let module = leave::Leave::new(w.db.app_user().clone(), clock())
+        .with_pay_runs(Arc::new(payroll::time_locks::LockedMonths))
+        .with_settlements(Arc::new(eos::leavers::KnownLeavers));
+    let hr = caller(&w.hr);
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let id: Uuid = sqlx::query_scalar("SELECT id FROM leave_requests WHERE employee_id = $1")
+        .bind(one)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let why = leave::cancel::CancelLeaveInput {
+        reason: "Synthetic reason".into(),
+    };
+    assert_eq!(told_to_leave(&w, one, true).await, Ok(None), "a draft");
+    leave::cancel::preview(&module, &hr, id).await.unwrap();
+
+    let mut working = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("SELECT id FROM eos_settlements WHERE id = $1 FOR UPDATE")
+        .bind(s.id)
+        .execute(&mut *working)
+        .await
+        .unwrap();
+    let busy = Err("PAYROLL_BUSY".to_owned());
+    assert_eq!(told_to_leave(&w, one, true).await, busy);
+    working.rollback().await.unwrap();
+
+    let sent = submit(&w, s.id).await.unwrap();
+    for status in [
+        SettlementStatus::PendingApproval,
+        SettlementStatus::Confirmed,
+    ] {
+        if status == SettlementStatus::Confirmed {
+            answer(&w, sent.approval_request_id.unwrap(), Decision::Approve).await;
+        }
+        assert_eq!(read(&w, s.id).await.status, status);
+        for hold in [false, true] {
+            assert_eq!(told_to_leave(&w, one, hold).await, Ok(Some(day(2, 20))));
+            assert_eq!(told_to_leave(&w, two, hold).await, Ok(None));
+        }
+        refused(
+            leave::cancel::cancel(&module, &hr, &meta(), id, &why).await,
+            ErrorCode::Conflict,
+            "settlement",
+            "SETTLED",
+        );
+    }
+    w.db.drop_database().await;
+}
+
 // --- HR's decision ---------------------------------------------------------------------------------
 
 /// Two unpaid months, one of them skipped: the skipped one waits for a word, each can be left out, and a run then pays it.

@@ -6,6 +6,9 @@
 //! type is refused (409 `request_id` INSUFFICIENT_BALANCE) while what is left of the balance, the request's own
 //! days counted, is below zero. REJECT and RETURN are never refused, and earlier steps pass: only the approval that
 //! deducts the days is checked.
+//!
+//! [`SettlementGuard`] refuses the same approval while a final settlement that was sent or confirmed counted the days of the
+//! request (409 `request_id` [`crate::cancel::SETTLED`]), by the rule that sending it follows (T-0153, q1190-2).
 
 use std::sync::Arc;
 
@@ -15,7 +18,8 @@ use kernel::AppError;
 use uuid::Uuid;
 
 use crate::law::BalanceRule;
-use crate::{MODULE, conflict, query_failed};
+use crate::requests::LeaveStatus;
+use crate::{Leave, MODULE, conflict, query_failed};
 
 /// The field code of the refusal.
 pub const INSUFFICIENT_BALANCE: &str = "INSUFFICIENT_BALANCE";
@@ -52,6 +56,48 @@ impl approvals::DecideGuard for BalanceGuard {
                 )),
                 _ => Ok(()),
             }
+        })
+    }
+}
+
+/// See the module docs.
+#[derive(Clone)]
+pub struct SettlementGuard {
+    leave: Leave,
+}
+
+/// [`SettlementGuard`], for every approvals engine that decides requests. `leave` has the settlements.
+pub fn settlement_guard(leave: Leave) -> Arc<dyn approvals::DecideGuard> {
+    Arc::new(SettlementGuard { leave })
+}
+
+impl approvals::DecideGuard for SettlementGuard {
+    fn check<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        attempt: approvals::DecideAttempt<'a>,
+    ) -> approvals::GuardFuture<'a> {
+        Box::pin(async move {
+            let (Some(MODULE), approvals::requests::Decision::Approve, true, Some(leave_id)) = (
+                attempt.module,
+                attempt.decision,
+                attempt.last_step,
+                attempt.entity_ref,
+            ) else {
+                return Ok(());
+            };
+            let waiting = crate::requests::load(tx, leave_id)
+                .await?
+                .filter(|request| request.status == LeaveStatus::Pending);
+            let Some(request) = waiting else {
+                return Ok(());
+            };
+            let employee = people::directory::employee_facts(tx, request.employee_id)
+                .await?
+                .ok_or_else(AppError::internal)?;
+            crate::cancel::refuse_settled_leave(&self.leave, tx, &employee, &request, false)
+                .await
+                .map_err(crate::change_decision::to_approver)
         })
     }
 }

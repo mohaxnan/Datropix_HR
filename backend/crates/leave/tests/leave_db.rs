@@ -162,7 +162,8 @@ async fn world() -> World {
     let clock = Arc::new(FakeClock::new(
         Utc.with_ymd_and_hms(2026, 12, 11, 9, 0, 0).unwrap(),
     ));
-    let leave = Leave::new(db.app_user().clone(), clock);
+    let leave = Leave::new(db.app_user().clone(), clock)
+        .with_settlements(Arc::new(leave::demo::NoSettlements));
     World {
         db,
         tenant,

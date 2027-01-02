@@ -80,6 +80,21 @@ impl PayRuns for Runs {
     }
 }
 
+/// The last working day in his final settlement that was sent or confirmed (the real ones are tested in eos).
+struct Settled(Option<CivilDate>);
+
+impl leave::cancel::Settlements for Settled {
+    fn sent_to<'a>(
+        &'a self,
+        _: &'a mut db::TenantTx,
+        _: Uuid,
+        _: bool,
+    ) -> leave::cancel::SettledFuture<'a> {
+        let last = self.0.map(|day| day.as_naive());
+        Box::pin(async move { Ok(last) })
+    }
+}
+
 fn caller(principal: &Principal) -> Caller<'_> {
     Caller {
         principal: *principal,
@@ -173,7 +188,8 @@ async fn world() -> World {
         Utc.with_ymd_and_hms(2026, 12, 11, 9, 0, 0).unwrap(),
     ));
     let leave = Leave::new(db.app_user().clone(), clock)
-        .with_pay_runs(Arc::new(Runs(LeavePayRunStatus::Draft)));
+        .with_pay_runs(Arc::new(Runs(LeavePayRunStatus::Draft)))
+        .with_settlements(Arc::new(Settled(None)));
     World {
         db,
         tenant,
@@ -243,7 +259,9 @@ async fn decide(
     decision: Decision,
 ) -> Result<(), AppError> {
     let guard = leave::change_decision::decide_guard(w.leave.clone());
-    let engine = w.leave.approvals.clone().with_decide_guard(guard);
+    let of_new = leave::approval_check::settlement_guard(w.leave.clone());
+    let engine = w.leave.approvals.clone();
+    let engine = engine.with_decide_guard(guard).with_decide_guard(of_new);
     let detail = approvals::requests::get(&engine, &caller(&w.owner), approval_id).await?;
     let input = DecisionInput {
         decision,
@@ -274,12 +292,18 @@ async fn reject(w: &World, who: &Principal, approval_id: Uuid) {
     drain(w).await;
 }
 
-/// His own leave, sent and approved.
-async fn approved(w: &World, code: &str, start: CivilDate, end: CivilDate) -> LeaveRequest {
+/// A new leave of the employee, sent by himself or by HR.
+async fn ask(
+    w: &World,
+    who: &Principal,
+    code: &str,
+    (start, end): (CivilDate, CivilDate),
+) -> Result<LeaveRequest, AppError> {
+    let by_hr = who.membership_id != w.staff.membership_id;
     let input = LeaveRequestInput {
         day_part: None,
         outside_window_reason: None,
-        employee_id: None,
+        employee_id: by_hr.then_some(w.staff_employee),
         leave_type_code: code.into(),
         start_date: start,
         end_date: end,
@@ -287,9 +311,12 @@ async fn approved(w: &World, code: &str, start: CivilDate, end: CivilDate) -> Le
         paper_file_ids: Vec::new(),
         event_date: None,
     };
-    let sent = leave::requests::submit(&w.leave, &caller(&w.staff), &meta(), &input)
-        .await
-        .unwrap();
+    leave::requests::submit(&w.leave, &caller(who), &meta(), &input).await
+}
+
+/// His own leave, sent and approved.
+async fn approved(w: &World, code: &str, start: CivilDate, end: CivilDate) -> LeaveRequest {
+    let sent = ask(w, &w.staff, code, (start, end)).await.unwrap();
     approve(w, sent.approval_request_id.unwrap()).await;
     let leave = seen_by(w, &w.staff, sent.id).await;
     assert_eq!(leave.status, LeaveStatus::Approved);
@@ -747,7 +774,8 @@ async fn the_first_punch_sends_the_confirmation_once() {
     let leave = past_leave(&w, "annual", day(0), day(3)).await;
     let later = Arc::new(FakeClock::new(Utc::now() + Duration::days(25)));
     w.leave = Leave::new(w.db.app_user().clone(), later)
-        .with_pay_runs(Arc::new(Runs(LeavePayRunStatus::Draft)));
+        .with_pay_runs(Arc::new(Runs(LeavePayRunStatus::Draft)))
+        .with_settlements(Arc::new(Settled(None)));
     let w = w;
     let missing = async |who: &Principal| {
         leave::returns::not_back(&w.leave, &caller(who), &page())
@@ -827,6 +855,12 @@ async fn the_database_refuses_what_the_module_never_writes() {
          SELECT tenant_id, leave_request_id, employee_id, kind, end_date_before, end_date_after, days_change_x100, \
          approval_request_id, requested_by_membership_id FROM leave_changes WHERE tenant_id = $1 AND id = $2";
     assert_eq!(state(second, first.id).await, "23505");
+    // The id comes from the database, and the change keeps the approval request it was sent with.
+    let own_id = "INSERT INTO leave_changes (id, tenant_id) VALUES ($2, $1)";
+    assert_eq!(state(own_id, first.id).await, "42501");
+    let unlinked =
+        "UPDATE leave_changes SET approval_request_id = NULL WHERE tenant_id = $1 AND id = $2";
+    assert_eq!(state(unlinked, first.id).await, "23514");
     reject(&w, &w.manager, first.approval_request_id).await;
     let revived = "UPDATE leave_changes SET status = 'APPROVED' WHERE tenant_id = $1 AND id = $2";
     assert_eq!(state(revived, first.id).await, "23514");
@@ -844,7 +878,8 @@ async fn one_punch_after_two_leaves_in_a_row_confirms_the_second() {
     let last = past_leave(&w, "annual", day(4), day(7)).await;
     let later = Arc::new(FakeClock::new(Utc::now() + Duration::days(25)));
     w.leave = Leave::new(w.db.app_user().clone(), later)
-        .with_pay_runs(Arc::new(Runs(LeavePayRunStatus::Draft)));
+        .with_pay_runs(Arc::new(Runs(LeavePayRunStatus::Draft)))
+        .with_settlements(Arc::new(Settled(None)));
     punch(&w, day(10)).await;
     let listed = leave::returns::not_back(&w.leave, &caller(&w.hr), &page())
         .await
@@ -952,6 +987,122 @@ async fn a_month_locked_before_the_job_keeps_the_sick_leave() {
         );
     }
     assert!(notices(&w, "LEAVE_CHANGED").await.is_empty());
+    w.db.drop_database().await;
+}
+
+/// A final settlement that was sent or confirmed counted the leave, and nothing would show the difference: no change of it is sent, approved
+/// or applied, and HR does not take it back.
+#[tokio::test]
+async fn a_leave_that_a_final_settlement_counted_stays() {
+    let mut w = world().await;
+    let settled = |w: &World, last: Option<CivilDate>| {
+        w.leave.clone().with_settlements(Arc::new(Settled(last)))
+    };
+    let annual = approved(&w, "annual", dec(13), dec(17)).await;
+    let unpaid = past_leave(&w, "unpaid", dec(27), dec(29)).await;
+    let cancel = because(change(LeaveChangeKind::Cancel));
+    let why = CancelLeaveInput {
+        reason: "Synthetic reason".into(),
+    };
+    let no = || refused(ErrorCode::Conflict, "settlement", "SETTLED");
+    let hr = caller(&w.hr);
+
+    // A day before its last day, and a last day before the leave: the balance that was paid holds the later days too.
+    for last in [dec(15), dec(10)] {
+        w.leave = settled(&w, Some(last));
+        assert_eq!(refusal(preview(&w, &w.hr, annual.id, &cancel).await), no());
+        assert_eq!(refusal(send(&w, &w.hr, annual.id, &cancel).await), no());
+        assert_eq!(
+            refusal(send(&w, &w.staff, annual.id, &until(dec(20))).await),
+            no()
+        );
+        let seen = leave::cancel::preview(&w.leave, &hr, annual.id).await;
+        assert_eq!(refusal(seen), no());
+        let gone = leave::cancel::cancel(&w.leave, &hr, &meta(), annual.id, &why).await;
+        assert_eq!(refusal(gone), no());
+    }
+    // Unpaid leave after the last working day is in no amount.
+    preview(&w, &w.hr, unpaid, &cancel).await.unwrap();
+    w.leave = settled(&w, Some(dec(27)));
+    assert_eq!(refusal(preview(&w, &w.hr, unpaid, &cancel).await), no());
+
+    // The settlement of an earlier service: he was hired again in 2019.
+    w.leave = settled(&w, CivilDate::from_ymd(2018, 12, 31));
+    let sent = send(&w, &w.staff, annual.id, &cancel).await.unwrap();
+    let request = sent.approval_request_id;
+    decide(&w, &w.manager, request, Decision::Approve)
+        .await
+        .unwrap();
+    // It is sent before the last approval, and then before the job.
+    w.leave = settled(&w, Some(dec(15)));
+    assert_eq!(
+        refusal(decide(&w, &w.hr, request, Decision::Approve).await),
+        refused(ErrorCode::Conflict, "request_id", "SETTLED")
+    );
+    w.leave = settled(&w, None);
+    decide(&w, &w.hr, request, Decision::Approve).await.unwrap();
+    w.leave = settled(&w, Some(dec(15)));
+    drain(&w).await;
+    let closed = now_of(&w, &sent).await;
+    assert_eq!(
+        (closed.status, closed.not_applied),
+        (
+            LeaveStatus::Cancelled,
+            Some(LeaveChangeNotApplied::PayrollLocked)
+        )
+    );
+    assert!(!notices(&w, "LEAVE_CHANGE_NOT_APPLIED").await.is_empty());
+    let stands = seen_by(&w, &w.hr, annual.id).await;
+    assert_eq!(
+        (stands.status, stands.end_date),
+        (LeaveStatus::Approved, dec(17))
+    );
+    w.db.drop_database().await;
+}
+
+/// q1190-2: a new leave follows the same rule, whoever sends it, and again at its last approval.
+#[tokio::test]
+async fn a_new_leave_on_settled_days_is_refused() {
+    let mut w = world().await;
+    let settled = |w: &World, last: Option<CivilDate>| {
+        w.leave.clone().with_settlements(Arc::new(Settled(last)))
+    };
+    let no = || refused(ErrorCode::Conflict, "settlement", "SETTLED");
+    let week = (dec(13), dec(17));
+
+    for last in [dec(15), dec(10)] {
+        w.leave = settled(&w, Some(last));
+        for who in [&w.staff, &w.hr] {
+            assert_eq!(refusal(ask(&w, who, "annual", week).await), no());
+        }
+    }
+    // Unpaid leave: only up to the last working day.
+    ask(&w, &w.hr, "unpaid", (dec(27), dec(29))).await.unwrap();
+    w.leave = settled(&w, Some(dec(20)));
+    let days = (dec(20), dec(22));
+    assert_eq!(refusal(ask(&w, &w.hr, "unpaid", days).await), no());
+
+    // The settlement of an earlier service: he was hired again in 2019.
+    w.leave = settled(&w, CivilDate::from_ymd(2018, 12, 31));
+    let sent = ask(&w, &w.staff, "annual", week).await.unwrap();
+    let request = sent.approval_request_id.unwrap();
+    // A settlement is sent before the last approval.
+    w.leave = settled(&w, Some(dec(15)));
+    decide(&w, &w.manager, request, Decision::Approve)
+        .await
+        .unwrap();
+    assert_eq!(
+        refusal(decide(&w, &w.hr, request, Decision::Approve).await),
+        refused(ErrorCode::Conflict, "request_id", "SETTLED")
+    );
+    // It came back: then the leave is approved.
+    w.leave = settled(&w, None);
+    decide(&w, &w.hr, request, Decision::Approve).await.unwrap();
+    drain(&w).await;
+    assert_eq!(
+        seen_by(&w, &w.staff, sent.id).await.status,
+        LeaveStatus::Approved
+    );
     w.db.drop_database().await;
 }
 

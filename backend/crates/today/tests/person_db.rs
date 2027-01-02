@@ -223,7 +223,8 @@ async fn world() -> World {
 impl World {
     /// HR asks for leave of the employee; it waits for his direct manager.
     async fn request_leave(&self) -> Uuid {
-        let module = Leave::new(self.db.app_user().clone(), Arc::new(FakeClock::new(noon())));
+        let module = Leave::new(self.db.app_user().clone(), Arc::new(FakeClock::new(noon())))
+            .with_settlements(Arc::new(leave::demo::NoSettlements));
         leave::requests::submit(
             &module,
             &caller(&self.hr),

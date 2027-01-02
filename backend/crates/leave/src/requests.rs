@@ -409,6 +409,7 @@ pub async fn submit(
         }
     }
     check_employment(&employee, &leave_type, start, end)?;
+    crate::cancel::refuse_settled(leave, &mut tx, &employee, &leave_type, start, false).await?;
     if !on_behalf
         && !leave_type.self_service
         && !holds_on(&mut tx, caller, REQUEST_SUBMIT_ON_BEHALF, employee.id).await?

@@ -2742,7 +2742,8 @@ pub const FK_PROBES: &[FkProbe] = &[
         target: FkTarget::Employee,
         statement: "INSERT INTO leave_balances (tenant_id, employee_id, leave_type_code) VALUES ($2, $1::uuid, 'annual')",
     },
-    // T-0153 (0184): each row of A is whole but for one foreign parent.
+    // T-0153 (0184): each row of A is whole but for one foreign parent, and of a leave on which no change waits
+    // (leave_changes_one_open would answer before the foreign key).
     FkProbe {
         constraint: "public.leave_changes.leave_changes_leave_fk",
         target: FkTarget::LeaveRequest,
@@ -2757,7 +2758,9 @@ pub const FK_PROBES: &[FkProbe] = &[
         statement: "INSERT INTO leave_changes (tenant_id, leave_request_id, employee_id, kind, end_date_before, \
                     end_date_after, days_change_x100, approval_request_id, requested_by_membership_id) \
                     SELECT $2, r.id, $1::uuid, 'EXTEND', DATE '2026-04-01', DATE '2026-04-02', 100, a.id, $3 \
-                    FROM leave_requests r, approval_requests a WHERE r.tenant_id = $2 AND a.tenant_id = $2 LIMIT 1",
+                    FROM leave_requests r, approval_requests a WHERE r.tenant_id = $2 AND a.tenant_id = $2 \
+                    AND NOT EXISTS (SELECT 1 FROM leave_changes c WHERE c.tenant_id = r.tenant_id \
+                    AND c.leave_request_id = r.id) LIMIT 1",
     },
     FkProbe {
         constraint: "public.leave_changes.leave_changes_approval_fk",
@@ -2765,7 +2768,9 @@ pub const FK_PROBES: &[FkProbe] = &[
         statement: "INSERT INTO leave_changes (tenant_id, leave_request_id, employee_id, kind, end_date_before, \
                     end_date_after, days_change_x100, approval_request_id, requested_by_membership_id) \
                     SELECT $2, r.id, r.employee_id, 'EXTEND', DATE '2026-04-01', DATE '2026-04-02', 100, $1::uuid, $3 \
-                    FROM leave_requests r WHERE r.tenant_id = $2 LIMIT 1",
+                    FROM leave_requests r WHERE r.tenant_id = $2 \
+                    AND NOT EXISTS (SELECT 1 FROM leave_changes c WHERE c.tenant_id = r.tenant_id \
+                    AND c.leave_request_id = r.id) LIMIT 1",
     },
     FkProbe {
         constraint: "public.leave_changes.leave_changes_requested_by_fk",
@@ -2773,7 +2778,9 @@ pub const FK_PROBES: &[FkProbe] = &[
         statement: "INSERT INTO leave_changes (tenant_id, leave_request_id, employee_id, kind, end_date_before, \
                     end_date_after, days_change_x100, approval_request_id, requested_by_membership_id) \
                     SELECT $2, r.id, r.employee_id, 'EXTEND', DATE '2026-04-01', DATE '2026-04-02', 100, a.id, $1::uuid \
-                    FROM leave_requests r, approval_requests a WHERE r.tenant_id = $2 AND a.tenant_id = $2 LIMIT 1",
+                    FROM leave_requests r, approval_requests a WHERE r.tenant_id = $2 AND a.tenant_id = $2 \
+                    AND NOT EXISTS (SELECT 1 FROM leave_changes c WHERE c.tenant_id = r.tenant_id \
+                    AND c.leave_request_id = r.id) LIMIT 1",
     },
     FkProbe {
         constraint: "public.leave_requests.leave_requests_history_of_fk",

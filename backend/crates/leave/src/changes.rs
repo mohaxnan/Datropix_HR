@@ -16,6 +16,9 @@
 //!   the direct take-back refuses it. Any other paid leave is on the list of T-0294 too (q1176-2): a day that was taken as an
 //!   absence and is leave now, or was paid as leave and is none now. The preview says it before (`pay_may_differ`).
 //!
+//! - **Final settlement**: a leave that one counted, sent or confirmed, does not change ([`cancel::SETTLED`]): when it is sent, at
+//!   its last approval, and when it is applied.
+//!
 //! Locks: the submit lock of the employee, then the leave, then its change.
 
 use std::collections::HashMap;
@@ -112,8 +115,9 @@ impl LeaveChangeKind {
     }
 }
 
-/// Why an approved change was not applied. PAYROLL_LOCKED = the month of sick leave that it would change was locked before it
-/// could be applied: correct it with an entry in the next run. LEAVE_CHANGED = the leave was taken back.
+/// Why an approved change was not applied. PAYROLL_LOCKED = its pay was closed before it could be applied: the month of sick leave
+/// was locked (correct it with an entry in the next run), or a final settlement that counted the leave was sent (settle it by
+/// hand). LEAVE_CHANGED = the leave was taken back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -650,7 +654,8 @@ pub(crate) fn closed_by_a_locked_run(leave_type: &LeaveType) -> bool {
     leave_type.pay_tiers.is_some()
 }
 
-/// The pay runs with a changed day. Sick leave of a locked run has no list on which HR would see the difference, so its days
+/// The pay runs with a changed day. 409 [`cancel::SETTLED`] when a final settlement counted the leave. Sick leave of a locked run
+/// has no list on which HR would see the difference, so its days
 /// there do not change (409 [`PAYROLL_LOCKED`]).
 pub(crate) async fn pay_runs_of(
     leave: &Leave,
@@ -662,6 +667,7 @@ pub(crate) async fn pay_runs_of(
     let Some(days) = outcome.touched else {
         return Ok(Vec::new());
     };
+    cancel::refuse_settled(leave, tx, employee, leave_type, days.0, false).await?;
     let runs = cancel::runs_of(leave, tx, employee, days, false).await?;
     if closed_by_a_locked_run(leave_type) && cancel::any_locked(&runs) {
         return Err(conflict(
@@ -863,7 +869,26 @@ pub(crate) async fn send(
         return Err(invalid("reason", "REQUIRED"));
     }
     let (request, outcome) = (&plan.leave, &plan.outcome);
-    let change_id = Uuid::now_v7();
+    // First the row, whose id the database gives, then the approval request that names it.
+    let change_id: Uuid = sqlx::query_scalar(
+        "INSERT INTO leave_changes (tenant_id, leave_request_id, employee_id, kind, end_date_before, end_date_after, \
+         return_date, days_change_x100, reason, opened_by_punch, requested_by_membership_id) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(request.id)
+    .bind(plan.employee.id)
+    .bind(input.kind.db_value())
+    .bind(request.end_date.as_naive())
+    .bind(outcome.end_after)
+    .bind(outcome.return_date)
+    .bind(i32::try_from(outcome.change_x100).map_err(|_| AppError::internal())?)
+    .bind(reason)
+    .bind(by_punch)
+    .bind(caller.principal.membership_id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(query_failed("insert leave change"))?;
     // Dates, not hundredths: a half day is one date. The record check reads the same (ops/builtin_request_facts.sql).
     let days = (outcome.change_x100.abs() + 99) / 100;
     let mut facts = json!({
@@ -895,26 +920,14 @@ pub(crate) async fn send(
     )
     .await?;
     sqlx::query(
-        "INSERT INTO leave_changes (id, tenant_id, leave_request_id, employee_id, kind, end_date_before, end_date_after, \
-         return_date, days_change_x100, reason, opened_by_punch, approval_request_id, requested_by_membership_id) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
+        "UPDATE leave_changes SET approval_request_id = $3 WHERE tenant_id = $1 AND id = $2",
     )
-    .bind(change_id)
     .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(request.id)
-    .bind(plan.employee.id)
-    .bind(input.kind.db_value())
-    .bind(request.end_date.as_naive())
-    .bind(outcome.end_after)
-    .bind(outcome.return_date)
-    .bind(i32::try_from(outcome.change_x100).map_err(|_| AppError::internal())?)
-    .bind(reason)
-    .bind(by_punch)
+    .bind(change_id)
     .bind(approval.id)
-    .bind(caller.principal.membership_id)
     .execute(&mut *tx)
     .await
-    .map_err(query_failed("insert leave change"))?;
+    .map_err(query_failed("link the approval request of a leave change"))?;
     audit::record(
         &mut tx,
         &Actor::from_principal(&caller.principal),
@@ -1191,7 +1204,7 @@ async fn read(
     let mut items = Vec::with_capacity(rows.len());
     for row in &rows {
         let mut change = to_change(row, &people).map_err(query_failed("read leave change"))?;
-        // Closed although it was approved: only a leave that was taken back or a locked month does that.
+        // Closed although it was approved: only a leave that was taken back or pay that was closed does that.
         if change.status == LeaveStatus::Cancelled
             && approvals::requests::status_of(tx, change.approval_request_id).await?
                 == Some(RequestStatus::Approved)
