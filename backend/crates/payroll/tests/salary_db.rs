@@ -3018,7 +3018,17 @@ async fn the_payslip_says_who_changed_the_pay_inside_the_month() {
     input.keep_later_changes = true;
     w.change_as(&second, w.person, &input).await.unwrap();
     assert_eq!(read(&w.hr, &ACCESS).await, seen);
+    w.calculate(january).await;
+    let seen = read(&w.hr, &ACCESS).await;
+    let reasons = seen[0].recorded.iter().map(|one| one.reason.as_deref());
+    assert!(reasons.eq([Some("Synthetic later raise"), Some("Synthetic housing")]));
     w.move_to(january, RunStatus::Locked).await;
+    let mut input = w.form(day(2027, 1, 11)).await;
+    input.basic_salary = Money::from_halalas(730_000);
+    input.reason = "Synthetic raise after the lock".to_owned();
+    input.keep_later_changes = true;
+    input.check = Some(w.preview_as(&second, w.person, &input).await.unwrap().check);
+    w.change_as(&second, w.person, &input).await.unwrap();
     assert_eq!(read(&w.hr, &ACCESS).await, seen);
 
     // In the list of the run, and for himself in it and on his own payslip: the same amounts, nobody named.
@@ -3065,7 +3075,7 @@ async fn days_between_two_contracts_are_counted_on_the_payslip() {
     calculation_settings::set(&w.module, &caller(&w.hr), &meta(), None, &input)
         .await
         .unwrap();
-    let ends = "UPDATE contracts SET end_date = $2 WHERE employee_id = $1";
+    let ends = "UPDATE contracts SET contract_type = 'FIXED', end_date = $2 WHERE employee_id = $1";
     w.execute(ends, w.person, day(2027, 1, 5)).await;
     let starts = "INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, weekly_hours, basic_salary, \
          housing_allowance) SELECT tenant_id, id, 'INDEFINITE', $2, 48, 640000, 150000 FROM employees WHERE id = $1";
