@@ -24,9 +24,25 @@ export const isCorrectable = (line: LeaveYearEndLine): boolean => line.held_x100
 const sameLine = (a: LeaveYearEndLine, b: Pick<LeaveYearEndLine, 'leave_type_code' | 'year_end'>): boolean =>
   a.leave_type_code === b.leave_type_code && a.year_end === b.year_end;
 
-/** A year end of the same type after this one: written already, so a correction here does not work it out again. */
-export const hasLaterLine = (lines: readonly LeaveYearEndLine[], line: LeaveYearEndLine): boolean =>
-  lines.some((one) => one.leave_type_code === line.leave_type_code && one.year_end > line.year_end);
+const ofType = (lines: readonly LeaveYearEndLine[], line: LeaveYearEndLine) =>
+  lines.filter((one) => one.leave_type_code === line.leave_type_code).sort((a, b) => a.year_end.localeCompare(b.year_end));
+
+/** The year ends of the same type after this one: written already, so a correction here does not work them out again. */
+export const laterYearEnds = (lines: readonly LeaveYearEndLine[], line: LeaveYearEndLine): string[] =>
+  ofType(lines, line)
+    .filter((one) => one.year_end > line.year_end)
+    .map((one) => one.year_end);
+
+/**
+ * The earlier year ends of the same type that were corrected after this line was written. The server keeps the line's
+ * `held_x100` as it was, with the old carry of those years in it, while the balance reads the new one: what this line
+ * held, and so what it carries (also the `kept_x100` of its own corrections), is then not known here. The days that
+ * lapse stand: they are what the balance takes.
+ */
+export const correctedBefore = (lines: readonly LeaveYearEndLine[], line: LeaveYearEndLine): string[] =>
+  ofType(lines, line)
+    .filter((one) => one.year_end < line.year_end && one.corrections.some((fix) => Date.parse(fix.corrected_at) > Date.parse(line.written_at)))
+    .map((one) => one.year_end);
 
 export interface CorrectionValues {
   lapsed: string;

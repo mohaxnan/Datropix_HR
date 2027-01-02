@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { yearEndLine } from '@/mocks/leaveBalanceYearHandlers';
 import type { LeaveYearEndCorrectionInput, LeaveYearEndLine } from './leaveTypes';
-import { correctionFieldErrors, correctionRefusal, hasLaterLine, isCorrectable, lapsedOf, standingOf, validateCorrection, wasWritten } from './yearEndCorrectionModel';
+import { correctionFieldErrors, correctedBefore, correctionRefusal, isCorrectable, lapsedOf, laterYearEnds, standingOf, validateCorrection, wasWritten } from './yearEndCorrectionModel';
 
 const line = yearEndLine('2026-09-15', 34, 'CARRY_UP_TO', 30);
 const correction = (lapsed: number, reason: string, by: string | null = 'hr'): LeaveYearEndLine['corrections'][number] => ({
@@ -26,11 +26,23 @@ describe('a corrected year end (T-0252)', () => {
     expect(isCorrectable({ ...line, held_x100: -200 })).toBe(false);
   });
 
-  it('warns of a later year end of the same type only', () => {
+  it('names the later year ends of the same type only', () => {
     const later = yearEndLine('2027-09-15', 20, 'CARRY_ALL');
-    expect(hasLaterLine([later, line], line)).toBe(true);
-    expect(hasLaterLine([later, line], later)).toBe(false);
-    expect(hasLaterLine([{ ...later, leave_type_code: 'OTHER' }, line], line)).toBe(false);
+    expect(laterYearEnds([later, line], line)).toEqual(['2027-09-15']);
+    expect(laterYearEnds([later, line], later)).toEqual([]);
+    expect(laterYearEnds([{ ...later, leave_type_code: 'OTHER' }, line], line)).toEqual([]);
+  });
+
+  it('a line is outdated by an earlier year end corrected after it was written, and by nothing else', () => {
+    const at = (corrected_at: string) => ({ ...line, corrections: [{ ...correction(0, 'a'), corrected_at }] });
+    const later = yearEndLine('2027-09-15', 20, 'RESET');
+    expect(correctedBefore([later, at('2027-10-01T09:00:00Z')], later)).toEqual(['2026-09-15']);
+    // Written after that correction: the job counted with it.
+    expect(correctedBefore([later, at('2026-10-01T09:00:00Z')], later)).toEqual([]);
+    expect(correctedBefore([later, line], later)).toEqual([]);
+    expect(correctedBefore([later, { ...at('2027-10-01T09:00:00Z'), leave_type_code: 'OTHER' }], later)).toEqual([]);
+    const corrected = at('2027-10-01T09:00:00Z');
+    expect(correctedBefore([later, corrected], corrected)).toEqual([]);
   });
 
   it.each([

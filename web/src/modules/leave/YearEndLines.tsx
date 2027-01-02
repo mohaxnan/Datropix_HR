@@ -1,5 +1,7 @@
 import { PencilIcon } from 'lucide-react';
 import { Fragment, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { currentLocale } from '@/app/i18n';
 import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Input } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
@@ -17,9 +19,10 @@ import {
   YEAR_END_REASON,
   correctionFieldErrors,
   correctionRefusal,
-  hasLaterLine,
+  correctedBefore,
   isCorrectable,
   lapsedOf,
+  laterYearEnds,
   standingOf,
   validateCorrection,
   wasWritten,
@@ -37,9 +40,18 @@ export function yearEndRuleWords(t: Translate, rule: LeaveYearEndRule, capDays: 
 const daysText = (t: Translate, x100: number): string => t('common.days', { ...dayWords(formatDaysX100(x100)) });
 const lapsedText = (t: Translate, x100: number): string => (x100 === 0 ? t('year.noneLapsed') : daysText(t, x100));
 
+/** "1 March 2025 and 1 March 2026", in the reader's calendars. */
+function useDateList() {
+  const { i18n } = useTranslation();
+  const dates = useDateFormatters();
+  const list = new Intl.ListFormat(currentLocale(i18n), { type: 'conjunction' });
+  return (days: readonly string[]) => list.format(days.map((day) => dates.civil(day)));
+}
+
 /**
  * The written year ends, newest first: what was held, and what is carried and lapses now. A corrected one also says
- * what the daily job had written, and lists its corrections under it. HR corrects from the row ({@link CorrectDialog}).
+ * what the daily job had written, and lists its corrections under it. Where an earlier year end was corrected after a
+ * line was written, the line says so and names no carried days ({@link correctedBefore}). HR corrects from the row ({@link CorrectDialog}).
  */
 export function YearEndLines({
   employee,
@@ -54,6 +66,7 @@ export function YearEndLines({
 }) {
   const { t } = useLeaveTranslation();
   const dates = useDateFormatters();
+  const dateList = useDateList();
   const leaveTypes = useLeaveTypes();
   const [correcting, setCorrecting] = useState<LeaveYearEndLine | null>(null);
   if (lines.length === 0) return <p className="text-sm text-muted-foreground">{t('year.noLines')}</p>;
@@ -78,6 +91,7 @@ export function YearEndLines({
           <tbody>
             {lines.map((line) => {
               const standing = standingOf(line);
+              const outdated = correctedBefore(lines, line);
               const before = (x100: number, now: number) =>
                 x100 === now ? null : <span className="block text-xs text-muted-foreground">{t('yearFix.wasWritten', { days: lapsedText(t, x100) })}</span>;
               const typeName = leaveTypes.name(line.leave_type_code);
@@ -92,8 +106,17 @@ export function YearEndLines({
                       <Days x100={line.held_x100} />
                     </td>
                     <td data-label={t('year.col.kept')} className={leaveTdClasses}>
-                      <Days x100={standing.kept_x100} />
-                      {before(line.kept_x100, standing.kept_x100)}
+                      {outdated.length > 0 ? (
+                        <>
+                          {t('yearFix.carriedUnknown')}
+                          <span className="block text-xs text-muted-foreground">{t('yearFix.wasWritten', { days: lapsedText(t, line.kept_x100) })}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Days x100={standing.kept_x100} />
+                          {before(line.kept_x100, standing.kept_x100)}
+                        </>
+                      )}
                     </td>
                     <td data-label={t('year.col.lapsed')} className={leaveTdClasses}>
                       {lapsedText(t, standing.lapsed_x100)}
@@ -120,11 +143,12 @@ export function YearEndLines({
                       </td>
                     ) : null}
                   </tr>
-                  {line.corrections.length > 0 || line.pending_request_before ? (
+                  {outdated.length > 0 || line.corrections.length > 0 || line.pending_request_before ? (
                     <tr>
                       <td colSpan={columns} className="px-4 pb-3">
+                        {outdated.length > 0 ? <p className="text-xs text-warning-fg">{t('yearFix.outdated', { dates: dateList(outdated) })}</p> : null}
                         {line.pending_request_before ? <p className="text-xs text-muted-foreground">{t('yearFix.pendingBefore')}</p> : null}
-                        {line.corrections.length > 0 ? <Corrections line={line} /> : null}
+                        {line.corrections.length > 0 ? <Corrections line={line} carriedKnown={outdated.length === 0} /> : null}
                       </td>
                     </tr>
                   ) : null}
@@ -139,7 +163,8 @@ export function YearEndLines({
           employee={employee}
           line={correcting}
           typeName={leaveTypes.name(correcting.leave_type_code)}
-          later={hasLaterLine(lines, correcting)}
+          later={laterYearEnds(lines, correcting)}
+          outdated={correctedBefore(lines, correcting)}
           onClose={() => setCorrecting(null)}
           onSaved={(saved, text) => {
             setCorrecting(null);
@@ -152,7 +177,7 @@ export function YearEndLines({
 }
 
 /** Every correction of one year end, newest first: the first one is what the balance reads. */
-function Corrections({ line }: { line: LeaveYearEndLine }) {
+function Corrections({ line, carriedKnown }: { line: LeaveYearEndLine; carriedKnown: boolean }) {
   const { t } = useLeaveTranslation();
   const dates = useDateFormatters();
   const member = useMemberLabel();
@@ -163,10 +188,10 @@ function Corrections({ line }: { line: LeaveYearEndLine }) {
         return (
           <li key={`${one.corrected_at}|${index}`} className="wrap-anywhere">
             {one.corrected_by_membership_id === null ? (
-              t('yearFix.automatic', words)
+              t(carriedKnown ? 'yearFix.automatic' : 'yearFix.automaticLapse', words)
             ) : (
               <>
-                {t('yearFix.byPerson', { ...words, who: member(one.corrected_by_membership_id, null, t('takeBack.hr')) })}{' '}
+                {t(carriedKnown ? 'yearFix.byPerson' : 'yearFix.byPersonLapse', { ...words, who: member(one.corrected_by_membership_id, null, t('takeBack.hr')) })}{' '}
                 {t('takeBack.recordReason', { reason: one.reason })}
               </>
             )}
@@ -177,25 +202,30 @@ function Corrections({ line }: { line: LeaveYearEndLine }) {
   );
 }
 
-/** HR says how many of the held days lapse; what is carried follows. */
+/** HR says how many of the held days lapse; what is carried follows, where the line still knows what was held. */
 function CorrectDialog({
   employee,
   line,
   typeName,
   later,
+  outdated,
   onClose,
   onSaved,
 }: {
   employee: EntitlementEmployee;
   line: LeaveYearEndLine;
   typeName: string;
-  later: boolean;
+  /** Later year ends of the same type, which stay as recorded. */
+  later: readonly string[];
+  /** Earlier year ends corrected since this line was written. */
+  outdated: readonly string[];
   onClose: () => void;
   onSaved: (saved: EmployeeBalanceYear, text: string) => void;
 }) {
   const { t } = useLeaveTranslation();
   const client = useApiClient();
   const dates = useDateFormatters();
+  const dateList = useDateList();
   const standing = standingOf(line);
   const held = daysText(t, line.held_x100);
   const [values, setValues] = useState<CorrectionValues>({ lapsed: formatDaysX100(standing.lapsed_x100), reason: '' });
@@ -219,7 +249,7 @@ function CorrectDialog({
   function done(saved: EmployeeBalanceYear, sent: LeaveYearEndCorrectionInput) {
     onSaved(
       saved,
-      t('yearFix.saved', {
+      t(outdated.length > 0 ? 'yearFix.savedLapse' : 'yearFix.saved', {
         date: dates.civil(line.year_end),
         kept: daysText(t, line.held_x100 - sent.lapsed_x100),
         lapsed: lapsedText(t, sent.lapsed_x100),
@@ -290,7 +320,7 @@ function CorrectDialog({
   return (
     <FormDialog
       title={t('yearFix.title', { name: employee.name })}
-      description={t('yearFix.description', { type: typeName, date: dates.civil(line.year_end), held })}
+      description={t(outdated.length > 0 ? 'yearFix.descriptionOutdated' : 'yearFix.description', { type: typeName, date: dates.civil(line.year_end), held })}
       saving={saving}
       failure={failure}
       hasErrors={Object.values(errors).some(Boolean)}
@@ -317,21 +347,26 @@ function CorrectDialog({
           />
         )}
       </Field>
-      <dl className="grid grid-cols-2 gap-x-4 gap-y-1 rounded-card border border-border p-3 text-sm">
-        <dt className="text-muted-foreground">{t('yearFix.carriedNow')}</dt>
-        <dd className="text-end">{daysText(t, standing.kept_x100)}</dd>
-        <dt className="text-muted-foreground">{t('yearFix.carriedAfter')}</dt>
-        <dd className="text-end font-medium" aria-live="polite">
-          {lapsed === null ? '—' : daysText(t, line.held_x100 - lapsed)}
-        </dd>
-      </dl>
+      {outdated.length > 0 ? (
+        <InlineMessage tone="warning">{t('yearFix.outdated', { dates: dateList(outdated) })}</InlineMessage>
+      ) : (
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-1 rounded-card border border-border p-3 text-sm">
+          <dt className="text-muted-foreground">{t('yearFix.carriedNow')}</dt>
+          <dd className="text-end">{daysText(t, standing.kept_x100)}</dd>
+          <dt className="text-muted-foreground">{t('yearFix.carriedAfter')}</dt>
+          <dd className="text-end font-medium" aria-live="polite">
+            {lapsed === null ? '—' : daysText(t, line.held_x100 - lapsed)}
+          </dd>
+        </dl>
+      )}
       <Field label={t('yearFix.reason')} required hint={t('yearFix.reasonHint', words)} error={say(errors.reason)}>
         {(control) => (
           <Input {...control} name="reason" autoComplete="off" disabled={saving} value={values.reason} onChange={(event) => change({ reason: event.target.value })} />
         )}
       </Field>
       {line.pending_request_before ? <InlineMessage tone="info">{t('yearFix.pendingBefore')}</InlineMessage> : null}
-      {later ? <InlineMessage tone="warning">{t('yearFix.later')}</InlineMessage> : null}
+      {later.length > 0 ? <InlineMessage tone="warning">{t('yearFix.later', { count: later.length, dates: dateList(later) })}</InlineMessage> : null}
+      {employee.active && !employee.endDate ? null : <InlineMessage tone="warning">{t('yearFix.settled')}</InlineMessage>}
     </FormDialog>
   );
 }

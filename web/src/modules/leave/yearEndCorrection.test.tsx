@@ -48,7 +48,8 @@ describe('Correct a written year end (T-0252)', () => {
     const { user } = renderScreen(<EmployeeBalanceYearPanel employee={api.file} />, { client: api.client, locale: 'en' });
     const dialog = await open(user);
     expect(dialog.getByRole('textbox', { name: /Days that lapse/ })).toHaveValue('4');
-    expect(dialog.queryByText(/A later year end is already recorded/)).toBeNull();
+    expect(dialog.queryByText(/The later year end on/)).toBeNull();
+    expect(dialog.queryByText(/final settlement/)).toBeNull();
     await fill(user, dialog, '1.5', 'Agreed in writing');
     expect(dialog.getByText('32.5 days')).toBeInTheDocument();
     await user.click(dialog.getByRole('button', { name: 'Save the correction' }));
@@ -64,7 +65,39 @@ describe('Correct a written year end (T-0252)', () => {
   it('says that a later year end is not worked out again', async () => {
     const api = mockApi();
     const { user } = renderScreen(<EmployeeBalanceYearPanel employee={api.file} />, { client: api.client, locale: 'en' });
-    expect((await open(user, 1)).getByText(/A later year end is already recorded/)).toBeInTheDocument();
+    expect((await open(user, 1)).getByText(/^The later year end on .*2026.* is already recorded/)).toBeInTheDocument();
+  });
+
+  it('states no carried days on a later line once an earlier one is corrected', async () => {
+    const api = mockApi();
+    // 12 of the 34 came from the year before; all 34 were reset.
+    api.db.lines.set(api.person.id, [yearEndLine('2025-09-15', 12, 'CARRY_ALL'), yearEndLine('2026-09-15', 34, 'RESET')]);
+    const { user } = renderScreen(<EmployeeBalanceYearPanel employee={api.file} />, { client: api.client, locale: 'en' });
+    const first = await open(user, 1);
+    await fill(user, first, '12', 'Carried by mistake');
+    await user.click(first.getByRole('button', { name: 'Save the correction' }));
+    expect(await screen.findByText(/corrected\. Carried: 0 days, lapsed: 12 days\.$/)).toBeInTheDocument();
+    const note = /^The balance and the carried days of this line were recorded before the year end on .*2025.* was corrected/;
+    expect(screen.getAllByText(note)).toHaveLength(1);
+    const later = screen.getAllByRole('row')[1]!;
+    expect(within(later).getByText('Changed by the earlier correction')).toBeInTheDocument();
+    expect(later).toHaveTextContent(/34 days/);
+
+    const second = await open(user, 0);
+    expect(second.getByText(note)).toBeInTheDocument();
+    await fill(user, second, '22', 'After the year before');
+    expect(second.queryByText(/Carried/)).toBeNull();
+    expect(second.queryByText('12 days')).toBeNull();
+    await user.click(second.getByRole('button', { name: 'Save the correction' }));
+    const saved = await screen.findByText(/corrected\. Lapsed: 22 days\. Check the employee's balance/);
+    expect(saved).not.toHaveTextContent(/Carried/);
+    expect(within(screen.getAllByRole('list', { name: 'Corrections, newest first' })[0]!).getByRole('listitem')).not.toHaveTextContent(/, carried: /);
+  });
+
+  it('says after the service ended that a paid settlement does not change', async () => {
+    const api = mockApi();
+    const { user } = renderScreen(<EmployeeBalanceYearPanel employee={{ ...api.file, active: false, endDate: '2027-04-30' }} />, { client: api.client, locale: 'en' });
+    expect((await open(user)).getByText(/final settlement is already paid, the correction changes the balance and not the amount paid/)).toBeInTheDocument();
   });
 
   it('sends nothing wrong, and says refusals of the server in words', async () => {
