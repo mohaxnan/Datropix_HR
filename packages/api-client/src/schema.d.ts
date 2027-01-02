@@ -29976,7 +29976,7 @@ export interface components {
          */
         SettlementSalaryMonthState: "UNPAID" | "SKIPPED" | "RUN_NOT_LOCKED" | "PAID_TOO_LONG";
         /**
-         * @description NO_CONTRACT: no contract covers the month. FORMULA_STOPPED: a formula of his pay cannot be worked out. OTHER_LEGAL_ENTITY: he belonged to another legal entity then, which owes him the month. RUN_CLOSED: the run of the month was sent or locked without him. OVER_LIMIT: the deductions entered for him are above what may be taken of a month, or need his consent; change them as for a run. OTHER_AMOUNTS: a correction, an earlier month or a given-back penalty waits for him in the month, which only a run can pay. NOT_CALCULATED: the payroll calculation refuses the month; a run of it would be refused as well.
+         * @description NO_CONTRACT: no contract covers the month. FORMULA_STOPPED: a formula of his pay cannot be worked out. OTHER_LEGAL_ENTITY: he belonged to another legal entity then, which owes him the month. RUN_CLOSED: the run of the month was sent or locked without him. OVER_LIMIT: the deductions entered for him are above what may be taken of a month, or need his consent; change them as for a run. OTHER_AMOUNTS: a correction, an earlier month or a given-back penalty waits for him in the month, which only a run can pay; or its run was locked before, is open again and carries a business trip or flight tickets of his: leave the month out, and that run pays both. NOT_CALCULATED: the payroll calculation refuses the month; a run of it would be refused as well.
          * @enum {string}
          */
         SettlementSalaryProblem: "NO_CONTRACT" | "FORMULA_STOPPED" | "OTHER_LEGAL_ENTITY" | "RUN_CLOSED" | "OVER_LIMIT" | "OTHER_AMOUNTS" | "NOT_CALCULATED";

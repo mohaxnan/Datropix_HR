@@ -29,6 +29,7 @@ use payroll::last_salary::{
     SettlementSalaryDecision, SettlementSalaryMonth, SettlementSalaryMonthInput,
     SettlementSalaryMonthState as State, SettlementSalaryProblem as Problem,
 };
+use payroll::reopen::PayrollRunReopenInput;
 use payroll::runs::{EntryKind, PayrollRun, PayrollRunInput, RunEntryInput};
 use serde_json::Value;
 use uuid::Uuid;
@@ -1012,6 +1013,63 @@ async fn what_nobody_took_stays_named() {
     assert_eq!(trips_named(&read(&w, s.id).await), None);
     submit(&w, s.id).await.unwrap();
     assert_eq!(number(&w, TRIPS_ON_A_RUN, two).await, 1, "the run pays it");
+    w.db.drop_database().await;
+}
+
+/// A run that was locked and is open again may have paid the trip it carries, so nobody takes it from there. The settlement does not pay that
+/// month either: left out, the run pays both. With and without a bank file (q1181-1).
+#[tokio::test]
+async fn a_reopened_run_keeps_its_trip_and_the_month() {
+    let w = world().await;
+    let one = w.people[0];
+    approved(&w, one, TRIP).await;
+    let february = open(&w, "2027-02").await;
+    let mut settlement = None;
+    for (times, exported) in [(0, false), (1, true)] {
+        locked(&w, february).await;
+        if exported {
+            const EXPORTED: &str =
+                "UPDATE payroll_runs SET wps_exported_at = now() WHERE tenant_id = $1 AND id = $2";
+            sql(&w, EXPORTED, february).await.unwrap();
+        }
+        let input = PayrollRunReopenInput {
+            reason: "synthetic: opened again".into(),
+            expected_reopen_count: times,
+            acknowledge_bank_file: exported,
+        };
+        payroll::reopen::reopen(&w.payroll, &caller(&w.owner), &meta(), february, &input)
+            .await
+            .unwrap();
+        let s = match settlement {
+            Some(id) => again(&w, id).await,
+            None => draft(&w, one, day(2, 10)).await,
+        };
+        settlement = Some(s.id);
+        let feb = month(&s, "2027-02");
+        assert_eq!(
+            (feb.problem, feb.counts),
+            (Some(Problem::OtherAmounts), false),
+            "exported: {exported}"
+        );
+        assert_eq!(paid(&s), (0, 0));
+        refused(
+            submit(&w, s.id).await,
+            ErrorCode::Conflict,
+            "salary_months",
+            NOT_CALCULATED,
+        );
+        assert_eq!(number(&w, TRIPS_ON_A_RUN, one).await, 1);
+    }
+    let id = settlement.unwrap();
+    let seen = month(&read(&w, id).await, "2027-02").amount;
+    let out = saying(SettlementSalaryDecision::LeaveOut, seen);
+    decide(&w.eos, &caller(&w.hr), &meta(), (id, "2027-02"), &out)
+        .await
+        .unwrap();
+    submit(&w, id).await.unwrap();
+    calculate(&w, february).await;
+    assert!(payslip(&w, february, one).await.is_some());
+    assert_eq!(number(&w, TRIPS_ON_A_RUN, one).await, 1, "the run pays it");
     w.db.drop_database().await;
 }
 

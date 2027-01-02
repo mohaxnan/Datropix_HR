@@ -86,6 +86,8 @@ struct Kind {
     on_a_run: &'static str,
     /// Those of the employee $2 leave the runs $3 that let them go.
     let_go: &'static str,
+    /// Does the run $2 carry one of the employee $3 and not let it go: was it ever locked?
+    kept: &'static str,
     /// Carried by the run $2, of the employee $3.
     carried: &'static str,
     /// The run $2 carries exactly $3 in the salary and $4 outside it; $5: it lets none go.
@@ -142,6 +144,11 @@ macro_rules! kind {
                 "UPDATE ", $table, " AS t SET pay_run_id = NULL, pay_way = NULL FROM payroll_runs r \
                  WHERE t.tenant_id = $1 AND t.employee_id = $2 AND t.pay_run_id = ANY($3) \
                    AND r.tenant_id = t.tenant_id AND r.id = t.pay_run_id AND ", kind!(@lets_go)
+            ),
+            kept: concat!(
+                "SELECT EXISTS (SELECT 1 FROM ", $table, " t \
+                   JOIN payroll_runs r ON r.tenant_id = t.tenant_id AND r.id = t.pay_run_id \
+                 WHERE t.tenant_id = $1 AND t.pay_run_id = $2 AND t.employee_id = $3 AND NOT (", kind!(@lets_go), "))"
             ),
             carried: concat!(
                 "SELECT id, employee_id, amount, decided_at, pay_run_id, pay_way, ", $began, " FROM ", $table, " \
@@ -687,8 +694,30 @@ async fn release_of(tx: &mut TenantTx, kind: &Kind, run_id: Uuid) -> Result<Vec<
         .map_err(query_failed("take approved requests off a run"))
 }
 
+/// Does `run_id`, a run that was locked before and is open again, carry a trip or ticket of `employee_id`? It may have paid it, so no
+/// settlement takes it ([`take`]), and only this run can pay it (q1181-1).
+pub(crate) async fn keeps_one(
+    tx: &mut TenantTx,
+    run_id: Uuid,
+    employee_id: Uuid,
+) -> Result<bool, AppError> {
+    for kind in &KINDS {
+        let kept: bool = sqlx::query_scalar(kind.kept)
+            .bind(tx.tenant().tenant_id.as_uuid())
+            .bind(run_id)
+            .bind(employee_id)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(query_failed("find the requests a reopened run keeps"))?;
+        if kept {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// The `runs`, which the caller holds, do not pay `employee_id` any more: his settlement pays their months (q1138-9). His requests are
-/// free, for the settlement or to be named on it. One that was ever locked keeps them until it is calculated again: it may have paid them.
+/// free, for the settlement or to be named on it. One that was ever locked lets none go, and its month is not paid here ([`keeps_one`]).
 pub(crate) async fn let_go(
     tx: &mut TenantTx,
     employee_id: Uuid,
