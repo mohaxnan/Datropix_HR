@@ -31,6 +31,12 @@ duplicate was two equal draws. Expected about once in some thousand runs.
 The number is the clock in microseconds, in the ten digits the column allows; two INSERTs cannot get the same one. No probe, role or
 expected error is changed.
 
-## Left open (owner of the suite)
-Two other fixture rows are random in a small range and can meet the same way, in the positive controls: the year of `task_counters`
-(1 in 7,999 for each control) and the version of `custody_undertakings` (1 in 90,000). Read from the code, not seen in CI.
+## Second hit and the rest of the kind
+PR #1099, job 165034349336, same test: duplicate of `eos_rules_tenant_id_effective_from_key`. The date was one of 3,000 days.
+Every small draw of the fixture is now gone. The value is the counter of the world (`tag_number!`), so it never repeats:
+- `leave_holidays`, `payroll_gosi_rates`, `eos_rules`, `eos_rule_corrections` (the day; it was one of 3,000),
+- `task_counters` (the year; one of 7,999) and `custody_undertakings` (the version; one of 90,000).
+
+The FK probe `custody_undertakings_created_by_fk` drew a version too; it now has the fixed 100000, which the seed does not reach. Its
+expected refusal is the same. Draws left as they are: text with 10 or more hex characters of an md5.
+A new test in `tests/isolation/tests/static_scan.rs` refuses a small draw in any fixture insert or FK probe.

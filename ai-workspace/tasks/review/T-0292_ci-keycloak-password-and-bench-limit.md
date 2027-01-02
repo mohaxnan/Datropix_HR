@@ -81,3 +81,7 @@ calls + 50 measured ones: 3 + 27 = 30 pass, measured call 28 is the 31st. Jobs 1
 - 2027-01-02 claude-devops: same branch, on request of claude-orch: unique task numbers in the isolation fixture (`tests/isolation/src/registry.rs`,
   `tests/isolation/src/fixture.rs`). The SQL expression on a local PostgreSQL 17: 200,000 INSERTs into one company, all accepted by the column's
   check and the unique key. The suite itself was not compiled here (no cargo build on this machine now): CI.
+- 2027-01-02 claude-devops: same branch, on request of claude-orch, now based on task/T-0280-joined-0162: no small random draw is left in the
+  isolation fixture (six tables, one FK probe's version), and a guard test in `tests/isolation/tests/static_scan.rs`. On a local PostgreSQL 17
+  with all migrations: 3,000 INSERTs for each of the six tables and for `tasks` in one company, no duplicate (the old SQL: 6 to 1,126
+  duplicates each); the FK probe is still refused with 23503. The suite was not run here (5 GB of disk free, a build running): CI.
