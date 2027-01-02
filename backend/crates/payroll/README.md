@@ -430,6 +430,15 @@ way HOUSING is worked out is set here (next section).
 - A new reader of `payroll_run_entries` that adds amounts must leave OUTSIDE_RUN out.
 - **Ready additions** (`entry_names::READY_ADDITIONS`): codes `ADD_READY_…`, which no company can have. A company that has one of these names as its own keeps it, and is not offered the ready one.
 
+### Overtime by hand (T-0280 S3o, migration 0146)
+
+- The item OVERTIME has the same ways (`attendance_items`: `payment_way`, `default_payment_way`), for the company or a pay group. Built in: in the run, so nobody's pay changes.
+- An **entry** keeps its way. The overtime of the **attendance sheets** takes the default at the calculation (`entry_ways::sheet_overtime_way`); `payroll_runs.sheet_overtime_way` keeps it, and a run
+  that was sent, or was ever locked, is calculated with what it kept.
+- All hours are priced together, so the floor of the law and a formula that depends on the hours hold over both; by hand = all − what the run pays (`EmployeeMonth::overtime_by_hand`). It stands in
+  `facts.outside_run` (code OVERTIME, with minutes), never in a line, the net or the bank file. Overtime is in no social insurance, end of service or leave pay, whichever way it is paid.
+- A **later difference** of a sheet goes the way its month went (`PaidDifference.by_hand`). A **correction** cannot type overtime of a month that paid all of it by hand (409 PAYMENT_WAY_NOT_ALLOWED).
+
 ## What a day or an hour taken off is priced from (src/attendance_items.rs, src/item_base.rs, T-0280 S3d, migration 0135)
 `GET /v1/payroll/attendance-items` (`?pay_group_id=`), `PUT …/{code}`, `POST …/{code}/base-check`. Unpaid leave, sick days below full pay, absence, lateness, early leave, short hours.
 - **Frame and base.** The frame belongs to the program (`item_base::frame`), the company or a pay group writes the base: full wage, basic salary, allowances in use. Stored is the WHOLE

@@ -1475,7 +1475,7 @@ pub struct RunEntryUpdate {
     /// PRIOR_OVERPAYMENT: the date of the employee's written consent, as in RunEntryInput. It belongs to the amount:
     /// another amount without it removes the recorded date.
     pub consent_on: Option<CivilDate>,
-    /// An ADDITION with an amount: the other way, as in RunEntryInput. Without it the entry keeps its way, also when the item
+    /// An ADDITION with an amount, or OVERTIME: the other way, as in RunEntryInput. Without it the entry keeps its way, also when the item
     /// lost it since; with another item or in `days` the way has to fit (409 PAYMENT_WAY_NOT_ALLOWED, 400 NOT_ALLOWED).
     pub payment_way: Option<EntryPaymentWay>,
     /// Why it changes, 3–300 characters after trimming (else 400 `reason` LENGTH). For HR only: kept in the audit row and shown

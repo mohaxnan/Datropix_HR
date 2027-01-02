@@ -182,7 +182,9 @@ pub(crate) async fn sheet_overtime_way(
     .bind(run_id)
     .fetch_one(&mut **tx)
     .await
-    .map_err(query_failed("read how a run paid the overtime of its sheets"))?;
+    .map_err(query_failed(
+        "read how a run paid the overtime of its sheets",
+    ))?;
     EntryPaymentWay::from_db(&way).ok_or_else(AppError::internal)
 }
 
