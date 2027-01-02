@@ -13071,7 +13071,7 @@ paths:
         The pay items of the company in one list (T-0280 S2): allowances, then additions, then deductions; in each
         those of the contract, the ready ones every company has, then the company's own by Arabic name. The ones
         that are off and joined ones are in it too. Needs `payroll.run.read`; `may_change` says whether the caller
-        may change them (`payroll.component.manage`).
+        may change them (`payroll.component.manage`). 404 for a pay group the company does not have.
       parameters:
         - name: kind
           in: query
@@ -13083,6 +13083,13 @@ paths:
               - ALLOWANCE
               - ADDITION
               - DEDUCTION
+        - name: pay_group_id
+          in: query
+          description: Adds to each item how it stands for this pay group (`pay_group_setting`).
+          required: false
+          schema:
+            type: string
+            format: uuid
       responses:
         "200":
           description: The items with their state and use. Needs payroll.run.read.
@@ -13103,7 +13110,8 @@ paths:
       description: |-
         Adds an item, before anybody has it. An entry typed with its name, or an allowance given with it, finds it.
         Needs `payroll.component.manage`. 400 `name_ar` / `name_en` REQUIRED, INVALID_VALUE, TOO_LONG, RESERVED_NAME
-        (a line the calculation writes); `description`, `legal_basis_note` TOO_LONG; `legal_basis` REQUIRED for a
+        (a line the calculation writes; a DEDUCTION may be called absence or social insurance, and its answer has
+        `also_taken_by_system`); `description`, `legal_basis_note` TOO_LONG; `legal_basis` REQUIRED for a
         DEDUCTION, NOT_ALLOWED for the others. 409 `name_ar` NAME_TAKEN (the company has the name in this kind, in any
         spelling, maybe switched off) or LISTED_NAME (a ready type has it). Audited.
       requestBody:
@@ -13185,7 +13193,7 @@ paths:
 
         404 unknown item; 400 as createPayItem, `name_ar` NOT_ALLOWED for a new name of a READY item and
         `legal_basis` NOT_ALLOWED for a ready type of addition or deduction; 409 `code` CONTRACT_ITEM (changed in the
-        contract; of HOUSING the description can be changed here) or NAME_JOINED, `expected_version` STALE_VERSION, `name_ar` NAME_TAKEN or LISTED_NAME. Audited.
+        contract; of HOUSING and OTHER the description can be changed here) or NAME_JOINED, `expected_version` STALE_VERSION, `name_ar` NAME_TAKEN or LISTED_NAME. Audited.
       parameters:
         - name: kind
           in: path
@@ -13457,7 +13465,7 @@ paths:
       description: |-
         What the company, or one pay group, states about the item from now on; it replaces what was stated. The company writes
         the base only, the frame around it stays. Needs `payroll.component.manage`. 404 unknown item or pay group. 400 `enabled`
-        NOT_OFFERED; `base` or `base.<place of the part>` with a FormulaProblemCode. 409 `expected_version` STALE_VERSION. Calculated runs it
+        NOT_OFFERED; `description` TOO_LONG, INVALID_VALUE or NOT_OFFERED; `base` or `base.<place of the part>` with a FormulaProblemCode. 409 `expected_version` STALE_VERSION. Calculated runs it
         reaches have to be calculated again; a run that was sent, or was ever locked, keeps what it was calculated with.
         Audited.
       parameters:
@@ -41755,6 +41763,17 @@ components:
           type: integer
           format: int64
           description: How many people have it there.
+        pay_group_id:
+          type: string
+          format: uuid
+          description: The pay group of the run. Always sent, as its names.
+        pay_group_name_ar:
+          type: string
+        pay_group_name_en:
+          type:
+            - string
+            - "null"
+          description: "Null: no English name, the Arabic one is shown."
     PayItem:
       type: object
       description: One pay item of the company (T-0280 S2).
@@ -41802,7 +41821,7 @@ components:
           type:
             - string
             - "null"
-          description: "What a ready allowance, housing or a ready addition is for, in our words: shown while `description` is null. Not sent for other items."
+          description: "What a ready allowance, housing, the other allowances, a ready addition or one of the newer ready deductions is for, in our words: shown while `description` is null. Not sent for other items."
         ready_description_en:
           type:
             - string
@@ -41818,7 +41837,7 @@ components:
         version:
           type: integer
           format: int32
-          description: "Sent back as `expected_version`. 0: nothing was changed about a ready item yet (and for BASIC and OTHER, always). HOUSING has the version of its setting."
+          description: "Sent back as `expected_version`. 0: nothing was changed about a ready item yet (and for BASIC, always). HOUSING and OTHER have the version of their setting."
         use_count:
           type: integer
           format: int64
@@ -41854,6 +41873,38 @@ components:
             - string
             - "null"
           description: "HR's own words to it; null also for a caller who may not change items."
+        also_taken_by_system:
+          type:
+            - string
+            - "null"
+          description: |-
+            A DEDUCTION that the system may also take by itself: the code of that line, ABSENCE, GOSI_EMPLOYEE or DISCIPLINARY_DEDUCTION.
+            A warning: when it does, an entry of this item is taken as well, each on its own line. Not sent for other items.
+        pay_group_setting:
+          oneOf:
+            - $ref: "#/components/schemas/PayItemGroupSetting"
+              description: Only with `pay_group_id` in the request for the list.
+            - type: "null"
+    PayItemGroupSetting:
+      type: object
+      description: How the item stands for the pay group that was asked for.
+      required:
+        - enabled
+        - enabled_inherited
+        - version
+      properties:
+        enabled:
+          type: boolean
+          description: The item is in use there.
+        enabled_inherited:
+          type: boolean
+          description: The pay group states no switch of its own and follows the company.
+        version:
+          type: integer
+          format: int32
+          description: |-
+            Of its setting (`/v1/payroll/pay-items/{kind}/{code}/setting`), sent back there as `expected_version`. 0: the group states
+            nothing yet.
     PayItemList:
       type: object
       description: The pay items of the company.
@@ -42113,6 +42164,11 @@ components:
           type: string
         name_en:
           type: string
+        description:
+          type:
+            - string
+            - "null"
+          description: "What the company says about it; of a pay group the company's too. Null: nothing. Always sent."
         pay_group_id:
           type:
             - string
@@ -42203,6 +42259,13 @@ components:
             $ref: "#/components/schemas/FormulaPart"
           description: |-
             At most 60 parts. Null or left out: not stated here, so the base of the company, or the built-in one, is in force.
+        description:
+          type:
+            - string
+            - "null"
+          description: |-
+            The company's words about the item, up to 500 characters; an empty text removes them. Null or left out: they stay as they
+            are. NOT_OFFERED for a pay group.
       additionalProperties: false
     AttendanceItemCheckInput:
       type: object
@@ -42666,7 +42729,7 @@ components:
           $ref: "#/components/schemas/PayItemKind"
         name_ar:
           type: string
-          description: "ALLOWANCE 1–100 characters, the others 1–60; not the name of a line the calculation writes (RESERVED_NAME)."
+          description: "ALLOWANCE 1–100 characters, the others 1–60; not the name of a line the calculation writes (RESERVED_NAME). A DEDUCTION may be called absence or social insurance: see `also_taken_by_system`."
         name_en:
           type:
             - string
@@ -42980,6 +43043,13 @@ components:
             it as a warning. The row is saved as one more entry; nothing is replaced.
         status:
           $ref: "#/components/schemas/EntryRowStatus"
+        also_taken_by_system:
+          type:
+            - string
+            - "null"
+          description: |-
+            A deduction that the system may also take by itself: the code of that line, as in EntryName (T-0280). A warning. Not sent
+            for any other row.
     EntryFileSaved:
       type: object
       description: What was saved.
@@ -43185,6 +43255,13 @@ components:
             - string
             - "null"
           description: "Null: no English name, show the Arabic one."
+        also_taken_by_system:
+          type:
+            - string
+            - "null"
+          description: |-
+            A deduction that the system may also take by itself: the code of that line (ABSENCE, GOSI_EMPLOYEE or
+            DISCIPLINARY_DEDUCTION). A warning (T-0280). Not sent for any other name.
     EntryNameList:
       type: object
       required:
@@ -43972,7 +44049,8 @@ components:
             - "null"
           description: |-
             The free name of a one-off entry when the run was calculated (T-0180): it stays when the name
-            changes later. Not sent for any other line.
+            changes later. With «(يدوي)» / "(manual)" behind it when a line of the system has that name (T-0280). Not sent for any
+            other line.
         name_en:
           type:
             - string
@@ -47751,6 +47829,13 @@ components:
           type: integer
           format: int32
           description: Grows by one on every change; sent back as `expected_version`.
+        also_taken_by_system:
+          type:
+            - string
+            - "null"
+          description: |-
+            A deduction that the system may also take by itself: the code of that line, ABSENCE, GOSI_EMPLOYEE or DISCIPLINARY_DEDUCTION
+            (T-0280). A warning: when it does, both are taken, each on its own line. Not sent for any other entry.
     RunEntryInput:
       type: object
       description: A new one-off entry.
@@ -47832,8 +47917,8 @@ components:
             printed in the run, the payslip and the reports, and the company remembers it: a spelling variant
             (spaces, letter forms, diacritics, upper or lower case) finds the same name, and the name of a
             listed type finds that type. Refused with RESERVED_NAME: the name of a line that the calculation
-            writes itself (absence, lateness, loan, insurance, …); with NAME_STOPPED: a name the company stopped
-            using. Not for OVERTIME.
+            writes itself (lateness, loan, sick leave, …; absence and social insurance are allowed for a DEDUCTION, see
+            `also_taken_by_system`); with NAME_STOPPED: a name the company stopped using. Not for OVERTIME.
         name_en:
           type:
             - string

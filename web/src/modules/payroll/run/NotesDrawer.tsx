@@ -1,0 +1,284 @@
+import { NotebookPenIcon, PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ApiFailureState, LoadingState } from '@/components/states';
+import { Button } from '@/components/ui/button';
+import { Field, InlineMessage } from '@/components/ui/field';
+import { useApiClient } from '@/lib/api';
+import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
+import { useDateFormatters } from '@/lib/date';
+import { FormDialog, usePick } from '@/modules/approvals/approvalsUi';
+import { useMonthLabel } from '@/modules/time/timeUi';
+import { textareaClasses } from '@/modules/time/scheduleUi';
+import { callDelete, payrollApi } from '../payrollApi';
+import type { PayrollRun, RunNote } from '../payrollTypes';
+import { usePayrollTranslation } from '../usePayrollTranslation';
+import type { DrawerPerson } from './AmountDrawer';
+import { DrawerForm, PersonHead, SideDrawer, Steps } from './SideDrawer';
+
+/** As long as the server takes them (contract `PayrollRunNoteInput`). */
+const MAX_NOTE = 2_000;
+/** The server counts characters, not the two halves some of them have. */
+const lengthOf = (text: string) => [...text].length;
+
+const has = ({ details }: ApiFailure, code: string) => details.some((one) => one.code === code);
+
+interface Props {
+  run: PayrollRun;
+  person: DrawerPerson;
+  before: string | null;
+  after: string | null;
+  onPerson: (id: string) => void;
+  /** How many notes he has now. */
+  onCount: (employeeId: string, count: number) => void;
+  /** The run is no longer open: the page reads it again. */
+  onStale: () => void;
+  /** Opened from his drawer. */
+  back?: boolean;
+  onClose: () => void;
+}
+
+/** What the payroll team wrote about one person in this run (T-0280 S5). He never sees it, and it changes no amount. */
+export function NotesDrawer({ person, before, after, onPerson, back, onClose, ...rest }: Props) {
+  const { t } = usePayrollTranslation();
+  return (
+    <SideDrawer title={t('notes.title')} description={t('notes.about')} back={back} onClose={onClose}>
+      <PersonHead {...person}>
+        <Steps onPrevious={before === null ? null : () => onPerson(before)} onNext={after === null ? null : () => onPerson(after)} />
+      </PersonHead>
+      {/* What was read of one person never stands under the name of the next. */}
+      <Notes key={person.id} person={person} {...rest} />
+    </SideDrawer>
+  );
+}
+
+function Notes({ run, person, onCount, onStale }: Pick<Props, 'run' | 'person' | 'onCount' | 'onStale'>) {
+  const { t } = usePayrollTranslation();
+  const client = useApiClient();
+  const dates = useDateFormatters();
+  const pick = usePick();
+  const { state, reload } = useApiLoad(() => payrollApi.runNotes(client, run.id, person.id), [client, run.id, person.id, run.status]);
+  const [writing, setWriting] = useState<RunNote | 'new' | null>(null);
+  const [removing, setRemoving] = useState<RunNote | null>(null);
+  const [said, setSaid] = useState<string | null>(null);
+  const top = useRef<HTMLDivElement>(null);
+  const read = state.status === 'ready' ? state.data : null;
+  useEffect(() => {
+    if (read) onCount(person.id, read.items.length);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once for each answer
+  }, [read]);
+
+  if (state.status === 'loading') return <LoadingState lines={4} />;
+  if (state.status === 'failed') {
+    return has(state.failure, 'OWN_PAYSLIP') ? <InlineMessage tone="info">{t('notes.own')}</InlineMessage> : <ApiFailureState failure={state.failure} onRetry={reload} headingLevel={3} />;
+  }
+  const { items, may_add: mayAdd } = state.data;
+  /** The button that was pressed may be gone with its note. */
+  const done = (message: string) => {
+    setWriting(null);
+    setRemoving(null);
+    setSaid(message);
+    reload();
+    requestAnimationFrame(() => top.current?.focus());
+  };
+  const stale = (failure: ApiFailure) => {
+    if (has(failure, 'RUN_NOT_OPEN')) onStale();
+  };
+  const nameOf = (who: RunNote['created_by']) => (who ? pick(who.full_name_ar ?? '', who.full_name_en ?? '') || who.employee_code : t('notes.someone'));
+  return (
+    <div ref={top} tabIndex={-1} className="flex flex-col gap-4 outline-none">
+      <div role="status" className="empty:hidden">
+        {said ? <InlineMessage tone="success">{said}</InlineMessage> : null}
+      </div>
+      {mayAdd ? (
+        <Button type="button" variant="outline" className="w-fit max-md:h-11" aria-haspopup="dialog" onClick={() => setWriting('new')}>
+          <PlusIcon aria-hidden="true" />
+          {t('notes.add')}
+        </Button>
+      ) : null}
+      {items.length === 0 ? (
+        <div className="flex flex-col items-center gap-2 rounded-card border border-border px-4 py-8 text-center text-sm text-muted-foreground">
+          <NotebookPenIcon className="size-6" aria-hidden="true" />
+          <p>{t(mayAdd ? 'notes.none' : 'notes.noneClosed')}</p>
+        </div>
+      ) : (
+        <ul aria-label={t('notes.list')} className="flex flex-col gap-3">
+          {items.map((note) => (
+            <li key={note.id} data-note={note.id} className="flex flex-col gap-2 rounded-card border border-border px-3.5 py-3 text-sm">
+              <p className="text-xs text-muted-foreground">
+                <span className="font-semibold text-foreground">{nameOf(note.created_by)}</span> · {dates.instant(note.created_at)}
+              </p>
+              <p dir="auto" className="whitespace-pre-wrap wrap-anywhere">
+                {note.text}
+              </p>
+              {note.updated_at ? <p className="text-xs text-muted-foreground">{t('notes.edited', { name: nameOf(note.updated_by), at: dates.instant(note.updated_at) })}</p> : null}
+              {note.may_change ? (
+                <div className="flex flex-wrap gap-2">
+                  <Button type="button" variant="ghost" size="sm" className="max-md:h-11" aria-haspopup="dialog" onClick={() => setWriting(note)}>
+                    <PencilIcon aria-hidden="true" />
+                    {t('notes.edit')} <span className="sr-only">({dates.instant(note.created_at)})</span>
+                  </Button>
+                  <Button type="button" variant="ghost" size="sm" className="text-danger-fg hover:text-danger-fg max-md:h-11" aria-haspopup="dialog" onClick={() => setRemoving(note)}>
+                    <Trash2Icon aria-hidden="true" />
+                    {t('notes.delete')} <span className="sr-only">({dates.instant(note.created_at)})</span>
+                  </Button>
+                </div>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      )}
+      {writing ? (
+        <NoteForm
+          run={run}
+          person={person}
+          note={writing === 'new' ? null : writing}
+          onClose={(reread) => {
+            setWriting(null);
+            if (reread) reload();
+          }}
+          onRefused={stale}
+          onSaved={() => done(t(writing === 'new' ? 'notes.added' : 'notes.changed'))}
+        />
+      ) : null}
+      {removing ? (
+        <DeleteNote
+          run={run}
+          person={person}
+          note={removing}
+          onClose={(reread) => {
+            setRemoving(null);
+            if (reread) reload();
+          }}
+          onRefused={stale}
+          onDeleted={() => done(t('notes.deleted'))}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+/** Why nothing was saved, where the server says it; null = the usual words of the failure. */
+function useRefusal() {
+  const { t } = usePayrollTranslation();
+  return (failure: ApiFailure | null): string | null => {
+    if (!failure) return null;
+    if (has(failure, 'RUN_NOT_OPEN')) return t('notes.err.closed');
+    if (has(failure, 'STALE_VERSION')) return t('notes.err.stale');
+    if (has(failure, 'TOO_MANY')) return t('notes.err.tooMany');
+    if (failure.code === 'NOT_FOUND') return t('notes.err.gone');
+    return null;
+  };
+}
+
+function NoteForm({ run, person, note, onClose, onRefused, onSaved }: { run: PayrollRun; person: DrawerPerson; /** Null = a new one. */ note: RunNote | null; /** True: what is behind the form is out of date. */ onClose: (reread: boolean) => void; onRefused: (failure: ApiFailure) => void; onSaved: () => void }) {
+  const { t } = usePayrollTranslation();
+  const client = useApiClient();
+  const monthLabel = useMonthLabel();
+  const refusalOf = useRefusal();
+  const [text, setText] = useState(note?.text ?? '');
+  const [error, setError] = useState<string>();
+  const [saving, setSaving] = useState(false);
+  const [failure, setFailure] = useState<ApiFailure | null>(null);
+  const why = refusalOf(failure);
+
+  async function submit() {
+    const written = text.trim();
+    const wrong = written === '' ? t('notes.err.required') : lengthOf(written) > MAX_NOTE ? t('notes.err.tooLong', { max: MAX_NOTE, n: lengthOf(written) }) : undefined;
+    setError(wrong);
+    if (wrong) return true;
+    setSaving(true);
+    setFailure(null);
+    const outcome = await callApi(() =>
+      note ? payrollApi.changeRunNote(client, run.id, person.id, note.id, { text: written, expected_version: note.version }) : payrollApi.addRunNote(client, run.id, person.id, { text: written }),
+    );
+    setSaving(false);
+    if (outcome.ok) {
+      onSaved();
+      return false;
+    }
+    if (has(outcome.failure, 'INVALID_VALUE')) {
+      setError(t('notes.err.invalid'));
+      return true;
+    }
+    setFailure(outcome.failure);
+    onRefused(outcome.failure);
+    return false;
+  }
+
+  return (
+    <DrawerForm
+      title={t(note ? 'notes.editTitle' : 'notes.addTitle')}
+      description={`${person.name} · ${monthLabel(run.month)}`}
+      saving={saving}
+      failure={why ? null : failure}
+      unsaved={text.trim() !== (note?.text ?? '')}
+      submitLabel={t('notes.save')}
+      onClose={() => onClose(why !== null)}
+      onSubmit={submit}
+    >
+      {why ? (
+        <InlineMessage tone="danger" role="alert">
+          {why}
+        </InlineMessage>
+      ) : null}
+      <Field label={t('notes.text')} required hint={t('notes.hint')} error={error}>
+        {(control) => (
+          <textarea
+            {...control}
+            dir="auto"
+            rows={6}
+            className={textareaClasses}
+            value={text}
+            disabled={saving}
+            onChange={(event) => {
+              setText(event.target.value);
+              setError(undefined);
+            }}
+          />
+        )}
+      </Field>
+    </DrawerForm>
+  );
+}
+
+function DeleteNote({ run, person, note, onClose, onRefused, onDeleted }: { run: PayrollRun; person: DrawerPerson; note: RunNote; onClose: (reread: boolean) => void; onRefused: (failure: ApiFailure) => void; onDeleted: () => void }) {
+  const { t } = usePayrollTranslation();
+  const client = useApiClient();
+  const refusalOf = useRefusal();
+  const [saving, setSaving] = useState(false);
+  const [failure, setFailure] = useState<ApiFailure | null>(null);
+  const why = refusalOf(failure);
+  return (
+    <FormDialog
+      title={t('notes.deleteTitle')}
+      description={t('notes.deleteText')}
+      saving={saving}
+      failure={why ? null : failure}
+      hasErrors={false}
+      submitLabel={t('notes.delete')}
+      submitVariant="destructive"
+      hideSubmit={why !== null}
+      dismissLabel={why ? t('common.close') : undefined}
+      onClose={() => onClose(why !== null)}
+      onSubmit={async () => {
+        setSaving(true);
+        setFailure(null);
+        const outcome = await callDelete(() => payrollApi.deleteRunNote(client, run.id, person.id, note.id, note.version));
+        setSaving(false);
+        // Already gone = the wanted result.
+        if (outcome.ok || outcome.failure.code === 'NOT_FOUND') onDeleted();
+        else {
+          setFailure(outcome.failure);
+          onRefused(outcome.failure);
+        }
+        return false;
+      }}
+    >
+      {why ? (
+        <InlineMessage tone="danger" role="alert">
+          {why}
+        </InlineMessage>
+      ) : null}
+    </FormDialog>
+  );
+}

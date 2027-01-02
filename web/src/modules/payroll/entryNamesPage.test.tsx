@@ -67,7 +67,7 @@ describe("the page of the company's names", () => {
     expect(within(row(TILL)).getByRole('cell', { name: '1' })).toBeInTheDocument();
     expect(within(row(CASHIER)).getByText('بلا اسم إنجليزي')).toBeInTheDocument();
     expect(screen.queryByRole('rowheader', { name: new RegExp(UNIFORM) })).toBeNull();
-    expect(within(screen.getByRole('list', { name: 'الخصومات' })).getAllByRole('listitem')).toHaveLength(6);
+    expect(within(screen.getByRole('list', { name: 'الخصومات' })).getAllByRole('listitem')).toHaveLength(8);
 
     await user.click(screen.getByRole('button', { name: 'موقوفة (1)' }));
     expect(within(row(UNIFORM)).getByRole('button', { name: `أعد استخدامه ${UNIFORM}` })).toBeInTheDocument();
@@ -127,7 +127,7 @@ describe("the page of the company's names", () => {
     await user.clear(nameField());
     await user.click(save);
     expect(await screen.findByText('هذا الحقل مطلوب.')).toBeInTheDocument();
-    await user.type(nameField(), 'غياب');
+    await user.type(nameField(), 'تأخير');
     await user.click(save);
     expect(await screen.findByText(/هذا اسم بند يحسبه النظام بنفسه/)).toBeInTheDocument();
     await user.clear(nameField());
@@ -230,7 +230,7 @@ describe('the entry form and the names', () => {
     await user.click(type);
     await within(dialog).findByRole('option', { name: new RegExp(TILL) });
     const offered = within(within(dialog).getByRole('listbox')).getAllByRole('option').map((option) => option.textContent);
-    expect(offered).toHaveLength(8);
+    expect(offered).toHaveLength(10);
     expect(offered.slice(0, 2).every((text) => text?.includes('اسم محفوظ'))).toBe(true);
     expect(offered.slice(2).some((text) => text?.includes('اسم محفوظ'))).toBe(false);
     const link = within(dialog).getByRole('link', { name: /عدّل أسماء شركتك أو أوقفها/ });

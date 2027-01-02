@@ -655,7 +655,7 @@ describe('adding in the column of an item', () => {
     const { user } = api.show();
     const row = await api.row(1);
     const pluses = row.getAllByRole('button', { name: /^أضف:/ }).map((one) => one.textContent!);
-    expect(pluses.some((text) => /جزاء|التأمينات|قسط|الغياب|المرضية/.test(text))).toBe(false);
+    expect(pluses.some((text) => /جزاء تأديبي|التأمينات|قسط|الغياب|المرضية/.test(text))).toBe(false);
     await user.click(row.getByRole('button', { name: /^أضف: إضافة أخرى/ }));
     const form = await drawer(/^إضافة: إضافة أخرى/);
     await user.type(form.getByLabelText(/^المبلغ/), '10');
@@ -672,6 +672,13 @@ describe('adding in the column of an item', () => {
     await user.type(days.getByLabelText(/^السبب/), 'غياب بلا عذر');
     await user.click(days.getByRole('button', { name: 'إضافة إلى المسير' }));
     await waitFor(() => expect(api.db.entries.at(-1)).toMatchObject({ code: 'WORK_DAYS_DEDUCTED', days: 2, note: 'غياب بلا عذر' }));
+  });
+
+  it('a penalty typed by hand: the drawer says that a recorded one may be taken as well (s3m-1)', async () => {
+    const api = await setup({ entries: [{ who: 0 }] });
+    const { user } = api.show();
+    await user.click((await api.row(1)).getByRole('button', { name: /^أضف: خصم جزائي/ }));
+    expect(await within(await screen.findByRole('dialog')).findByText(/^قد يخصم النظام جزاء المخالفة المسجّلة بنفسه/)).toBeInTheDocument();
   });
 
   it('after sending, and for a reader, every way to change is gone', async () => {

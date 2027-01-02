@@ -66,6 +66,16 @@ async fn offered(w: &World, kind: EntryKind, scope: Option<Uuid>, code: &str) ->
     names.items.iter().any(|name| name.code == code)
 }
 
+/// How the list of the items says that it stands for the group: in use, and as the company has it.
+async fn listed(w: &World, kind: PayItemKind, group: Uuid, code: &str) -> (bool, bool) {
+    let list = payroll::pay_items::list(&w.module, &caller(&w.hr), Some(kind), Some(group))
+        .await
+        .unwrap();
+    let item = list.items.into_iter().find(|item| item.code == code);
+    let state = item.unwrap().pay_group_setting.unwrap();
+    (state.enabled, state.enabled_inherited)
+}
+
 /// A deduction the company named itself.
 async fn own_name(w: &World) -> String {
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
@@ -114,6 +124,13 @@ async fn the_group_wins_over_the_company_both_ways() {
             OWN,
             "name_ar",
         ),
+        (
+            EntryKind::Deduction,
+            Deduction,
+            "DED_READY_PENALTY",
+            "خصم جزائي",
+            "code",
+        ),
     ] {
         let by_code = |person| entry(person, kind, Some(code), None);
         let by_name = |person| entry(person, kind, None, Some(typed));
@@ -127,6 +144,7 @@ async fn the_group_wins_over_the_company_both_ways() {
         );
         assert!(!offered(&w, kind, Some(a), code).await, "{code}");
         assert!(offered(&w, kind, None, code).await, "{code}");
+        assert_eq!(listed(&w, item, a, code).await, (false, false), "{code}");
         let answer = add(&w, of_a, &by_code(in_a)).await;
         refused(answer, ErrorCode::ValidationFailed, "code", "NAME_STOPPED");
         let answer = add(&w, of_a, &by_name(in_a)).await;
@@ -152,6 +170,8 @@ async fn the_group_wins_over_the_company_both_ways() {
         switch(&w, (item, code), Some(a), Some(true)).await.unwrap();
         assert!(offered(&w, kind, Some(a), code).await, "{code}");
         assert!(!offered(&w, kind, None, code).await, "{code}");
+        // The list of the items says for the group what its entries follow (s3l-2).
+        assert_eq!(listed(&w, item, a, code).await, (true, false), "{code}");
         add(&w, of_a, &by_code(in_a)).await.unwrap();
         assert_eq!(add(&w, of_a, &by_name(in_a)).await.unwrap().code, code);
         let answer = add(&w, of_default, &by_code(in_default)).await;

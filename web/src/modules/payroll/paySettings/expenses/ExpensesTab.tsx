@@ -1,6 +1,6 @@
 import { BriefcaseIcon, PlaneIcon } from 'lucide-react';
 import { Link, useLocationSearch } from '@/app/router';
-import { ApiFailureState, LoadingState } from '@/components/states';
+import { ApiFailureState, LoadingSpinner } from '@/components/states';
 import { buttonVariants } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
@@ -64,7 +64,7 @@ function TicketPolicyView() {
     <div className="flex flex-col gap-6">
       <BackLink />
       {state.status === 'loading' ? (
-        <LoadingState lines={6} />
+        <LoadingSpinner />
       ) : state.status === 'failed' ? (
         <ApiFailureState failure={state.failure} onRetry={reload} />
       ) : (

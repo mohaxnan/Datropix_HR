@@ -112,6 +112,23 @@ export const payrollApi = {
   /** The people and columns of the table on screen as Excel; every amount in it is read by the server (T-0201). */
   runTable: (client: ApiClient, runId: string, body: RunTableInput) =>
     client.POST('/v1/payroll/runs/{run_id}/table/xlsx', { params: { path: { run_id: runId } }, body, parseAs: 'blob' }),
+  /** The same table as a PDF (T-0280 S5). */
+  runTablePdf: (client: ApiClient, runId: string, body: RunTableInput) =>
+    client.POST('/v1/payroll/runs/{run_id}/table/pdf', { params: { path: { run_id: runId } }, body, parseAs: 'blob' }),
+  /** What the payroll team wrote about one person in this run (T-0280 S5). */
+  runNotes: (client: ApiClient, runId: string, employeeId: string) =>
+    client.GET('/v1/payroll/runs/{run_id}/employees/{employee_id}/notes', { params: ofPayslip(runId, employeeId) }),
+  addRunNote: (client: ApiClient, runId: string, employeeId: string, body: Schemas['PayrollRunNoteInput']) =>
+    client.POST('/v1/payroll/runs/{run_id}/employees/{employee_id}/notes', { params: ofPayslip(runId, employeeId), body }),
+  changeRunNote: (client: ApiClient, runId: string, employeeId: string, noteId: string, body: Schemas['PayrollRunNotePatch']) =>
+    client.PATCH('/v1/payroll/runs/{run_id}/employees/{employee_id}/notes/{note_id}', { params: { path: { run_id: runId, employee_id: employeeId, note_id: noteId } }, body }),
+  deleteRunNote: (client: ApiClient, runId: string, employeeId: string, noteId: string, version: number) =>
+    client.DELETE('/v1/payroll/runs/{run_id}/employees/{employee_id}/notes/{note_id}', { params: { path: { run_id: runId, employee_id: employeeId, note_id: noteId }, query: { expected_version: version } } }),
+  /** Every note of the run, but those on the reader himself. */
+  runNotesXlsx: (client: ApiClient, runId: string, language: 'AR' | 'EN') =>
+    client.GET('/v1/payroll/runs/{run_id}/notes/xlsx', { params: { path: { run_id: runId }, query: { language } }, parseAs: 'blob' }),
+  runNotesPdf: (client: ApiClient, runId: string, language: 'AR' | 'EN') =>
+    client.GET('/v1/payroll/runs/{run_id}/notes/pdf', { params: { path: { run_id: runId }, query: { language } }, parseAs: 'blob' }),
   addComponent: (client: ApiClient, employeeId: string, body: PayComponentInput) =>
     draft(client).POST<PayComponent>('/v1/payroll/employees/{employee_id}/pay', {
       params: { path: { employee_id: employeeId } },
@@ -218,7 +235,8 @@ export const payrollApi = {
   updateCompanyName: (client: ApiClient, code: string, body: CompanyEntryNamePatch) =>
     client.PATCH('/v1/payroll/company-entry-names/{code}', { params: { path: { code } }, body }),
   /** The pay items of one kind, those that are off too, and whether the caller may change them (T-0280 S2). */
-  payItems: (client: ApiClient, kind: PayItemKind) => client.GET('/v1/payroll/pay-items', { params: { query: { kind } } }),
+  /** With a pay group each item says how it stands there (`pay_group_setting`). */
+  payItems: (client: ApiClient, kind: PayItemKind, payGroupId?: string) => client.GET('/v1/payroll/pay-items', { params: { query: { kind, pay_group_id: payGroupId || undefined } } }),
   createPayItem: (client: ApiClient, body: PayItemInput) => client.POST('/v1/payroll/pay-items', { body }),
   updatePayItem: (client: ApiClient, kind: PayItemKind, code: string, body: PayItemPatch) =>
     client.PATCH('/v1/payroll/pay-items/{kind}/{code}', { params: { path: { kind, code } }, body }),
@@ -283,7 +301,7 @@ export const payrollApi = {
   /** Who added, changed or deleted the amounts entered for one person, and why (T-0278 S3). */
   entryHistory: (client: ApiClient, runId: string, employeeId: string) =>
     client.GET('/v1/payroll/runs/{run_id}/employees/{employee_id}/entry-history', { params: ofPayslip(runId, employeeId) }),
-  listPayslips: (client: ApiClient, runId: string, query: { limit?: number; cursor?: string; with_identity?: boolean; employee_id?: string } = {}) =>
+  listPayslips: (client: ApiClient, runId: string, query: { limit?: number; cursor?: string; with_identity?: boolean; with_bank?: boolean; employee_id?: string } = {}) =>
     draft(client).GET<PayslipPage>('/v1/payroll/runs/{run_id}/payslips', {
       params: { ...run(runId), query: compact({ limit: PAYROLL_MAX_PAGE, ...query }) },
     }),

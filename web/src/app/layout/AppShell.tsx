@@ -15,7 +15,7 @@ import { TopBar } from './TopBar';
 export const MAIN_CONTENT_ID = 'main-content';
 
 /** Payroll settings pages of white cards on a tinted ground, as in the approved design. */
-const TINTED = /^\/admin\/settings\/(pay-components|eos)(\/|$)/;
+const TINTED = /^\/admin\/settings\/(pay-components|eos|social-insurance)(\/|$)/;
 
 type AppShellProps = {
   children: ReactNode;

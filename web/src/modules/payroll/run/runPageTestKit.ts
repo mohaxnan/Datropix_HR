@@ -16,7 +16,7 @@ const ENTRIES = /^(الإضافات والخصومات والعمل الإضاف
 const PICK = /^(اختيار موظفين|Select employees)$/;
 const CUSTOMISE = { name: /^(تخصيص العرض|Customise view)( .*)?$/ };
 const MORE = /^(خيارات أخرى للجدول|More table options)$/;
-const FILTER = { name: /^(تصفية|Filter)/ };
+const FILTER = { name: /^(تصفية|Filter)\s*(\(\d+\))?$/ };
 
 /** Presses one of the other actions of the run. */
 export async function runAction(user: UserEvent, name: string | RegExp) {
