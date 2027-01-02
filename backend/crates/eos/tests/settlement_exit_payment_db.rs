@@ -2752,19 +2752,25 @@ async fn the_list_is_searched_filtered_ordered_and_taken_out_with_its_own_right(
     }
 
     // Every order, one settlement a page; the total stays.
-    let mut by_net: Vec<&Settlement> = made.iter().collect();
-    by_net.sort_by_key(|s| (s.net_amount.halalas(), s.id));
-    let by_net: Vec<Uuid> = by_net.into_iter().map(|s| s.id).collect();
+    // Equal nets stand by id, up and down.
+    let by_net = |sign: i64| -> Vec<Uuid> {
+        let mut all: Vec<&Settlement> = made.iter().collect();
+        all.sort_by_key(|s| (sign * s.net_amount.halalas(), s.id));
+        all.into_iter().map(|s| s.id).collect()
+    };
     for (sort, up) in [
         (SettlementSort::Created, vec![late.id, paid.id, draft.id]),
         (
             SettlementSort::LastWorkingDay,
             vec![late.id, draft.id, paid.id],
         ),
-        (SettlementSort::NetAmount, by_net),
+        (SettlementSort::NetAmount, by_net(1)),
         (SettlementSort::Employee, vec![late.id, paid.id, draft.id]),
     ] {
-        let down: Vec<Uuid> = up.iter().rev().copied().collect();
+        let down: Vec<Uuid> = match sort {
+            SettlementSort::NetAmount => by_net(-1),
+            _ => up.iter().rev().copied().collect(),
+        };
         for (order, expected) in [(SettlementOrder::Asc, up), (SettlementOrder::Desc, down)] {
             let filter = SettlementFilter {
                 sort,
