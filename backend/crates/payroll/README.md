@@ -348,6 +348,9 @@ Only for an open run, all with `payroll.run.edit_amounts`. No table and no file 
   Two equal rows inside one file: the second is refused (REPEATED_IN_FILE). Another amount = one more entry, `same_name_in_run` warns.
 - Overtime is typed as hours (`2:30`, a time cell of Excel, or whole hours) or in the minutes column of older files; both in one row is
   refused, and so is 2.5 or 2,5 (`overtime_hours: DECIMAL_HOURS`). The hours column is a text column, so Excel changes nothing in it.
+- **The last saved file** (T-0280 S5, `src/entry_file_record.rs`, migration 0147): the run answers `last_entry_file` (when, by whom, counts) to whoever reads it, and `GET …/entries-excel/refused` the
+  refused rows (row, employee number, reason codes) to whoever may upload. No amount, name or note is kept; what does not look like an employee number (a name, ten digits or more, an IBAN) is not kept either. The next file replaces them; the
+  lock, a reopening and the job `payroll.run.refused_rows_expire` after 30 days empty the rows and keep the counts; skipping or deleting the run deletes all. A file sent again saves nothing and leaves the record.
 - Rows follow the rules of an entry typed by hand (`runs::entry_problems`, `stored_item`, `insert_entry`). Amounts are never rounded.
 - Reading: `calamine` (rust_xlsxwriter only writes). The file is untrusted: 2 MiB, 10 MiB unpacked (measured before it is parsed), 1000
   filled rows, at most two files read at once. Formulas are never evaluated, the saved value counts. Text is written as text cells.
@@ -712,6 +715,9 @@ numbers and is never logged (the audit row holds counts only).
 - Still per legal entity (T-0116): holds `create` MONTH_SENT and `mark_stale` (q852-2), `time_locks` and `reopen`
   (q852-3, over-strict), `carry::next_start` (LEAVES_BEFORE / NO_OPEN_RUN look at any group's open run: over-strict, or
   the salary comes back NOT_IN_RUN with a notice).
+- "Moved from another group" in the payslips of a run (`moved_from_group`, T-0280 S5) reads his latest payslip in an earlier
+  LOCKED run. An earlier month that is open or was reopened does not count, so until it is locked (again) the sign can name an
+  older group, or be missing.
 - A group is turned off only under the month-order lock of its legal entity (`update`), and everything that puts a
   person or a run into a group decides `active` again under that lock (`refuse_turned_off` in `place`,
   `runs::create_for`, `trial::create_for`; q852-5). Turning off is refused 409 `active` HAS_MEMBERS (somebody is placed

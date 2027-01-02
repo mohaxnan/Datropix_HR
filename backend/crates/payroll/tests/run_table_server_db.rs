@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use access::testing::{member_with_role, tenant_with_roles};
 use access::{DataScope, DefaultRole, Principal};
-use group_world::{World, caller, locked, member, meta, world};
+use group_world::{World, approve, caller, locked, member, meta, queued, world};
 use kernel::{ErrorCode, Money, PageRequest};
 use payroll::calc::LineKind;
 use payroll::columns::RunColumns;
@@ -18,9 +18,10 @@ use payroll::corrections::{
 use payroll::entry_names::match_key;
 use payroll::group_rights::GroupRole;
 use payroll::pay_items::{self, PayItemKind, PayItemPatch};
-use payroll::payslips::{PayslipListing, PayslipPage};
+use payroll::payslips::{PayslipListing, PayslipMovedFrom, PayslipPage};
+use payroll::run_operations::{OperationStatus, RunAction};
 use payroll::run_people::{RunPeople, RunPeopleText};
-use payroll::runs::{EntryKind, RunEntryInput};
+use payroll::runs::{EntryKind, RunEntryInput, RunStatus};
 use secrets::{FieldRef, Keyring, LocalKek};
 use uuid::Uuid;
 
@@ -1019,5 +1020,195 @@ async fn an_old_month_keeps_its_words_in_the_table_and_the_summary() {
     forget_what_s10_keeps(&w, run).await;
     let old = basic().await;
     assert_eq!(old, ("الراتب الأساسي".to_owned(), "Basic salary".to_owned()));
+    w.db.drop_database().await;
+}
+
+/// (employee, the group he came from) of everybody with the sign.
+async fn moved(w: &World, who: &Principal, run: Uuid) -> Vec<(Uuid, PayslipMovedFrom)> {
+    let people = list_as(w, who, run, PayslipListing::default()).await;
+    let signs = people.employees.into_iter();
+    signs
+        .filter_map(|one| Some((one.employee_id, one.moved_from_group?)))
+        .collect()
+}
+
+async fn place(w: &World, group: Uuid, person: Uuid, month: &str) {
+    let input = payroll::pay_groups::PayGroupMemberInput {
+        employee_id: person,
+        from_month: month.into(),
+        expected_pay_group_id: None,
+    };
+    payroll::pay_groups::place(&w.module, &caller(&w.hr), &meta(), group, &input)
+        .await
+        .unwrap();
+}
+
+/// T-0280 S5: who was moved into the group carries the group of his last payslip, until the new one has paid him; a manager of the
+/// new group alone learns that he was moved, not from where.
+#[tokio::test]
+async fn who_was_moved_says_from_which_group_to_who_may_see_it() {
+    let w = world().await;
+    let default = w.default_group().await;
+    let to = group_world::group(&w, "Synthetic Moved").await;
+    let january = w.open(default, "2027-01").await;
+    locked(&w, january).await;
+    place(&w, to, w.people[1], "2027-02").await;
+    let both = member(&w, DefaultRole::Manager).await;
+    join_group(&w, to, &both, GroupRole::RunViewer).await;
+    join_group(&w, default, &both, GroupRole::RunViewer).await;
+    let only_new = group_member(&w, to, GroupRole::RunViewer).await;
+
+    let february = w.open(to, "2027-02").await;
+    w.calculate(february).await;
+    for who in [&w.hr, &both] {
+        let signs = moved(&w, who, february).await;
+        assert_eq!(signs.len(), 1);
+        assert_eq!((signs[0].0, signs[0].1.id), (w.people[1], Some(default)));
+        assert!(signs[0].1.name_ar.is_some());
+    }
+    let hidden = vec![(w.people[1], PayslipMovedFrom::default())];
+    assert_eq!(moved(&w, &only_new, february).await, hidden);
+
+    // The group he left says nothing, nor does the month after his first one in the new group.
+    assert!(moved(&w, &w.hr, january).await.is_empty());
+    locked(&w, february).await;
+    let march = w.open(to, "2027-03").await;
+    w.calculate(march).await;
+    assert!(moved(&w, &w.hr, march).await.is_empty());
+    w.db.drop_database().await;
+}
+
+/// Who changed his legal entity comes from the group that paid him last, whatever the placements of the old one say.
+#[tokio::test]
+async fn a_change_of_legal_entity_names_the_group_that_paid_him_last() {
+    let w = world().await;
+    let default = w.default_group().await;
+    let (never_placed, placed) = (w.people[0], w.people[1]);
+    let old = group_world::group(&w, "Synthetic Old").await;
+    place(&w, old, placed, "2027-01").await;
+    for group in [default, old] {
+        let january = w.open(group, "2027-01").await;
+        locked(&w, january).await;
+    }
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let second: Uuid = sqlx::query_scalar(
+        "INSERT INTO legal_entities (tenant_id, name_ar, name_en, mhrsd_office_code, mhrsd_sequence) \
+         VALUES ($1, 'منشأة ثانية', 'Synthetic Second', '1', '54321') RETURNING id",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    for person in [never_placed, placed] {
+        sqlx::query("UPDATE employees SET legal_entity_id = $2 WHERE id = $1")
+            .bind(person)
+            .bind(second)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    let groups = payroll::pay_groups::list(&w.module, &caller(&w.hr), Some(second))
+        .await
+        .unwrap();
+    let second_default = groups.items[0].id;
+
+    let february = w.open(second_default, "2027-02").await;
+    w.calculate(february).await;
+    let from = |signs: Vec<(Uuid, PayslipMovedFrom)>| {
+        let mut signs: Vec<_> = signs
+            .into_iter()
+            .map(|(who, from)| (who, from.id))
+            .collect();
+        signs.sort_unstable();
+        signs
+    };
+    let mut expected = vec![(never_placed, Some(default)), (placed, Some(old))];
+    expected.sort_unstable();
+    assert_eq!(from(moved(&w, &w.hr, february).await), expected);
+    locked(&w, february).await;
+
+    // Then placed: the default group of the new legal entity paid him in between, not the one of his last placement.
+    let input = payroll::pay_groups::PayGroupInput {
+        legal_entity_id: second,
+        name_ar: "Synthetic New".into(),
+        name_en: None,
+    };
+    let new = payroll::pay_groups::create(&w.module, &caller(&w.owner), &meta(), &input)
+        .await
+        .unwrap()
+        .id;
+    place(&w, new, placed, "2027-03").await;
+    let march = w.open(new, "2027-03").await;
+    w.calculate(march).await;
+    let signs = from(moved(&w, &w.hr, march).await);
+    assert_eq!(signs, [(placed, Some(second_default))]);
+    w.db.drop_database().await;
+}
+
+/// No payslip before, no sign: in the first month here nobody knows who paid him until then.
+#[tokio::test]
+async fn the_first_month_in_the_system_has_no_sign() {
+    let w = world().await;
+    let to = group_world::group(&w, "Synthetic First").await;
+    place(&w, to, w.people[1], "2027-01").await;
+    let january = w.open(to, "2027-01").await;
+    w.calculate(january).await;
+    assert!(moved(&w, &w.hr, january).await.is_empty());
+    w.db.drop_database().await;
+}
+
+/// T-0280 S5: the lock empties the refused rows of the last file and keeps what it did, asked for directly or through the
+/// queue, where the worker does it with its own database role.
+#[tokio::test]
+async fn the_lock_empties_the_refused_rows_of_the_last_file() {
+    rows_are_emptied_by(false).await;
+    rows_are_emptied_by(true).await;
+}
+
+async fn rows_are_emptied_by(the_queue: bool) {
+    let w = world().await;
+    let run = w.open(w.default_group().await, "2027-01").await;
+    w.calculate(run).await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO payroll_run_entry_files (tenant_id, run_id, saved_by_membership_id, saved, already_saved, refused, \
+           refused_rows) VALUES ($1, $2, $3, 4, 2, 1, \
+           '[{\"row\": 3, \"employee_code\": \"E9\", \"problems\": [{\"field\": \"row\", \"code\": \"X\"}]}]')",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(run)
+    .bind(w.hr.membership_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    if the_queue {
+        payroll::runs::review(&w.module, &caller(&w.hr), &meta(), run)
+            .await
+            .unwrap();
+        approve(&w, run).await;
+        let operation = queued(&w, RunAction::Lock, run).await;
+        assert_eq!(
+            operation.status,
+            OperationStatus::Succeeded,
+            "{operation:?}"
+        );
+    } else {
+        locked(&w, run).await;
+    }
+    let now = w.run(run).await;
+    assert_eq!(now.status, RunStatus::Locked);
+    let file = now.last_entry_file.unwrap();
+    assert_eq!((file.saved, file.already_saved, file.refused), (4, 2, 1));
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let rows: serde_json::Value =
+        sqlx::query_scalar("SELECT refused_rows FROM payroll_run_entry_files WHERE run_id = $1")
+            .bind(run)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    tx.rollback().await.unwrap();
+    assert_eq!(rows, serde_json::json!([]));
     w.db.drop_database().await;
 }

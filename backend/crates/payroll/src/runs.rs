@@ -251,6 +251,10 @@ pub struct PayrollRun {
     /// yet. A group that does not share payslips shows none (T-0280). Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false, value_type = Option<CivilDate>))]
     pub payslips_shared_from: Option<NaiveDate>,
+    /// The last file of entries that was saved in this run (T-0280 S5): when, by whom and the counts; null when none was. Always
+    /// sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub last_entry_file: Option<crate::entry_file_record::RunEntryFile>,
     /// What the group chose when the run was opened; None = the company's setting
     /// ([`crate::attendance_month::source_of_run`]). The answer is `source` of the run's attendance.
     #[serde(skip)]
@@ -611,6 +615,7 @@ async fn complete(tx: &mut TenantTx, runs: &mut [PayrollRun]) -> Result<(), AppE
     flag_outdated(tx, runs).await?;
     crate::payments::fill_summaries(tx, runs).await?;
     crate::skip_items::fill_previous_skipped(tx, runs).await?;
+    crate::entry_file_record::fill(tx, runs).await?;
     crate::pay_groups::fill(tx, runs).await
 }
 
@@ -869,6 +874,7 @@ fn to_run(row: &sqlx::postgres::PgRow) -> Result<PayrollRun, sqlx::Error> {
         },
         pay_date: pay_date.map(CivilDate::from_naive),
         payslips_shared_from: row.try_get("payslips_shared_from")?,
+        last_entry_file: None,
         attendance_source: crate::pay_group_settings::source_from(attendance_source.as_deref())?,
     })
 }
@@ -3151,6 +3157,7 @@ async fn lock_once(
     .execute(&mut *tx)
     .await
     .map_err(query_failed("lock run"))?;
+    crate::entry_file_record::forget_rows(&mut tx, run_id).await?;
     // The loan installments this run held are now deducted (T-0122).
     let installments = loans::payroll::confirm_run(&mut tx, run_id).await?;
     // The disciplinary penalties this run held are now deducted (T-0124).
