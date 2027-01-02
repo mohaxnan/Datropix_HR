@@ -21013,6 +21013,10 @@ export interface components {
             penalty: components["schemas"]["Penalty"];
             /** Format: int32 */
             prior_count: number;
+            /** @description What a coming payroll run pays back to him, for an exemption and a decided objection together. */
+            refund_due?: components["schemas"]["Money"];
+            /** @description What payroll runs paid back to him already, for both. */
+            refunded_amount?: components["schemas"]["Money"];
             /** @description What was written about it, when the company chose to show it; its files are then open to him too. */
             shared_reason?: string | null;
             /** @description His written statement, `null` until he submits one. */
@@ -32763,9 +32767,17 @@ export interface components {
             occurred_on: components["schemas"]["CivilDate"];
             /** @description The time it happened, `HH:MM`, when it was given. */
             occurred_time: string | null;
-            /** Format: int32 */
+            /**
+             * Format: int32
+             * @description The step of the rule that was applied; the last step counts for every later time.
+             */
             occurrence: number;
             penalty: components["schemas"]["Penalty"];
+            /**
+             * Format: int32
+             * @description Earlier approved penalties of the same type that counted when it was recorded; this is time prior_count + 1.
+             */
+            prior_count: number;
             /** @description Who reported it: the manager who sent the report, else who recorded it. Null when he has no employee record. */
             reporter: components["schemas"]["EmployeeRef"] | null;
             /** @description Null: nobody stated one. */

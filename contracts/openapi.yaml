@@ -62877,6 +62877,12 @@ components:
         - objection_status
         - effective_amount
       properties:
+        refund_due:
+          $ref: "#/components/schemas/Money"
+          description: "What a coming payroll run pays back to him, for an exemption and a decided objection together."
+        refunded_amount:
+          $ref: "#/components/schemas/Money"
+          description: "What payroll runs paid back to him already, for both."
         attachment_owner_id:
           type:
             - string
@@ -63045,6 +63051,7 @@ components:
         - occurred_time
         - created_at
         - reporter
+        - prior_count
         - occurrence
         - penalty
         - status
@@ -63109,9 +63116,14 @@ components:
             - $ref: "#/components/schemas/EmployeeRef"
             - type: "null"
           description: "Who reported it: the manager who sent the report, else who recorded it. Null when he has no employee record."
+        prior_count:
+          type: integer
+          format: int32
+          description: "Earlier approved penalties of the same type that counted when it was recorded; this is time prior_count + 1."
         occurrence:
           type: integer
           format: int32
+          description: "The step of the rule that was applied; the last step counts for every later time."
         penalty:
           $ref: "#/components/schemas/Penalty"
         status:
