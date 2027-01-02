@@ -158,6 +158,7 @@ A run that is reopened keeps its windows. A day that changes inside a covered wi
 - q0154-1 (a sent run that comes back after the days changed): cannot happen. While a run is sent the cut-off day is refused (GROUP_RUN_OPEN) and so is its month by hand (GROUP_RUN_SENT), so no code; a test holds it. The day basis of T-0287 has no such refusal and needs its own function.
 - Row, not built (q1104-4): the naming of a reviewer survives a suspended membership and counts again when it is made active. Clear it, or show it at the reactivation.
 - q1105-2 is on the release list.
+- **Release step (days on no sheet).** No pay group gets a cut-off day before the release with `windows::own_days` (#1106, 43822f524) runs on every api and worker: an older one leaves the days before the first run of a group on no sheet.
 
 **Evidence, local turn 2027-01-02, tree f8acbfc5a:** clippy with all targets and features for payroll, attendance, approvals, leave, reports, api: clean (before the last small edits). group_sheets_db: all 24 passed (23 in one run, the last one alone after its test data was corrected). run_figures_db 4 of 4. Contract check against the built server OK. Not run: permission_matrix, isolation, the two db tests of 0172, payroll lib and the other suites, a real server.
 
