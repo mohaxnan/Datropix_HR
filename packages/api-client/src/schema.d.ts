@@ -2037,7 +2037,8 @@ export interface paths {
         put?: never;
         /**
          * @description A version may give more than the Saudi Labour Law, never less: each value below it is refused with 400
-         *     BELOW_LEGAL_MINIMUM at its field, and the message names the article. The limits: `days_per_year` 365 at most; the award
+         *     BELOW_LEGAL_MINIMUM at its field, and the message names the article. The limits: `days_per_year` 365 at most; the award,
+         *     compared after any number of days with the law's year of 365 (a shorter year of the company counts in its favour),
          *     half a month for each of the first five years and a month for each later one at least (Art. 84), on a wage with every
          *     part of the contract; on resignation nothing / 1/3 / 2/3 / all from 0 / 2 / over 5 / 10 years at least (Art. 85); no
          *     other reason is reduced, and only ART_80_DISMISSAL and PROBATION may have no award; the leave balance at the full wage,
@@ -14604,6 +14605,8 @@ export interface components {
         EosLiabilityReport: {
             as_of: components["schemas"]["CivilDate"];
             award_total: components["schemas"]["Money"];
+            /** @description The values in that version below the legal minimum, each with its article (T-0290). Always sent; empty = none. */
+            below_law?: components["schemas"]["EosRuleBelowLaw"][];
             /**
              * Format: int64
              * @description Rows with FORMULA_STOPPED: in the totals with the amount entered. Always sent.
@@ -25777,7 +25780,8 @@ export interface components {
             payment_reversals?: components["schemas"]["SettlementPaymentReversal"][];
             /**
              * @description The values in that version below the legal minimum, each with its article, as calculated (warning RULES_BELOW_LAW,
-             *     T-0290). Not sent when none is; a draft from before gets it with its next calculation.
+             *     T-0290). Not sent when none is. One calculated before the check and not confirmed yet says it when it is read, not in the
+             *     list; it stops no approval and changes no amount.
              */
             rules_below_law?: components["schemas"]["EosRuleBelowLaw"][];
             /** @description The rules version used. */

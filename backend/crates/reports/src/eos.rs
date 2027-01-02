@@ -5,6 +5,7 @@
 
 use access::Caller;
 use audit::RequestMeta;
+use eos::rules::EosRuleBelowLaw;
 use eos::settlements::{FORMULA_STOPPED, ServicePeriod};
 use kernel::{AppError, CivilDate, Money};
 use serde::Serialize;
@@ -50,6 +51,9 @@ pub struct EosLiabilityReport {
     pub rules_effective_from: CivilDate,
     /// The rules are seeded values not yet verified against the law.
     pub rules_need_verification: bool,
+    /// The values in that version below the legal minimum, each with its article (T-0290). Always sent; empty = none.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub below_law: Vec<EosRuleBelowLaw>,
     pub award_total: Money,
     pub leave_encashment_total: Money,
     pub total: Money,
@@ -142,6 +146,7 @@ async fn build(opened: &mut Opened, filter: &ReportFilter) -> Result<EosLiabilit
         as_of: CivilDate::from_naive(as_of),
         rules_effective_from: CivilDate::from_naive(liabilities.rules_effective_from),
         rules_need_verification: liabilities.rules_need_verification,
+        below_law: liabilities.below_law,
         award_total: sum(|r| r.award),
         leave_encashment_total: sum(|r| r.leave_encashment),
         total: sum(|r| r.total),
@@ -267,6 +272,7 @@ mod tests {
             as_of: day,
             rules_effective_from: CivilDate::from_ymd(2025, 2, 18).unwrap(),
             rules_need_verification,
+            below_law: Vec::new(),
             award_total: Money::from_halalas(0),
             leave_encashment_total: Money::from_halalas(0),
             total: Money::from_halalas(0),

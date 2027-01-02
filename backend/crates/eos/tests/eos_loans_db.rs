@@ -18,13 +18,15 @@ use audit::RequestMeta;
 use chrono::{NaiveDate, TimeZone, Utc};
 use db::testing::TestDb;
 use eos::Eos;
-use eos::rules::{TerminationType, WageComponent, default_rules};
+use eos::rules::{EosRules, TerminationType, WageComponent, default_rules};
+use eos::settlement_payments::{self, SettlementPaymentInput};
 use eos::settlements::{
     EosRulesInput, RecalculateInput, SettlementFilter, SettlementInput, SettlementStatus,
 };
 use jobs::{Registry as JobRegistry, Retry, Worker, WorkerConfig};
 use kernel::{CivilDate, ErrorCode, FakeClock, Money, PageRequest, TenantContext};
 use loans::Loans;
+use loans::loans::PayoutMethod;
 use loans::loans::{CompletedVia, InstallmentStatus, LoanFilter, LoanInput, LoanKind, LoanStatus};
 use payroll::Payroll;
 use payroll::runs::{PayrollRunInput, RunStatus};
@@ -1298,4 +1300,192 @@ async fn rules_below_the_law_are_refused_and_saved_ones_are_listed() {
     assert_eq!(sent.rules_effective_from, next);
     assert_eq!(sent.rules_below_law, vec![]);
     assert!(!says_below_law(&sent));
+}
+
+/// 40 % of a month for each of the first years, as a company could save it before the check.
+fn low_rules() -> EosRules {
+    EosRules {
+        first_rate_bp: 4_000,
+        ..default_rules()
+    }
+}
+
+/// Saved as the release before did it, without the check.
+async fn saved_before_the_check(w: &World, from: NaiveDate, rules: &EosRules) {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO eos_rules (tenant_id, effective_from, rules, needs_verification) VALUES ($1, $2, $3, false)",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(from)
+    .bind(serde_json::to_value(rules).unwrap())
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
+async fn new_version(w: &World, from: NaiveDate, rules: EosRules) {
+    let input = EosRulesInput {
+        effective_from: CivilDate::from_naive(from),
+        rules,
+    };
+    eos::settlements::create_rules_version(&w.eos, &caller(&w.hr), &meta(), &input)
+        .await
+        .unwrap();
+}
+
+/// The junior leaves on 2026-05-31, one year to the day, on 10 000.00.
+async fn draft_of_junior(w: &World) -> eos::settlements::Settlement {
+    let input = SettlementInput {
+        employee_id: w.junior,
+        termination_type: TerminationType::ContractEnd,
+        last_working_day: CivilDate::from_naive(date(2026, 5, 31)),
+        note: None,
+    };
+    eos::settlements::create(&w.eos, &caller(&w.hr), &meta(), &input)
+        .await
+        .unwrap()
+}
+
+/// q1059-1, q1059-7: the low version starts on the last working day itself. No version can come after it, so the refusal says so
+/// and does not ask for one; the draft stays.
+#[tokio::test]
+async fn a_low_version_that_starts_on_the_last_day_has_no_way_out() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    eos::settlements::list_rules(&w.eos, &hr).await.unwrap();
+    saved_before_the_check(&w, date(2026, 5, 31), &low_rules()).await;
+    let draft = draft_of_junior(&w).await;
+    assert_eq!(draft.award_amount.halalas(), 400_000);
+    new_version(&w, date(2026, 6, 1), default_rules()).await;
+    let refused = eos::settlements::submit(&w.eos, &hr, &meta(), draft.id)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.details[0].code, "RULES_BELOW_LAW");
+    let text = &refused.message;
+    assert!(text.contains("no new rules version can apply"), "{text}");
+    assert!(
+        text.contains("Do not change the last working day"),
+        "{text}"
+    );
+    assert!(!text.contains("Add a rules version"), "{text}");
+    let kept = eos::settlements::get(&w.eos, &hr, draft.id).await.unwrap();
+    assert_eq!(kept.status, SettlementStatus::Draft);
+}
+
+/// q1059-7: a version between a low one and a later one takes over from its day; the later one is not asked.
+#[tokio::test]
+async fn a_version_added_in_the_middle_puts_the_draft_right() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    eos::settlements::list_rules(&w.eos, &hr).await.unwrap();
+    saved_before_the_check(&w, date(2026, 1, 1), &low_rules()).await;
+    let generous = EosRules {
+        first_rate_bp: 10_000,
+        ..default_rules()
+    };
+    new_version(&w, date(2026, 7, 1), generous).await;
+    let draft = draft_of_junior(&w).await;
+    assert_eq!(draft.award_amount.halalas(), 400_000);
+    assert!(says_below_law(&draft));
+    // q1059-6: the liability report names the same value on a day of that version, and nothing later.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    for (as_of, below) in [
+        (date(2026, 2, 1), draft.rules_below_law.clone()),
+        (date(2026, 7, 1), vec![]),
+    ] {
+        let report = eos::reporting::liabilities(&mut tx, &[], as_of).await;
+        assert_eq!(report.unwrap().below_law, below);
+    }
+    tx.rollback().await.unwrap();
+
+    new_version(&w, date(2026, 3, 1), default_rules()).await;
+    let sent = eos::settlements::submit(&w.eos, &hr, &meta(), draft.id)
+        .await
+        .unwrap();
+    assert_eq!(sent.award_amount.halalas(), 500_000);
+    assert_eq!(
+        sent.rules_effective_from,
+        CivilDate::from_naive(date(2026, 3, 1))
+    );
+    assert!(!says_below_law(&sent));
+}
+
+/// q1059-5, q1059-7: a settlement sent before the check, under a version that is low, keeps every amount while it waits, when it is
+/// confirmed and after it is paid, whatever versions are added. While it waits it says what is below; that stops nothing.
+#[tokio::test]
+async fn a_settlement_already_sent_keeps_its_amounts() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    eos::settlements::list_rules(&w.eos, &hr).await.unwrap();
+    // The sending refuses a low version now: it is sent under a lawful one, which is then made low as the release before left it.
+    let first = date(2026, 1, 1);
+    saved_before_the_check(&w, first, &default_rules()).await;
+    let draft = draft_of_junior(&w).await;
+    let sent = eos::settlements::submit(&w.eos, &hr, &meta(), draft.id)
+        .await
+        .unwrap();
+    let mut tx = w.db.migrator().begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+        .bind(w.tenant.tenant_id.as_uuid().to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let made_low = sqlx::query("UPDATE eos_rules SET rules = $1 WHERE effective_from = $2")
+        .bind(serde_json::to_value(low_rules()).unwrap())
+        .bind(first)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(made_low.rows_affected(), 1);
+
+    let read = async || eos::settlements::get(&w.eos, &hr, draft.id).await.unwrap();
+    let same_amounts = |now: &eos::settlements::Settlement| {
+        assert_eq!(now.lines, sent.lines);
+        assert_eq!(now.award_amount, sent.award_amount);
+        assert_eq!(now.net_amount, sent.net_amount);
+        assert_eq!(now.rules_effective_from, sent.rules_effective_from);
+    };
+    new_version(&w, date(2026, 2, 1), default_rules()).await;
+    let waiting = read().await;
+    assert_eq!(waiting.status, SettlementStatus::PendingApproval);
+    assert!(says_below_law(&waiting));
+    assert_eq!(waiting.rules_below_law.len(), 1);
+    assert_eq!(waiting.rules_below_law[0].field, "first_rate_bp");
+    same_amounts(&waiting);
+
+    let request = sent.approval_request_id.unwrap();
+    decide_all(
+        &w.eos.approvals,
+        &w,
+        request,
+        Decision::Approve,
+        &[&w.owner],
+    )
+    .await;
+    drain(&w).await;
+    let confirmed = read().await;
+    assert_eq!(confirmed.status, SettlementStatus::Confirmed);
+    assert!(!says_below_law(&confirmed));
+    same_amounts(&confirmed);
+    new_version(&w, date(2026, 3, 1), default_rules()).await;
+    same_amounts(&read().await);
+
+    let payment = SettlementPaymentInput {
+        paid_on: CivilDate::from_naive(date(2026, 12, 11)),
+        method: PayoutMethod::BankTransfer,
+        reference: Some("TRF-1".into()),
+        method_reason: None,
+        payee_note: None,
+        idempotency_key: Uuid::now_v7(),
+    };
+    settlement_payments::record(&w.eos, &hr, &meta(), draft.id, &payment)
+        .await
+        .unwrap();
+    new_version(&w, date(2026, 4, 1), default_rules()).await;
+    let paid = read().await;
+    assert!(paid.payment.is_some());
+    same_amounts(&paid);
 }

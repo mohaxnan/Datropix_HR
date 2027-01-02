@@ -57,6 +57,14 @@ formulas, settings, the last month inside the settlement, leave settlements) get
 2. Commissions always count in the wage; leaving them out by a recorded agreement (Art. 86) is not built (decided).
 3. Saved versions below a limit are named by `below_law`; live data was not looked at.
 
+## Follow-up of the review (after S-A)
+- q1059-4: the award and the resignation parts are compared by days with the law's year of 365, so a lawful version with a shorter
+  year is not refused. q1059-8: a low first rate over too many years names both values at once.
+- q1059-5: one calculated before the check says RULES_BELOW_LAW when it is read, until it is confirmed. No stop, no other amount.
+- q1059-6: the liability report returns `below_law`.
+- q1059-7: three tests: the last day is the start day; a waiting, confirmed and paid settlement keep their amounts; a version in
+  the middle.
+
 ## Evidence
 - See the log.
 

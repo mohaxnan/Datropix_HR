@@ -307,7 +307,8 @@ pub struct Settlement {
     /// The rules version used.
     pub rules_effective_from: CivilDate,
     /// The values in that version below the legal minimum, each with its article, as calculated (warning RULES_BELOW_LAW,
-    /// T-0290). Not sent when none is; a draft from before gets it with its next calculation.
+    /// T-0290). Not sent when none is. One calculated before the check and not confirmed yet says it when it is read, not in the
+    /// list; it stops no approval and changes no amount.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub rules_below_law: Vec<EosRuleBelowLaw>,
     /// LOAN_PAYOUT_IN_PAYROLL (a salary that is not paid yet pays him a loan; blocks sending, T-0279 S5),
@@ -903,6 +904,28 @@ async fn say_wage_changed(tx: &mut TenantTx, s: &mut Settlement) -> Result<(), A
     );
     if open && !s.warnings.iter().any(|w| w == WAGE_CHANGED) && wage_changed(tx, s).await? {
         s.warnings.push(WAGE_CHANGED.to_owned());
+    }
+    Ok(())
+}
+
+/// Says [`RULES_BELOW_LAW`] on a settlement that is read and not confirmed yet, when it was calculated before versions were checked
+/// (q1059-5): what is below in the version it was calculated with. It stops nothing and changes no amount.
+async fn say_rules_below_law(tx: &mut TenantTx, s: &mut Settlement) -> Result<(), AppError> {
+    let open = matches!(
+        s.status,
+        SettlementStatus::Draft | SettlementStatus::PendingApproval
+    );
+    if !open || !s.rules_below_law.is_empty() {
+        return Ok(());
+    }
+    // The version in force on its own first day is itself.
+    let (from, rules, _) = rules_on(tx, s.rules_effective_from.as_naive()).await?;
+    if from != s.rules_effective_from.as_naive() {
+        return Ok(());
+    }
+    s.rules_below_law = rules.below_legal_minimum();
+    if !s.rules_below_law.is_empty() && !s.warnings.iter().any(|w| w == RULES_BELOW_LAW) {
+        s.warnings.push(RULES_BELOW_LAW.to_owned());
     }
     Ok(())
 }
@@ -1770,6 +1793,7 @@ pub async fn get(module: &Eos, caller: &Caller<'_>, id: Uuid) -> Result<Settleme
     caller.require(&mut tx, SETTLEMENT_READ).await?;
     let mut found = load(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
     say_wage_changed(&mut tx, &mut found).await?;
+    say_rules_below_law(&mut tx, &mut found).await?;
     tx.commit().await?;
     Ok(found)
 }
@@ -1851,6 +1875,7 @@ pub async fn document(
     caller.require(&mut tx, SETTLEMENT_READ).await?;
     let mut settlement = load(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
     say_wage_changed(&mut tx, &mut settlement).await?;
+    say_rules_below_law(&mut tx, &mut settlement).await?;
     let facts = people::directory::employee_facts(&mut tx, settlement.employee_id)
         .await?
         .ok_or_else(AppError::internal)?;

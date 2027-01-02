@@ -18,7 +18,7 @@ use people::reporting::RosterEmployee;
 use uuid::Uuid;
 
 use crate::ensure_setup;
-use crate::rules::{ContractWage, EosInput, TerminationType, calculate};
+use crate::rules::{ContractWage, EosInput, EosRuleBelowLaw, TerminationType, calculate};
 use crate::settlements::{ServicePeriod, rules_on, service_period};
 use crate::wage::{LastWage, last_wages};
 
@@ -48,6 +48,8 @@ pub struct Liabilities {
     pub rules_effective_from: NaiveDate,
     /// The rules version is seeded data not yet verified against the law.
     pub rules_need_verification: bool,
+    /// The values in that version below the legal minimum (T-0290).
+    pub below_law: Vec<EosRuleBelowLaw>,
     pub items: Vec<Liability>,
 }
 
@@ -117,6 +119,7 @@ pub async fn liabilities(
     Ok(Liabilities {
         rules_effective_from,
         rules_need_verification,
+        below_law: rules.below_legal_minimum(),
         items,
     })
 }
