@@ -24,7 +24,8 @@
 -- Not compared, because the record does not keep them: a loan's installment_share_bp, its band (T-0233b) and warnings
 -- (the values of the request day), the legal entity names of a payroll run and its figures beside the totals (above half,
 -- earlier salaries, outside the run), the legal entity names and the number of
--- people of an attendance sheet review, and the answers to extra form fields (f1, f2 …).
+-- people of an attendance sheet review, whether a changed day of a leave was in a locked pay run when the change was sent
+-- (pay_may_differ), and the answers to extra form fields (f1, f2 …).
 -- A payroll request sent before T-0185 has no gross_total / deduction_total: both are listed for it.
 -- A loan request sent before T-0194 has no first_month, one before T-0279 S3 no monthly_amount (the largest installment of
 -- the schedule as sent): that alone is not listed; a wrong value is.
@@ -190,6 +191,7 @@ WITH record AS (
 ),
 not_compared (type_code, fact_key) AS (
     VALUES ('loan', 'installment_share_bp'), ('loan', 'installment_share_band'), ('loan', 'warnings'),
+           ('leave_change', 'pay_may_differ'),
            ('payroll_run', 'legal_entity_name_ar'), ('payroll_run', 'legal_entity_name_en'),
            ('payroll_run', 'left_out_people'), ('payroll_run', 'paid_net_total'),
            ('payroll_run', 'above_half_count'), ('payroll_run', 'above_half_total'),

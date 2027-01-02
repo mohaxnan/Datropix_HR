@@ -540,6 +540,7 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
             "end_date_before",
             "end_date_after",
             "return_date",
+            "pay_may_differ",
         ],
         record_type: None,
         task_event: None,

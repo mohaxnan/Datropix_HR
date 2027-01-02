@@ -870,6 +870,8 @@ pub(crate) async fn send(
         "leave_request_id": request.id, "kind": input.kind, "days": days,
         "leave_type_code": if plan.private { codes::PRIVATE } else { request.leave_type_code.as_str() },
         "start_date": request.start_date, "end_date_before": request.end_date,
+        // As in the preview, on the day it is sent: the approver sees that a locked payslip stays as it is.
+        "pay_may_differ": cancel::any_locked(&plan.pay_runs),
     });
     if let Some(map) = facts.as_object_mut() {
         if let Some(end) = outcome.end_after {
