@@ -4,6 +4,7 @@ import {
   chainInputOf,
   chainOrder,
   chainValues,
+  conditionErrorPath,
   conditionModel,
   reorderPlan,
   shadowedChains,
@@ -92,6 +93,32 @@ describe('conditions', () => {
       { value: 'approvals:chains.valueNumber' },
       { value: 'approvals:form.required' },
     ]);
+  });
+});
+
+describe('stored conditions in the path editor', () => {
+  const lists = { lists: true } as const;
+
+  it('keeps text that looks like a number as text when another value is added', () => {
+    const saved = { all: [{ field: 'request.violation_code', op: 'in', value: ['101'] }] };
+    const model = conditionModel(saved, lists);
+    if (model.kind !== 'simple') throw new Error('simple expected');
+    const next = { ...model, rows: [{ ...model.rows[0]!, value: '101, 205' }] };
+    expect(toCondition(next, { saved }).condition).toEqual({ all: [{ field: 'request.violation_code', op: 'in', value: ['101', '205'] }] });
+  });
+
+  it('keeps a list value that holds a comma read-only, and the list operators only where they are known', () => {
+    const comma = { all: [{ field: 'request.note', op: 'in', value: ['a, b', 'c'] }] };
+    expect(conditionModel(comma, lists)).toEqual({ kind: 'complex', raw: comma });
+    const groups = { all: [{ field: 'employee.group_ids', op: 'has_any', value: ['x'] }] };
+    expect(conditionModel(groups, lists).kind).toBe('simple');
+    expect(conditionModel(groups).kind).toBe('complex');
+  });
+
+  it('reads the place of a refused condition', () => {
+    expect(conditionErrorPath('condition.any[2].value')).toEqual({ row: 2, part: 'value' });
+    expect(conditionErrorPath('condition.op')).toEqual({ row: 0, part: 'op' });
+    expect(conditionErrorPath('condition.all[0].any[1].op')).toBeNull();
   });
 });
 

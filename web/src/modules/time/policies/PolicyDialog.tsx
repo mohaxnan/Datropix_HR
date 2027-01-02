@@ -12,6 +12,7 @@ import { PEOPLE_PATHS } from '@/modules/people/paths';
 import { peopleApi } from '@/modules/people/peopleApi';
 import { punchPlacesApi } from '../punchPlaces/punchPlacesApi';
 import { useScheduleTranslation } from '../useScheduleTranslation';
+import { OvertimeFormulaBox } from './OvertimeFormulaBox';
 import { PolicyConflicts } from './PolicyConflicts';
 import { NoStartDateNotice } from './policyUi';
 import { policiesApi } from './policiesApi';
@@ -33,6 +34,7 @@ import {
   allowsPersonal,
   allowsWork,
   basisPointsOf,
+  chosenBasisPoints,
   formOf,
   hasConflictNews,
   readPolicyRefusal,
@@ -379,6 +381,7 @@ function OvertimeFields({ form, update, error }: PartProps) {
                 {t('policies.refused.BELOW_LEGAL_MINIMUM')}
               </InlineMessage>
             ) : null}
+            <OvertimeFormulaBox multiplierBp={chosenBasisPoints(form)} />
           </fieldset>
         ) : null}
         <CheckboxField name="time_off" label={t('policies.form.timeOff')} checked={form.time_off} onChange={(time_off) => update({ time_off }, 'overtime')} />

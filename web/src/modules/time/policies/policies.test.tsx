@@ -56,19 +56,101 @@ const rows = (element: HTMLElement) => within(element).getAllByRole('listitem').
 
 beforeEach(() => window.history.replaceState(null, '', '/'));
 
+/** The overtime item of the company as the payroll settings tell it. */
+const overtimeItem = (over: object) =>
+  http.get('*/v1/payroll/attendance-items', () =>
+    HttpResponse.json({ items: [{ code: 'OVERTIME', base: [{ type: 'VARIABLE', key: 'FULL_PACKAGE' }], formula: { parts: [], sentence: { ar: 'معادلة', en: 'Own formula' } }, whole_formula: false, ...over }] }),
+  );
+const PAY = [PERMISSION.payrollRunRead, PERMISSION.payrollComponentManage];
+
+describe('the overtime settings page (T-0237)', () => {
+  it('counts the policies of every tab, also after one is added', async () => {
+    const api = setup();
+    const { user } = open(api);
+    for (const name of ['Overtime 1', 'Excuses 1', 'Punch corrections 1']) expect(await screen.findByRole('tab', { name })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'New overtime policy' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New overtime policy' });
+    await user.type(within(dialog).getByLabelText(/^Policy name/), 'Second');
+    await user.click(within(dialog).getByRole('radio', { name: 'All employees' }));
+    await user.click(within(dialog).getByRole('button', { name: /^Save/ }));
+    expect(await screen.findByRole('tab', { name: 'Overtime 2' })).toBeInTheDocument();
+  });
+
+  it('shows no number for a tab that could not be read', async () => {
+    open(setup([http.get('*/v1/time/policies', ({ request }) => (request.url.includes('EXCUSE') ? HttpResponse.json({}, { status: 500 }) : undefined))]));
+    expect(await screen.findByRole('tab', { name: 'Punch corrections 1' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Excuses' })).toBeInTheDocument();
+  });
+
+  it('links to the approval of the requests and to the overtime item, each only for who may open it', async () => {
+    const types = http.get('*/v1/approvals/request-types', () => HttpResponse.json({ items: [{ id: 'type-9', code: 'overtime_request' }] }));
+    const { unmount } = open(setup([types]), [...MANAGE, PERMISSION.approvalsTypeManage, ...PAY]);
+    await waitFor(() => expect(screen.getByRole('link', { name: /^Approval of overtime requests/ })).toHaveAttribute('href', '/admin/request-types/type-9?tab=paths'));
+    expect(screen.getByRole('link', { name: /^Overtime in the payroll run/ })).toHaveAttribute('href', '/admin/settings/pay-components?tab=additions&item=OVERTIME');
+    unmount();
+    open(setup([types]));
+    await list();
+    expect(screen.queryByRole('heading', { name: 'Related settings' })).not.toBeInTheDocument();
+  });
+
+  it('says how an hour is worked out with the chosen rate, and what the company prices it from', async () => {
+    const api = setup([overtimeItem({})]);
+    const { user } = open(api, [...MANAGE, ...PAY]);
+    await user.click(await screen.findByRole('button', { name: 'New overtime policy' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'New overtime policy' }));
+    expect(await dialog.findByText(/at the rate 1\.5 an hour of overtime is SAR 31\.25\.$/)).toBeInTheDocument();
+    await user.click(dialog.getByRole('radio', { name: 'Double 2' }));
+    expect(dialog.getByText(/at the rate 2 an hour of overtime is SAR 37\.50\.$/)).toBeInTheDocument();
+    expect(await dialog.findByText('Your current setting: the full wage')).toBeInTheDocument();
+    // No example below the law or before a number is typed.
+    await user.click(dialog.getByRole('radio', { name: 'Another rate you set' }));
+    expect(dialog.queryByText(/an hour of overtime is SAR/)).not.toBeInTheDocument();
+    await user.type(dialog.getByLabelText(/^Rate/), '1.75');
+    expect(dialog.getByText(/at the rate 1\.75 an hour of overtime is SAR 34\.38\.$/)).toBeInTheDocument();
+  });
+
+  it('never says less than the law pays: priced from the basic wage, the minimum counts', async () => {
+    const { user } = open(setup([overtimeItem({ base: [{ type: 'VARIABLE', key: 'BASIC_SALARY' }] })]), [...MANAGE, ...PAY]);
+    await user.click(await screen.findByRole('button', { name: 'New overtime policy' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'New overtime policy' }));
+    expect(await dialog.findByText('Your current setting: the basic wage')).toBeInTheDocument();
+    expect(dialog.getByText(/^It never pays less than the law: an hour of the full wage and 50% of an hour of the basic wage/)).toBeInTheDocument();
+    expect(dialog.getByText(/at the rate 1\.5, your setting gives SAR 18\.75 and SAR 31\.25 is paid\.$/)).toBeInTheDocument();
+    await user.click(dialog.getByRole('radio', { name: 'Another rate you set' }));
+    await user.type(dialog.getByLabelText(/^Rate/), '3');
+    expect(dialog.getByText(/at the rate 3, your setting gives SAR 37\.50 and SAR 37\.50 is paid\.$/)).toBeInTheDocument();
+  });
+
+  it('says so when the company wrote a formula of its own, and nothing of it to who may not read payroll', async () => {
+    const own = overtimeItem({ base: [], whole_formula: true });
+    const first = open(setup([own]), [...MANAGE, ...PAY]);
+    await first.user.click(await screen.findByRole('button', { name: 'New overtime policy' }));
+    expect(await screen.findByText('Your current setting: Own formula')).toBeInTheDocument();
+    expect(screen.getByText(/^The company wrote its own formula for overtime.*never pays less than that minimum\.$/)).toBeInTheDocument();
+    expect(screen.queryByText(/an hour of overtime is SAR/)).not.toBeInTheDocument();
+    first.unmount();
+    const second = open(setup([own]));
+    await second.user.click(await screen.findByRole('button', { name: 'New overtime policy' }));
+    expect(await screen.findByText('How overtime is worked out')).toBeInTheDocument();
+    expect(screen.queryByText(/^Your current setting/)).not.toBeInTheDocument();
+  });
+});
+
 describe('attendance policies page (T-0237)', () => {
   it('first open shows the default policy, says the higher one wins, and that time off is stored but not applied yet', async () => {
     const api = setup();
     open(api);
     const policies = await list();
     expect(rows(policies)).toEqual(['السياسة الافتراضية']);
-    expect(within(policies).getByText(/^All employees · Employees it applies to today: \d+$/)).toBeInTheDocument();
-    expect(within(policies).getByText('Hour rate 1.5 · No limits')).toBeInTheDocument();
+    expect(within(policies).getByText('All employees')).toBeInTheDocument();
+    expect(within(policies).getByText('Employees today').nextSibling).toHaveTextContent(/^\d+$/);
+    expect(within(policies).getByText('Paid 1.5')).toBeInTheDocument();
+    expect(within(policies).getByText('Not limited')).toBeInTheDocument();
     expect(screen.getByText(/only the highest one in the list applies to him/)).toBeInTheDocument();
     const box = screen.getByRole('region', { name: 'How long time off for overtime stays valid' });
     expect(await within(box).findByText(/^Days the time off can be used: 90\./)).toBeInTheDocument();
     expect(within(box).getByText(/saved now but not applied yet/)).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Overtime' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: /^Overtime/ })).toHaveAttribute('aria-selected', 'true');
   });
 
   it('adds a policy for one department; a rate below the law is said while typing and never sent', async () => {
@@ -105,9 +187,10 @@ describe('attendance policies page (T-0237)', () => {
     });
     const policies = await list();
     await waitFor(() => expect(rows(policies)).toEqual(['Warehouse', 'السياسة الافتراضية']));
-    expect(within(policies).getByText('Hour rate 1.75 · Monthly limit 20 hours 30 minutes')).toBeInTheDocument();
+    expect(within(policies).getByText('Paid 1.75')).toBeInTheDocument();
+    expect(within(policies).getByText('Monthly limit 20 hours 30 minutes')).toBeInTheDocument();
     // It applies to the department it names; nobody is named by a policy that does not apply.
-    expect(within(within(policies).getByRole('listitem', { name: 'Warehouse' })).getByText(/Employees it applies to today: [1-9]\d*$/)).toBeInTheDocument();
+    expect(within(within(policies).getByRole('listitem', { name: 'Warehouse' })).getByText('Employees today').nextSibling).toHaveTextContent(/^[1-9]\d*$/);
     expect(screen.queryByRole('region', { name: /^Employees named by a policy that does not apply/ })).toBeNull();
   });
 
@@ -150,8 +233,8 @@ describe('attendance policies page (T-0237)', () => {
     expect(within(dialog).queryByRole('button', { name: 'Delete policy' })).toBeNull();
     await user.keyboard('{Escape}');
     addPolicy(api.time.policies, 'PUNCH_CORRECTION', { name: 'Field', applies_to_all: false, employee_ids: [api.people.employees[1]!.id] });
-    await user.click(screen.getByRole('tab', { name: 'Overtime' }));
-    await user.click(screen.getByRole('tab', { name: 'Punch corrections' }));
+    await user.click(screen.getByRole('tab', { name: /^Overtime/ }));
+    await user.click(screen.getByRole('tab', { name: /^Punch corrections/ }));
     await user.click(within(await list('Punch-correction policies in order')).getByRole('button', { name: 'Delete Field' }));
     await user.click(within(await screen.findByRole('dialog', { name: 'Delete policy “Field”' })).getByRole('button', { name: 'Delete policy' }));
     expect(await screen.findByText('Policy “Field” deleted.')).toBeInTheDocument();
@@ -417,7 +500,7 @@ describe('attendance policies page (T-0237)', () => {
 
   it('Arabic first: the tabs and the rule of order', async () => {
     open(setup(), MANAGE, '/admin/time/policies', 'ar');
-    expect(await screen.findByRole('tab', { name: 'العمل الإضافي' })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByRole('tab', { name: /^العمل الإضافي/ })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByText(/تُطبَّق عليه السياسة الأعلى في القائمة وحدها/)).toBeInTheDocument();
   });
 
@@ -462,8 +545,8 @@ describe('attendance policies page (T-0237)', () => {
     expect(within(blocked).queryByText(NO_START.en.any)).toBeNull();
     await user.keyboard('{Escape}');
     addPolicy(api.time.policies, 'OVERTIME', { name: 'Drivers', applies_to_all: false, employee_ids: [api.people.employees[2]!.id] });
-    await user.click(screen.getByRole('tab', { name: 'Excuses' }));
-    await user.click(screen.getByRole('tab', { name: 'Overtime' }));
+    await user.click(screen.getByRole('tab', { name: /^Excuses/ }));
+    await user.click(screen.getByRole('tab', { name: /^Overtime/ }));
     await user.click(within(await list()).getByRole('button', { name: 'Delete Drivers' }));
     const dialog = await screen.findByRole('dialog', { name: 'Delete policy “Drivers”' });
     expect(
@@ -527,7 +610,7 @@ describe('attendance policies page (T-0237)', () => {
     expect(within(removing).getByText(NO_START.ar.del)).toBeInTheDocument();
     expect(within(removing).getByText(/بمعدل السياسة التالية التي تشملهم، أو بالمعدل النظامي إن لم تشملهم أي سياسة\.$/)).toBeInTheDocument();
     await user.keyboard('{Escape}');
-    await user.click(screen.getByRole('tab', { name: 'الاستئذان' }));
+    await user.click(screen.getByRole('tab', { name: /^الاستئذان/ }));
     await list('سياسات الاستئذان بالترتيب');
     await user.click(screen.getByRole('button', { name: 'سياسة استئذان جديدة' }));
     const excuse = await screen.findByRole('dialog', { name: 'سياسة استئذان جديدة' });

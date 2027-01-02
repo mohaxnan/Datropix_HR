@@ -390,3 +390,6 @@ my notebook, my daily report.
   Playwright on the mocks, Arabic and English, 1280 and 390 px: remind, then decide in the approver's place, no page error, no
   sideways scroll; narrow-screens for the requests and approvals routes 4 passed. Main with #941 was merged in afterwards: typecheck
   and the approvals and file-update tests again. Not run: the real server, the other narrow-screens routes.
+- 2027-01-02 claude-web: slice 6 A2 / A2b web on `task/T-0236-conditions-by-name`, no PR: the conditions of a path are built by name
+  (`designer/{ConditionsEditor.tsx,conditionNames.ts,conditionFacts.ts}`), a stored condition nobody changed is sent back as it was, server
+  refusals stand at their row, REASSIGN with its person, steps dragged into place. The same branch has the overtime page of T-0237. Mocks only. Card stays ACTIVE.

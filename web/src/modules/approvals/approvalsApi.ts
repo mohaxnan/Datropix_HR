@@ -74,6 +74,9 @@ export const approvalsApi = {
 
   listChains: (client: ApiClient, typeId: string) =>
     client.GET('/v1/approvals/request-types/{request_type_id}/chains', { params: { path: { request_type_id: typeId } } }),
+  /** What a path condition of this type may ask about (T-0236 A2). */
+  listConditionFacts: (client: ApiClient, typeId: string) =>
+    client.GET('/v1/approvals/request-types/{request_type_id}/condition-facts', { params: { path: { request_type_id: typeId } } }),
   createChain: (client: ApiClient, typeId: string, body: ChainInput) =>
     client.POST('/v1/approvals/request-types/{request_type_id}/chains', {
       params: { path: { request_type_id: typeId } },
