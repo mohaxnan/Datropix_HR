@@ -22,6 +22,9 @@ Branch `task/T-0279-s3-loans-in-file-server`, draft PR #1030, migration 0142.
 q1030-1, -4, -5, -6, -7 written with tests (files of a request are no consent; the loan rights send files first); q1030-2 is a row on the card and in the PDPL checklist.
 
 ## HANDOFF
+0. Paused 2027-01-02 before the build of #1030. First merge 65dc5f9dc (#1031) or main; the steps are on the card ("Next for #1030").
+   #1023 is in #1031: its new tests, clippy, contract check and the permission matrix are green. Not done for it: the long payroll suites on this
+   Mac, time and size of the table PDF with 2,000 people (limit `MAX_PRINTED_CELLS`), a look at the Arabic PDFs.
 1. In the slot: compile; `-p loans`; `-p eos --test loans_lifecycle_db`, `--test eos_loans_db`; `-p db`; `-p api` permission matrix and files;
    clippy; contract check. The gapless migration test stays red until 0139 to 0141 are merged.
    Also `-p approvals`, `-p reports --lib`, and the api's consent and fact-check tests (q1030-1).
