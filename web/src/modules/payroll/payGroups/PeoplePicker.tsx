@@ -9,6 +9,7 @@ import { TableRegion } from '@/modules/approvals/approvalsUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { isMonth } from '../paths';
 import { usePayrollTranslation } from '../usePayrollTranslation';
+import { MoveCutoffs } from './MoveCutoffs';
 import type { PayGroup } from './payGroupsModel';
 import { useGroupName } from './PayGroupUi';
 import { PeopleFilter } from './PeopleFilter';
@@ -256,6 +257,7 @@ export function PeoplePicker({
                 })}
               </ul>
               <ChosenAway away={away} disabled={saving} onClear={(people) => choose(people, false)} />
+              <MoveCutoffs groups={groups.filter(({ id }) => id === group.id || going.some(({ person }) => person.pay_group_id === id))} />
               <SavedMovesQuestion moves={moves} month={month} disabled={saving} denied={t('groups.place.peopleDenied')} />
             </>
           ) : null}

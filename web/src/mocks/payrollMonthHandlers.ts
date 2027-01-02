@@ -168,6 +168,7 @@ function overview(db: PayrollDb, month: string, only: string | null): Schemas['P
         run: own.find((run) => run.month === month) ?? null,
         pay_date: own.find((run) => run.month === month)?.pay_date ?? payDateIn(month, groupSettingsOf(db, group.id).pay_day),
         left_out: null,
+        attendance_unconfirmed: own.some((run) => run.month === month && !isOpen(run) && db.attendance.accepted.has(run.id) && !db.attendance.sheet(run)),
         next_step: null,
         blocked_by: unclosed ? { run_id: unclosed.id, month: unclosed.month, status: unclosed.status } : null,
       };

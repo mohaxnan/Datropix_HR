@@ -12,6 +12,7 @@ export function SaveLine<D>({
   editing,
   of = 'list',
   refused,
+  waiting = false,
   onSave,
   onDiscard,
   now,
@@ -21,6 +22,8 @@ export function SaveLine<D>({
   of?: 'list' | 'setting';
   /** The refusal stands at its field: what to say here. */
   refused?: string;
+  /** What the change does is still being read: saving waits for it. */
+  waiting?: boolean;
   onSave: () => void;
   onDiscard?: () => void;
   /** What is saved now, in words. */
@@ -76,7 +79,7 @@ export function SaveLine<D>({
       </div>
       {dirty && !conflict ? (
         <div className="flex flex-wrap items-center gap-2.5">
-          <Button type="button" className="max-md:h-11" aria-disabled={saving || undefined} aria-busy={saving || undefined} onClick={() => (saving ? undefined : onSave())}>
+          <Button type="button" className="max-md:h-11" aria-disabled={saving || waiting || undefined} aria-busy={saving || undefined} onClick={() => (saving || waiting ? undefined : onSave())}>
             {t(saving ? 'paySettings.team.saving' : 'paySettings.team.save')}
           </Button>
           <Button type="button" variant="outline" className="max-md:h-11" disabled={saving} onClick={discard}>

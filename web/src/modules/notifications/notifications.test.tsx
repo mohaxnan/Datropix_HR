@@ -100,6 +100,9 @@ describe('notification model', () => {
     const sheet = { kind: 'ATTENDANCE_SHEET_REMINDER', entity_type: 'ATTENDANCE_SHEET' } as const;
     expect(href({ ...sheet, params: { period: '2026-11', legal_entity_id: 'le1' } })).toBe('/time/sheet?entity=le1&month=2026-11');
     expect(href({ ...sheet, params: { period: '2026-11' } })).toBe('/time/sheet?month=2026-11');
+    // T-0290: to who reviews the last days of a leaver, never to the settlement itself.
+    expect(href({ kind: 'SETTLEMENT_SHEET_WAITING', entity_type: 'SETTLEMENT', entity_id: 's1', employee: null })).toBe('/eos/settlements/s1/attendance');
+    expect(sentenceKey(notification({ kind: 'SETTLEMENT_SHEET_WAITING', entity_type: 'SETTLEMENT', employee: null }))).toEqual({ key: 'kind.SETTLEMENT_SHEET_WAITING' });
     // T-0184: the schedule and the loan notices go to the employee himself.
     expect(href({ kind: 'SCHEDULE_PUBLISHED', entity_type: 'SCHEDULE' }, true)).toBe('/me/schedule');
     expect(href({ kind: 'LOAN_DISBURSED', entity_type: 'LOAN', entity_id: 'l1' }, true)).toBe('/loans/mine');
@@ -370,6 +373,16 @@ describe('/notifications', () => {
     arabic.unmount();
     renderScreen(<NotificationsPage />, { client: mockApi(createNotificationsDb(items)).client, locale: 'en' });
     expect(await screen.findByRole('link', { name: /^Your shift of .*2027.* has ended and you have not checked out\./ })).toBeInTheDocument();
+  });
+
+  it('a salary change that a colleague tells of: the day only, to the history; about his own pay without a link (T-0280)', async () => {
+    const told = (n: number, state: string | null) =>
+      notification({ id: notificationId(n), kind: 'SALARY_CHANGED', entity_type: 'EMPLOYEE', entity_id: 'e1', params: { state, due_date: '2027-01-01' } });
+    const items = [told(1, null), told(2, 'OWN')];
+    expect(items.map((item) => notificationHref(item))).toEqual(['/people/employees/e1?tab=history', null]);
+    renderScreen(<NotificationsPage />, { client: mockApi(createNotificationsDb(items)).client });
+    expect(await screen.findByRole('link', { name: /^تغيّر راتب .+ من .*2027/ })).toHaveAttribute('href', '/people/employees/e1?tab=history');
+    expect(screen.getByText(/^تغيّر راتبك من .*2027.*للتفاصيل راجع الموارد البشرية\./).closest('a')).toBeNull();
   });
 
   it('says why a waiting request was closed when the roster removed its shift, and opens the request (T-0262 S3)', async () => {

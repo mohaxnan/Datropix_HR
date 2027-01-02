@@ -1,0 +1,40 @@
+import type { Schemas } from '@datropix/api-client';
+import type { ApiFailure } from '@/lib/apiResult';
+
+// The attendance of the last days, reviewed before a settlement is sent (T-0290 W9). The rules are the server's
+// (`eos/src/settlement_sheets.rs`).
+
+export type SettlementAttendance = Schemas['SettlementAttendance'];
+export type SheetState = Schemas['SettlementSheetState'];
+export type SheetRequest = Schemas['SettlementSheetRequest'];
+export type LeaverDay = Schemas['LeaverDay'];
+
+export const SHEET_STATES = ['NOT_ASKED', 'PENDING', 'CONFIRMED', 'DISMISSED'] as const satisfies readonly SheetState[];
+export const REASON_MIN = 3;
+export const REASON_MAX = 500;
+/** The warnings of a settlement that its card about these days says. */
+export const SHEET_WARNINGS: readonly string[] = ['ATTENDANCE_SHEET_MISSING', 'ATTENDANCE_SHEET_CHANGED', 'NO_SHEET_REVIEWER'];
+
+export type Act = { kind: 'ask' } | { kind: 'confirm' } | { kind: 'dismiss'; reason: string } | { kind: 'handOver'; to: string };
+
+/** `now` is what `act` asked for, seen from how it stood `before`. */
+export function isDone(act: Act, before: SettlementAttendance, now: SettlementAttendance): boolean {
+  const [was, is] = [before.requests[0], now.requests[0]];
+  if (!is) return false;
+  if (act.kind === 'ask') return is.state === 'PENDING' && is.id !== was?.id;
+  if (is.id !== was?.id) return false;
+  if (act.kind === 'confirm') return is.state === 'CONFIRMED';
+  if (act.kind === 'dismiss') return is.state === 'DISMISSED' && is.reason === act.reason;
+  return is.state === 'PENDING' && is.handed_to?.id === act.to;
+}
+
+/** Refusals with a sentence of their own. */
+const REFUSALS = ['OWN_SETTLEMENT', 'NOT_DRAFT', 'NOT_OPEN', 'SHEET_PENDING', 'NOTHING_TO_REVIEW', 'NOT_PENDING', 'NOT_OVER', 'DAYS_CHANGED', 'HAS_REVIEWER', 'PREPARED_THE_SHEET'];
+export const refusalOf = (failure: ApiFailure): string | null => failure.details.find(({ field, code }) => field !== 'employee_id' && REFUSALS.includes(code))?.code ?? null;
+/** What is wrong with the person chosen. */
+const PERSON = ['NOT_FOUND', 'IS_LEAVER', 'NO_USER', 'CANNOT_READ', 'PREPARED_THE_SHEET'];
+export const personRefusal = (failure: ApiFailure): string | null => failure.details.find(({ field, code }) => field === 'employee_id' && PERSON.includes(code))?.code ?? null;
+
+/** The settlement is not sent until its days are confirmed. */
+export const sheetRefusal = (failure: ApiFailure): 'ATTENDANCE_SHEET_MISSING' | 'ATTENDANCE_SHEET_CHANGED' | null =>
+  (['ATTENDANCE_SHEET_MISSING', 'ATTENDANCE_SHEET_CHANGED'] as const).find((code) => failure.details.some((detail) => detail.code === code)) ?? null;

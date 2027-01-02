@@ -37,14 +37,12 @@ export function StateBadge({ state }: { state: SheetBoardState }) {
 /** One issue: who, which day, what happened, what was decided, and the actions its flags allow. */
 export function BoardRow({
   issue,
-  month,
   selected,
   onSelect,
   onAct,
   busy,
 }: {
   issue: SheetBoardIssue;
-  month: string;
   selected: boolean;
   /** Absent when the issue cannot be chosen (no action allowed). */
   onSelect?: (issue: SheetBoardIssue, on: boolean) => void;
@@ -128,7 +126,7 @@ export function BoardRow({
           </div>
         ) : null}
         <Link
-          href={TIME_PATHS.employeeMonth(issue.employee.id, month)}
+          href={TIME_PATHS.employeeMonth(issue.employee.id, issue.work_date.slice(0, 7))}
           aria-label={t('board.row.open', { name })}
           className="flex min-h-(--control-height) items-center text-sm font-medium text-primary underline-offset-4 hover:underline"
         >

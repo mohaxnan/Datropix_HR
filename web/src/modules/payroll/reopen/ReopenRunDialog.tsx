@@ -22,6 +22,7 @@ import {
   reasonProblem,
   reasonRefused,
   reopenInput,
+  raiseUnpaid,
   reopenRefusal,
 } from './reopenModel';
 
@@ -56,6 +57,7 @@ export function ReopenRunDialog({
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const [refusal, setRefusal] = useState<ReopenRefusal | null>(null);
+  const [takeBack, setTakeBack] = useState(false);
   const bankRef = useRef<HTMLDivElement>(null);
   const refusalRef = useRef<HTMLDivElement>(null);
   const bankId = useId();
@@ -91,7 +93,10 @@ export function ReopenRunDialog({
       return true;
     }
     const refused = reopenRefusal(outcome.failure);
-    if (refused) setRefusal(refused);
+    if (refused) {
+      setRefusal(refused);
+      setTakeBack(refused === 'corrections' && raiseUnpaid(outcome.failure));
+    }
     else setFailure(outcome.failure);
     return false;
   }
@@ -120,6 +125,7 @@ export function ReopenRunDialog({
           <InlineMessage tone="warning" role="alert">
             <p className="font-semibold">{t('reopen.refusedTitle')}</p>
             <p className="mt-1">{t(`reopen.refused.${refusal}`)}</p>
+            {takeBack ? <p className="mt-2">{t('reopen.raiseUnpaid')}</p> : null}
             {CORRECT_INSTEAD.has(refusal) ? <p className="mt-2">{t('reopen.correctInstead')}</p> : null}
             {refusal === 'paidByHand' ? (
               <Link href={PAYROLL_PATHS.outsidePayments(run.id)} className="mt-2 inline-block underline underline-offset-4 max-md:py-3">
