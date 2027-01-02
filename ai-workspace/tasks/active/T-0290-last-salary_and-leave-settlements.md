@@ -93,3 +93,5 @@ company sees nothing · lock of a run and sending at the same moment on two conn
   -7: three warnings, `bank_file_exported`, corrections without room. New: `component_names` and `words` on each month. q1138-8 is left for S-F2.
   0176 applies with all others on an empty PostgreSQL 17.6; its deferred trigger was tried there: another pay group's run does not matter, an undone
   change passes, a kept one is refused.
+- 2027-01-02: 0176 signed (sha256 3c23813bdc3bce4bf51174df22bb00601549dc65d57b41d07ae62e616705d1d7), the money path of 959dac86e approved subject to CI.
+  Whoever joins #1151: its flight ticket line belongs in `payroll::last_salary::only_a_run_pays` (q1138-9).
