@@ -235,13 +235,51 @@ Open rows:
 - **Lines**: the lines of the rules stay, and one line more says what the formula gives above them, so the lines are the net.
 - A settlement that was sent keeps what it used (`formulas`); a draft takes a new version at its next calculation.
 
-## S-SHEET, server: the attendance sheet of a settlement (from claude-orch, 2027-01-02; after S-B, not started)
+## S-SHEET, server: the attendance sheet of a settlement (from claude-orch, 2027-01-02; migration 0170; agreed, code starts once T-0288 S2 compiles)
 - Somebody asks for a sheet of one leaver, up to his last working day; the reviewer confirms it or dismisses it with a reason. After a
   dismissal it can be asked for again.
 - A switch of the company: a settlement is sent only with a confirmed sheet. Off = it only warns.
 - A changed last working day voids the sheet. Nothing to review (0 days) = no sheet.
 - Then the state of the sheet as a badge and a filter on the list of **settlements**: not asked for, pending, confirmed, dismissed.
 - First read what T-0288 S2 (sheets of a group with its own period) leaves to reuse: today a sheet is one group and one month.
+
+**Agreed with claude-orch on 2027-01-02.** T-0288 S2 leaves the calculation of the days to reuse; a sheet there stays one month of a group.
+- **Own record** (`eos`): asked for, confirmed or dismissed with a reason, by whom, up to which last working day, and the key of the days that
+  were confirmed. It is no second payroll sheet: the last salary takes its days from the monthly sheet, so no day is paid twice.
+- **Which days**: those up to the last working day that stand on no confirmed monthly sheet, neither the group's nor the legal entity's.
+  Somebody left out of a confirmed sheet, or on one without effect, stands there all the same (`time_sheet_people`, q0163-4): the function
+  of the sheets answers it, no second one. No such day = no sheet needed, and the condition is met.
+- **Who confirms**: `time.sheet.confirm` covering the person, never himself, except the account owner. Who manages settlements asks.
+  When nobody else can confirm: a warning as NO_FREE_APPROVER, and it can be handed over, so no case gets stuck.
+- **Void**: on a draft, when a day or the last working day changes. Once the settlement was sent or approved nothing is voided silently:
+  the approver is shown the change. A paid settlement stays as it is.
+- `eos` asks through `payroll`; it does not depend on `attendance`.
+
+**Contract, outline.**
+
+| Operation | Who | Answers |
+|---|---|---|
+| `GET /v1/eos/settlements/{id}/attendance-sheet` | `eos.settlement.read`, or who may confirm it | `state`, days to review with their rows, `days_key`, earlier requests, `may_ask`, `may_decide`, who it waits for |
+| `POST …/attendance-sheet` | `eos.settlement.manage` | asks for it. 409 `SHEET_PENDING`, `NOTHING_TO_REVIEW`, `NOT_A_DRAFT` |
+| `POST …/attendance-sheet/confirm` | who may confirm | with the `days_key` he saw: 409 `DAYS_CHANGED` when it is not today's; `OWN_RECORD` |
+| `POST …/attendance-sheet/dismiss` | who may confirm | a reason is required; it can be asked for again |
+| `POST …/attendance-sheet/hand-over` | `eos.settlement.manage` | to one member who may read the person's attendance; not the person himself |
+
+- On the settlement: `attendance_sheet` (state, last day, changed since), warning `ATTENDANCE_SHEET_MISSING` (blocks sending only while the
+  company's condition is on), `ATTENDANCE_SHEET_CHANGED`. The list: the state per row and a filter. States: not asked for, PENDING,
+  CONFIRMED, DISMISSED.
+- `final_needs_sheet` leaves `not_in_effect`. `leave_needs_sheet` stays there: there is no leave settlement yet.
+
+**Tests.**
+1. Ask, dismiss with a reason, ask again, confirm; the history names all four.
+2. Condition on: sending is refused without a confirmed sheet, when dismissed and while pending; off: it warns only.
+3. No day left to review: nothing to ask for, and sending goes through with the condition on. Also for somebody left out of the confirmed sheet and for one without effect.
+4. A group with its own cut-off: only the days after its confirmed sheet stand there, each once.
+5. A punch changed after the confirmation: a draft asks again; a sent one keeps its state and its approver reads the change; a paid one is unchanged.
+6. Another last working day voids it.
+7. He cannot confirm his own; the account owner can. Nobody else can confirm: the warning, then the handing over, then it is confirmed.
+8. Two confirmations at once: one wins. A punch saved during the confirmation is in the key or refuses it.
+9. Another company and a manager without reach see nothing; permission matrix and isolation registry rows.
 
 ## Log
 - 2027-01-02 claude-backend: S-A written. Formatted, contract linted, client generated. The local build slot was busy: CI is the build.
