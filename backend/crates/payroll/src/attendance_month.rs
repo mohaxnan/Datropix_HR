@@ -166,6 +166,9 @@ pub struct AttendanceRates {
     /// (T-0280). Of a sheet that kept what his pay group stated, that. Not sent when it states nothing.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub switches: BTreeMap<String, bool>,
+    /// The overtime of his attendance sheet was paid by hand (T-0280): a later change of it is too. Not sent when it was not.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub overtime_by_hand: bool,
 }
 
 fn legal_overtime_premium() -> i32 {
@@ -402,6 +405,8 @@ pub(crate) struct Entered {
     pub overtime_minutes: i64,
     pub days_added: i64,
     pub days_deducted: i64,
+    /// The run pays the overtime of the attendance sheets by hand ([`crate::entry_ways::sheet_overtime_way`]).
+    pub sheet_by_hand: bool,
 }
 
 /// The attendance of everybody in a run.
@@ -792,6 +797,7 @@ impl RunMonth {
                 overtime_premium_bp: month.overtime_premium_bp,
                 bases: month.bases.clone(),
                 switches: found.switches.as_ref().unwrap_or(&self.switches).0.clone(),
+                overtime_by_hand: entered.sheet_by_hand,
             }),
             differences: if month.is_some() { due } else { Vec::new() },
             waiting: Vec::new(),
@@ -1225,6 +1231,17 @@ pub(crate) fn repeats_check(payslips: &[Payslip]) -> Result<Option<String>, AppE
             paid,
             differences,
         ]));
+        // Apart, and only when there is any: the mark of every other list stays as it was.
+        let by_hand: Vec<_> = payslip
+            .facts
+            .outside_run
+            .iter()
+            .filter(|one| one.overtime.is_some() || attendance_difference::is_line_code(&one.code))
+            .map(|one| (&one.code, one.minutes, one.amount))
+            .collect();
+        if !by_hand.is_empty() {
+            list.push(serde_json::json!([payslip.employee_id, by_hand]));
+        }
     }
     if list.is_empty() {
         return Ok(None);

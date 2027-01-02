@@ -660,6 +660,9 @@ async fn group_states(w: &World, run: Uuid, code: &str, enabled: Option<bool>) {
         expected_version: now.version,
         enabled,
         base: None,
+        formula: None,
+        payment_way: None,
+        default_payment_way: None,
         description: None,
     };
     payroll::attendance_items::set(&w.module, &hr, &meta(), code, Some(group), &input)
@@ -3479,5 +3482,120 @@ async fn a_difference_of_a_reduced_month_gives_back_what_the_day_took() {
     let december = run_of(&w, "2026-12").await;
     let slip = payslip(&w, december, w.absent).await;
     assert_eq!(line(&slip, DIFFERENCE).map(|found| found.1), Some(20_000));
+    w.db.drop_database().await;
+}
+
+/// How the overtime of the sheets is paid from now on, for the pay group of `run`.
+async fn overtime_goes(w: &World, run: Uuid, way: payroll::item_settings::PaymentWay) {
+    let hr = caller(&w.hr);
+    let group = payroll::runs::get(&w.module, &hr, run)
+        .await
+        .unwrap()
+        .pay_group_id;
+    let items = payroll::attendance_items::list(&w.module, &hr, Some(group))
+        .await
+        .unwrap()
+        .items;
+    let now = items.iter().find(|item| item.code == "OVERTIME").unwrap();
+    let input = payroll::attendance_items::AttendanceItemInput {
+        expected_version: now.version,
+        payment_way: Some(Some(way)),
+        ..Default::default()
+    };
+    payroll::attendance_items::set(&w.module, &hr, &meta(), "OVERTIME", Some(group), &input)
+        .await
+        .unwrap();
+}
+
+/// (code, minutes, halalas) of what E2 gets by hand.
+async fn by_hand_of_extra(w: &World, run: Uuid) -> Vec<(String, Option<i64>, i64)> {
+    let outside = payslip(w, run, w.extra).await.facts.outside_run;
+    let rows = outside.into_iter();
+    rows.map(|one| (one.code, one.minutes, one.amount))
+        .collect()
+}
+
+/// T-0280 S3o: the overtime of the sheets follows the pay group at the calculation only. A run that was sent or locked keeps its
+/// way whatever is stated later, and a later change of the sheet is settled the same way.
+#[tokio::test]
+async fn overtime_of_the_sheet_goes_the_way_its_run_was_calculated_with() {
+    use payroll::item_settings::PaymentWay::{InRun, OutsideRun};
+    let w = world().await;
+    confirm(&w).await;
+    let november = run_of(&w, MONTH).await;
+    let two_hours = Some((Some(120), 7_083));
+    let in_salary = async |run| line(&payslip(&w, run, w.extra).await, "OVERTIME");
+    let outdated = async |run| {
+        let run = payroll::runs::get(&w.module, &caller(&w.hr), run).await;
+        run.unwrap().needs_recalculation
+    };
+    assert_eq!(in_salary(november).await, two_hours);
+    let net = payslip(&w, november, w.extra).await.net_amount.halalas();
+
+    // Stated: the run asks for a calculation, and only that changes it.
+    overtime_goes(&w, november, OutsideRun).await;
+    assert!(outdated(november).await);
+    assert_eq!(in_salary(november).await, two_hours);
+    assert!(by_hand_of_extra(&w, november).await.is_empty());
+    calculate(&w, november).await;
+    let by_hand = vec![("OVERTIME".to_owned(), Some(120), 7_083)];
+    assert_eq!(in_salary(november).await, None);
+    assert_eq!(by_hand_of_extra(&w, november).await, by_hand);
+    let without = payslip(&w, november, w.extra).await.net_amount.halalas();
+    assert_eq!(net - without, 7_083);
+
+    // Sent, then locked: what is stated now does not reach it.
+    send(&w, november).await.unwrap();
+    overtime_goes(&w, november, InRun).await;
+    assert!(!outdated(november).await);
+    approve_and_lock(&w, november).await.unwrap();
+    overtime_goes(&w, november, OutsideRun).await;
+    overtime_goes(&w, november, InRun).await;
+    assert!(!outdated(november).await);
+    assert_eq!(in_salary(november).await, None);
+    assert_eq!(by_hand_of_extra(&w, november).await, by_hand);
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let kept: String =
+        sqlx::query_scalar("SELECT sheet_overtime_way FROM payroll_runs WHERE id = $1")
+            .bind(november)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    tx.rollback().await.unwrap();
+    assert_eq!(kept, "OUTSIDE_RUN");
+
+    // He was on sick leave that day: the two hours are no longer right. They were handed over, so the salary of December takes
+    // nothing for them although overtime is paid in the run by then.
+    approved_leave(&w, w.extra, "sick", nov(12), nov(12)).await;
+    let owner = caller(&w.owner);
+    let filter = DifferenceFilter {
+        legal_entity_id: w.entity,
+        status: SheetDifferenceStatus::Pending,
+        month: None,
+        added_to_month: None,
+    };
+    let page = PageRequest::new(None, None).unwrap();
+    let waiting = sheet::differences(&w.time, &owner, &filter, &page)
+        .await
+        .unwrap()
+        .items;
+    assert_eq!(waiting.len(), 1);
+    add_difference(&w, w.extra).await;
+    let december = run_of(&w, "2026-12").await;
+    assert_eq!(in_salary(december).await, None);
+    assert_eq!(
+        line(&payslip(&w, december, w.extra).await, DIFFERENCE),
+        None
+    );
+    assert_eq!(
+        by_hand_of_extra(&w, december).await,
+        [(DIFFERENCE.to_owned(), None, -7_083)]
+    );
+    // The run says it beside the differences of the salary.
+    let seen = payroll::run_attendance::of_run(&w.module, &caller(&w.hr), december)
+        .await
+        .unwrap();
+    let only = seen.differences.iter().map(|one| (one.amount, one.by_hand));
+    assert_eq!(only.collect::<Vec<_>>(), [(0, Some(-7_083))]);
     w.db.drop_database().await;
 }
