@@ -303,6 +303,8 @@ describe('what the table says beside its figures', () => {
     const how = within(drawer).getByRole('region', { name: 'طريقة الحساب' });
     expect(how).toHaveTextContent('المبلغ الشهري للبند، كما هو في آخر يوم مدفوع من الشهر.');
     expect(how).toHaveTextContent('من باشر أو انتهت خدمته خلال الشهر');
+    // The drawer is no column (q1196-4).
+    expect(how).not.toHaveTextContent('هذا العمود');
   });
 
   it('an entered amount and the 0.00 of an allowance explain nothing', async () => {
@@ -345,8 +347,8 @@ describe('what the table says beside its figures', () => {
 describe('the columns', () => {
   it('the monthly allowances and the totals say how they come about; an entered item has nothing to say', () => {
     const rules = { day_basis: 'DAYS_30', proration: 'CALENDAR_DAYS', joiner_difference: 'IN_PAY' } as const;
-    expect(columnRule('EARNING:HOUSING', rules, 'amount')).toEqual(['allowance.full', 'part.calendar', 'basic.unpaidDays']);
-    expect(columnRule('EARNING:HOUSING', { ...rules, joiner_difference: 'OWN_LINES' }, 'amount')).toEqual(['allowance.full', 'allowance.ownColumn', 'leaver.calendar', 'basic.unpaidDays']);
+    expect(columnRule('EARNING:HOUSING', rules, 'amount')).toEqual(['allowance.full', 'part.calendar', 'allowance.unpaidDays']);
+    expect(columnRule('EARNING:HOUSING', { ...rules, joiner_difference: 'OWN_LINES' }, 'amount')).toEqual(['allowance.full', 'allowance.ownColumn', 'leaver.calendar', 'allowance.unpaidDays']);
     // What a formula gives follows none of these sentences.
     expect(columnRule('EARNING:HOUSING', rules, 'formula')).toEqual(['allowance.formula']);
     expect(columnRule('additionTotal', rules)).toEqual(['total.additions', 'total.payouts']);

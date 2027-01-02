@@ -68,6 +68,7 @@ import { SendingStops, SendingStopsLine, useSendingStops } from './sending/Sendi
 import { isTrial } from './trial/trialModel';
 import { UnpaidRaises, UnpaidRaisesLine, useUnpaidRaises } from './unpaidRaises/UnpaidRaises';
 import { UnreadMessages } from './unread';
+import { mayBeOutdated } from './payrollModel';
 import { usePayrollTranslation } from './usePayrollTranslation';
 import { useRecordRights, useRunRights, WhileInView } from './groupRights';
 import { RunPeopleContext, useRunDirectory } from './run/runDirectory';
@@ -194,9 +195,12 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   const items = entries.state.status === 'ready' ? entries.state.data.items : [];
   const halves = useHalfMoves(run, items, open && mayEditAmounts && entries.state.status === 'ready');
   const changes = uncalculatedChanges(items, changedEntries, run.calculated_at);
-  const changed = run.needs_recalculation || changes.added + changes.edited + changes.removed > 0;
+  const entriesChanged = changes.added + changes.edited + changes.removed > 0;
+  const changed = run.needs_recalculation || entriesChanged;
+  /** Something decided after the calculation may have moved the pay: it can be sent, and the server finds out (T-0290). */
+  const possibly = open && !entriesChanged && mayBeOutdated(run);
   // A run that was never calculated has its own button above until something is entered.
-  const bar = open && !refused && (run.status === 'DRAFT' ? mayPrepare && changes.added > 0 : changed);
+  const bar = open && !refused && (run.status === 'DRAFT' ? mayPrepare && changes.added > 0 : changed && !possibly);
 
   /** Read again without clearing the screen: someone else may have added items. */
   async function refreshEntries() {
@@ -487,7 +491,8 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
         onReviewEntries={() => showTab('entries')}
         calculating={calculating}
         calculateHere={!refused}
-        outdated={outdated}
+        outdated={outdated && !possibly}
+        possibly={possibly}
         calculateFailure={bar ? null : calculateFailure}
         onCalculate={calculate}
         onChanged={(next, message) => {

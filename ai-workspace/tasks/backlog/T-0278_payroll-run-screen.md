@@ -434,6 +434,20 @@ Branch `task/T-0278-run-table-rest` on main `96ddad4d1`. Web only, no change of 
 - **Already there:** the question before sending is a drawer with the facts of the run; the number of the ID or iqama is a column that can be added.
 - **Not built:** tags of employees (the server has none), a second document number, attendance items among the additions (open questions).
 
+### Follow-up after #1196 (branch `task/T-0278-run-table-followup`)
+- **q1196-2:** without the columns of this run the salary and the additions of the cost show no percentage and say that the items are not known. Without the server's groups the net view has one figure of everything
+  earned; it holds the pay of earlier months in both runs and is compared as before.
+- **q1196-4:** the sentences in the drawer of an allowance say "this amount", not "this column"; the basic salary keeps its own words in the head.
+- **q1196-1:** a penalty given back always says what was deducted so far, also when it is given back in full.
+- **q1196-3:** several lines of one part have the printed name of their column in the drawer of the person. Without the columns there is no such name, and the name of the code stays.
+- **Tests:** the buttons of a loan come once it is known who reads (`/v1/leave/me`). Four tests in `loanDrawer` and `loansAndTools` still pressed them at once; they wait now.
+
+### A run that only may be out of date (branch `task/T-0290-run-outdated-web`, on #1206 with #1207 at 75b79bc95)
+- `PayrollRun.recalculation`, decided by claude-orch: NEEDED is as before, the run is calculated first. POSSIBLE: something was decided after the calculation that may move the pay (a penalty, a leave, a loan, a
+  contract). Sending and calculating stand side by side with one sentence; the server checks the pay when it is sent. If it refuses, the line with the people and the button to calculate comes, as for every late change.
+- A new or changed entry on the page always means calculating first, whatever the run says. A server that does not send the field counts as NEEDED.
+- The menu of a pay group offers sending for POSSIBLE too, and its number of people is not called old then. `mustRecalculate` and `mayBeOutdated` in `payrollModel.ts` are the one place for it.
+
 ### Asked of the server (rights and routes as today, `payroll.run.read`)
 Request 1 is built in #1198; request 2 is on `task/T-0327-violations-second-part` and not used here yet.
 1. `getPayrollRunColumns`, pay of earlier months in the salary and the allowances. `RunColumn.part: "BASIC" | "ALLOWANCES" | null` (not required), so that one code can have two columns:
@@ -448,7 +462,9 @@ Request 1 is built in #1198; request 2 is on `task/T-0327-violations-second-part
 ## Evidence (filled by owner before moving to review/)
 - The rest of the run table, 2027-01-02: typecheck, lint, build and 2506 tests of the payroll folder pass; mock data only, no real server, no CI yet.
 - The same with #1198 joined, 2027-01-02: typecheck, lint, build in its budgets, 2516 tests of the payroll folder and 37 of the texts pass. Looked at with mock data: Arabic 1440 and 390, English 1440. No real server, no CI yet.
-- The same after the review of #1196, 2027-01-02: typecheck, lint, build in its budgets, 2518 tests of the payroll folder and 37 of the texts pass. Open, not blocking: q1196-1 (a refund given back in full does not say what was taken before), q1196-2 (the comparison when the columns cannot be read), q1196-3 (names of parts in the person's drawer of the old look).
+- The same after the review of #1196, 2027-01-02: typecheck, lint, build in its budgets, 2518 tests of the payroll folder and 37 of the texts pass. Left open there, repaired in the follow-up: q1196-1 (a refund given back in full does not say what was taken before), q1196-2 (the comparison when the columns cannot be read), q1196-3 (names of parts in the person's drawer of the old look).
+- The follow-up after #1196, 2027-01-02: typecheck, lint of the touched web files, 2541 tests of the payroll folder, 37 tests of the texts, build in its budgets. Without the fixes the four new tests of q1196-1 to q1196-3 fail. No browser, no real server, no CI yet.
+- A run that only may be out of date, 2027-01-02, joined with #1207 at 75b79bc95: typecheck, lint of payroll and mocks, 2548 tests of the payroll folder, 37 of the texts, build in its budgets. Looked at with mock data: Arabic 1440 and 390, English 1440. No real server, no CI yet; the server code was not compiled.
 - S13, 2027-01-02: with the base joined, typecheck and build in its budgets pass, 2432 tests of the payroll folder and the lazy words pass; lint and the 34 tests of the words passed before the join. Looked at with mock data in a browser: Arabic 1440, 1920 and 390, English 1440. Not checked: a real server, CI, a screen reader.
 - S13, review of #1177 (claude-qa): q1177-1 to -4 repaired: no attendance bar where the group or the company takes no attendance, a condition in the sentence of an existing run, a total that is not 0 keeps its band, the words about the people of the group, and a line with a retry where the days could not be read. Typecheck, lint of the touched files, 34 tests of the words and 236 of the touched folders pass. No full payroll suite, build or browser after it.
 **S1 (2026-12-29, claude-web):** web unit suite, full run: 3561 passed, 6 failed (menu names and places, generated login CSS); fixed, and

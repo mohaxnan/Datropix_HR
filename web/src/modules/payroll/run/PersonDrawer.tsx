@@ -18,7 +18,7 @@ import { BaseProblems } from '../formula/LineFormula';
 import { isOpenRun } from '../entryMonth';
 import { PAYROLL_PATHS } from '../paths';
 import { payrollApi } from '../payrollApi';
-import { itemKey, withName } from '../payrollModel';
+import { itemKey, partOf, withName } from '../payrollModel';
 import type { EntryKind, PayLine, Payslip, PayslipEmployee, PayslipPage, RunEstablishment, RunGroupTotals } from '../payrollTypes';
 import { Sar } from '../payrollUi';
 import { IDENTITY_FACTS, factText, identityGap, identityText } from '../runSelectionModel';
@@ -57,6 +57,7 @@ export function PersonDrawer({
   leftOut,
   changes,
   lineLabel,
+  itemLabels,
   onAdd,
   onItem,
   onLoans,
@@ -83,6 +84,8 @@ export function PersonDrawer({
   leftOut: string | null;
   changes: UncalculatedChanges;
   lineLabel: (line: PayLine) => string;
+  /** The names of the columns, by the key of the item. */
+  itemLabels: ReadonlyMap<string, string>;
   onAdd: ((kind: EntryKind) => void) | null;
   onItem: (item: string, label: string) => void;
   /** Opens his loans, also when this run takes none; null = not for this reader. */
@@ -139,13 +142,13 @@ export function PersonDrawer({
         <>
           <Figures payslip={payslip} split={split} paid={leftOut === null} />
           {leftOut !== null && payslip.net_amount < 0 ? <CalculatedNet halalas={payslip.net_amount} /> : null}
-          <ItemLists payslip={payslip} groups={groups} split={split} lineLabel={lineLabel} onItem={onItem} />
+          <ItemLists payslip={payslip} groups={groups} split={split} lineLabel={lineLabel} itemLabels={itemLabels} onItem={onItem} />
           <OutsideRunSection facts={payslip.facts}>{byHand}</OutsideRunSection>
         </>
       ) : (
         <>
           <Total payslip={payslip} split={split} paid={leftOut === null} />
-          {listItems ? <ItemLists payslip={payslip} groups={groups} split={split} lineLabel={lineLabel} onItem={onItem} /> : null}
+          {listItems ? <ItemLists payslip={payslip} groups={groups} split={split} lineLabel={lineLabel} itemLabels={itemLabels} onItem={onItem} /> : null}
           <OutsideRunSection facts={payslip.facts}>{byHand}</OutsideRunSection>
           {data}
           <FileButton employeeId={person.id} />
@@ -402,7 +405,7 @@ function Figures({ payslip, split, paid }: { payslip: Payslip; split: Sums; paid
 }
 
 /** The old look: his items in three lists, or in two when the server sent no groups. */
-function ItemLists({ payslip, groups, split, lineLabel, onItem }: { payslip: Payslip; groups: ItemGroups; split: Sums; lineLabel: (line: PayLine) => string; onItem: (item: string, label: string) => void }) {
+function ItemLists({ payslip, groups, split, lineLabel, itemLabels, onItem }: { payslip: Payslip; groups: ItemGroups; split: Sums; lineLabel: (line: PayLine) => string; itemLabels: ReadonlyMap<string, string>; onItem: (item: string, label: string) => void }) {
   const { t } = usePayrollTranslation();
   const earnings = payslip.lines.filter((line) => line.kind === 'EARNING');
   const isAddition = (line: PayLine) => groups.get(itemKey(line)) === 'ADDITION';
@@ -415,10 +418,10 @@ function ItemLists({ payslip, groups, split, lineLabel, onItem }: { payslip: Pay
         ]),
     { key: 'deductions', title: t('person.deductionList'), lines: payslip.lines.filter((line) => line.kind === 'DEDUCTION') },
   ];
-  return lists.map(({ key, title, lines }) => <ItemList key={key} title={title} lines={lines} lineLabel={lineLabel} onItem={onItem} />);
+  return lists.map(({ key, title, lines }) => <ItemList key={key} title={title} lines={lines} lineLabel={lineLabel} itemLabels={itemLabels} onItem={onItem} />);
 }
 
-function ItemList({ title, lines, lineLabel, onItem }: { title: string; lines: readonly PayLine[]; lineLabel: (line: PayLine) => string; onItem: (item: string, label: string) => void }) {
+function ItemList({ title, lines, lineLabel, itemLabels, onItem }: { title: string; lines: readonly PayLine[]; lineLabel: (line: PayLine) => string; itemLabels: ReadonlyMap<string, string>; onItem: (item: string, label: string) => void }) {
   const { t } = usePayrollTranslation();
   const heading = useId();
   // Two lines of one item are one row, as they are one cell of the table.
@@ -427,6 +430,8 @@ function ItemList({ title, lines, lineLabel, onItem }: { title: string; lines: r
     const item = items.get(itemKey(line));
     items.set(itemKey(line), { line: item ? withName(item.line, line) : line, halalas: (item?.halalas ?? 0) + line.amount });
   }
+  // Several lines of one part have no name of their own together, and the code has more than one part: then as its column (q1196-3).
+  const nameOf = (key: string, line: PayLine) => (partOf(line) && !line.name_ar && itemLabels.get(key)) || lineLabel(line);
   return (
     <section aria-labelledby={heading} className="rounded-card border border-border px-3.5 py-3.5">
       <h3 id={heading} className="font-semibold">
@@ -442,9 +447,9 @@ function ItemList({ title, lines, lineLabel, onItem }: { title: string; lines: r
                 type="button"
                 aria-haspopup="dialog"
                 className={cn('flex min-h-11 w-full cursor-pointer items-center justify-between gap-3 rounded-input border border-border px-3.5 py-2 text-start text-sm hover:bg-accent', focusRingClasses)}
-                onClick={() => onItem(key, lineLabel(line))}
+                onClick={() => onItem(key, nameOf(key, line))}
               >
-                <span className="min-w-0 wrap-anywhere">{lineLabel(line)}</span>{' '}
+                <span className="min-w-0 wrap-anywhere">{nameOf(key, line)}</span>{' '}
                 <span className="flex shrink-0 items-center gap-3 font-semibold">
                   <Sar halalas={halalas} unit />
                   <ChevronLeftIcon className="size-4 ltr:rotate-180" aria-hidden="true" />

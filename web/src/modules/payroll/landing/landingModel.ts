@@ -2,6 +2,7 @@ import type { Schemas } from '@datropix/api-client';
 import { daysBetween } from '@datropix/date-utils';
 import { monthOf, monthRange, shiftMonth } from '@/modules/leave/leaveModel';
 import { type PayGroup, hasLaterRun, hasOwnGroups } from '../payGroups/payGroupsModel';
+import { mustRecalculate } from '../payrollModel';
 import type { PayrollRun } from '../payrollTypes';
 import type { MonthHealth } from './monthsContract';
 import { stagesOf } from '../run/runPageModel';
@@ -146,8 +147,8 @@ export const mayBeLate = (row: GroupRow, month: string, unread: boolean): boolea
 export const employeesOf = ({ group, run }: Pick<GroupRow, 'group' | 'run'>, people: ReadonlyMap<string, number> | null): number | null =>
   run?.status === 'SKIPPED' ? null : run?.calculated_at ? run.employee_count : (people?.get(group.id) ?? null);
 
-/** The number is that of a calculation that is out of date. */
-export const isOldCount = ({ run }: Pick<GroupRow, 'run'>): boolean => !!run?.calculated_at && run.status !== 'SKIPPED' && run.needs_recalculation;
+/** The number is that of a calculation that has to be made again. */
+export const isOldCount = ({ run }: Pick<GroupRow, 'run'>): boolean => !!run?.calculated_at && run.status !== 'SKIPPED' && mustRecalculate(run);
 
 /** The people of several groups, and what the number leaves out or takes from an old calculation. */
 export function employeesIn(rows: readonly GroupRow[], people: ReadonlyMap<string, number> | null) {

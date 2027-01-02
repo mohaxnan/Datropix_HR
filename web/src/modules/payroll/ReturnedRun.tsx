@@ -8,6 +8,7 @@ import type { HistoryEntry, RequestDetail } from '@/modules/approvals/approvalsT
 import { APPROVALS_PATHS } from '@/modules/approvals/paths';
 import type { PayrollRun } from './payrollTypes';
 import { LineButton, RunLine } from './run/RunLine';
+import { mustRecalculate } from './payrollModel';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
 /**
@@ -94,8 +95,8 @@ export function runReturnOf(run: Pick<PayrollRun, 'status'>, { id: requestId, st
  * Calculated again after it was last sent: the next step is to send it, not to calculate. The run can only be
  * calculated after sending once it came back, so the two times tell it also to who may not read the request.
  */
-export function recalculatedSince(run: Pick<PayrollRun, 'status' | 'calculated_at' | 'reviewed_at' | 'needs_recalculation'>): boolean {
-  if (run.status !== 'CALCULATED' || run.needs_recalculation || !run.calculated_at || !run.reviewed_at) return false;
+export function recalculatedSince(run: Pick<PayrollRun, 'status' | 'calculated_at' | 'reviewed_at' | 'needs_recalculation' | 'recalculation'>): boolean {
+  if (run.status !== 'CALCULATED' || mustRecalculate(run) || !run.calculated_at || !run.reviewed_at) return false;
   return Date.parse(run.calculated_at) > Date.parse(run.reviewed_at);
 }
 

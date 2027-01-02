@@ -100,7 +100,7 @@ function RecordDrawer<T>({ title, whose, load, id, facts, more, href, onClose }:
   );
 }
 
-export function ViolationDrawer({ id, taken, whose, onClose }: { id: string; /** Its part of the payslip. */ taken: number | null; whose: ReactNode; onClose: () => void }) {
+export function ViolationDrawer({ record, whose, onClose }: { /** Its part of the payslip. */ record: PayslipSource; whose: ReactNode; onClose: () => void }) {
   const { t } = usePayrollTranslation();
   const dates = useDateFormatters();
   const penalty = usePenaltyLabel();
@@ -110,15 +110,15 @@ export function ViolationDrawer({ id, taken, whose, onClose }: { id: string; /**
     <RecordDrawer
       title={t('record.open.VIOLATION')}
       whose={whose}
-      id={id}
+      id={record.record_id}
       load={disciplineApi.get}
-      href={DISCIPLINE_PATHS.violation(id)}
+      href={DISCIPLINE_PATHS.violation(record.record_id)}
       onClose={onClose}
       facts={(violation) => [
         { label: t('record.violation'), value: typeName(violation) },
         { label: t('record.date'), value: dates.civil(violation.occurred_on) },
         { label: t('record.penalty'), value: penalty(violation.penalty) },
-        ...working(violation, taken),
+        ...working(violation, record),
         { label: t('record.status'), value: <ViolationStatusBadge status={violation.status} /> },
       ]}
       more={(violation) => <DayNote violation={violation} />}

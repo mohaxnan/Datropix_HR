@@ -20,6 +20,7 @@ import { formatSar } from '../payrollModel';
 import type { RunEntryInput } from '../payrollTypes';
 import { DEFAULT_VIEW, saveView } from '../tableView';
 import { trailOf } from './trailModel';
+import { violationAmounts } from './violationModel';
 
 // The drawers of the run page (T-0278 S3): a person, one amount, and the forms that add, change and delete it.
 vi.setConfig({ testTimeout: 60_000 });
@@ -584,6 +585,31 @@ describe('one amount', () => {
     expect(seen.queryByRole('button', { name: 'تفاصيل المخالفة' })).toBeNull();
     expect(seen.getByRole('region', { name: /^تفاصيل المبلغ 1: / })).toHaveTextContent('75.00');
     expect(seen.queryByText('أجر اليوم')).toBeNull();
+  });
+
+  it('a penalty given back in full says what was taken before (q1196-1)', () => {
+    const violation = { penalty: { kind: 'DEDUCTION', deduction_bp: 5_000, suspension_days: null }, daily_wage: 20_000, deduction_amount: 10_000, effective_amount: 10_000, deducted_amount: 10_000 } as const;
+    expect(violationAmounts(violation, 10_000, true).at(-1)).toEqual({ key: 'deducted', halalas: 10_000 });
+    // Taken whole in this run: the amount above says it.
+    expect(violationAmounts(violation, 10_000).map(({ key }) => key)).toEqual(['dailyWage', 'amount']);
+    // A record that does not know what was taken claims nothing.
+    expect(violationAmounts({ ...violation, deducted_amount: 0 }, 10_000, true).map(({ key }) => key)).toEqual(['dailyWage', 'amount']);
+  });
+
+  it('the card and the record of a penalty given back in full show what was taken (q1196-1)', async () => {
+    const api = await setup({
+      penalties: (all) => {
+        const one = all.find(({ penalty }) => penalty.kind === 'DEDUCTION')!;
+        return [[Object.assign(one, { deduction_amount: 10_000, effective_amount: 10_000, deducted_amount: 10_000 }), 10_000]];
+      },
+      prepare: (db) => db.history.sources.forEach((sources) => sources.forEach((source) => Object.assign(source, { code: 'DISCIPLINARY_REFUND' }))),
+    });
+    const { user } = api.show();
+    await user.click((await api.row(0)).getByRole('button', { name: /^100\.00 .*استرداد مبلغ جزاء/ }));
+    const panel = within(await screen.findByRole('dialog'));
+    expect((await panel.findByText('خُصم حتى الآن')).parentElement).toHaveTextContent('100.00');
+    await user.click(panel.getByRole('button', { name: 'تفاصيل المخالفة' }));
+    expect((await (await drawer('تفاصيل المخالفة')).findByText('خُصم حتى الآن')).parentElement).toHaveTextContent('100.00');
   });
 
   it('two violations in one amount: a card for each, with its amount and how it was worked out', async () => {

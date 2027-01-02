@@ -35,7 +35,7 @@ import { PaidTwiceDialog } from '../PaidTwiceDialog';
 import { PAYROLL_PATHS, RUN_ASKS } from '../paths';
 import { isNobodyToPay } from '../payGroups/PayGroupUi';
 import { payrollApi } from '../payrollApi';
-import { actionsFor } from '../payrollModel';
+import { actionsFor, mustRecalculate } from '../payrollModel';
 import type { PayrollRun, RunAttendance } from '../payrollTypes';
 import { ReturnLine, type RunRequest, type RunReturn } from '../ReturnedRun';
 import { type LoadedRunAttendance, isAccepted, readRepeats, sheetRefusalOf, twiceRefusalOf, unpaidMonthOf } from '../runAttendance';
@@ -48,6 +48,7 @@ import { maySkip } from '../skip/skipModel';
 import { isTrial, trialRefusalOf } from '../trial/trialModel';
 import { TrialRefusalMessage } from '../trial/TrialUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
+import { usePayrunTranslation } from '../usePayrunTranslation';
 import { PaidDoubt, WhichRun, paidFacts } from './PaidFacts';
 import type { PaidFigures } from './paidFigures';
 import { readPayslips } from './payslips';
@@ -103,6 +104,7 @@ export function RunActions({
   calculating,
   calculateHere,
   outdated,
+  possibly,
   calculateFailure,
   onCalculate,
   onChanged,
@@ -143,6 +145,8 @@ export function RunActions({
   calculateHere: boolean;
   /** The figures are older than the last change: calculating takes the place of sending (T-0230). */
   outdated: boolean;
+  /** They may be older: sending and calculating stand side by side, and the server checks the pay when it is sent (T-0290). */
+  possibly: boolean;
   calculateFailure: ApiFailure | null;
   /** `accepted` = the mark of those who are paid without attendance (T-0288). */
   onCalculate: (accepted?: string) => Promise<'done' | 'changed' | 'failed'>;
@@ -151,6 +155,7 @@ export function RunActions({
   onBankFile: () => void;
 }) {
   const { t } = usePayrollTranslation();
+  const { t: words } = usePayrunTranslation();
   const client = useApiClient();
   const permissions = usePermissions();
   // Returned, but the run did not open by itself: calculating opens it (T-0185).
@@ -210,7 +215,7 @@ export function RunActions({
   async function showRefused(): Promise<string | null> {
     const fresh = await callApi(() => payrollApi.getRun(client, run.id));
     const now = fresh.ok ? fresh.data : run;
-    onChanged(now.status === 'CALCULATED' ? { ...now, needs_recalculation: true } : now, null);
+    onChanged(now.status === 'CALCULATED' ? { ...now, needs_recalculation: true, recalculation: 'NEEDED' } : now, null);
     return now.calculated_at;
   }
 
@@ -240,7 +245,7 @@ export function RunActions({
       return false;
     }
     onChanged(fresh.data, null);
-    return fresh.data.status === 'CALCULATED' && !fresh.data.needs_recalculation;
+    return fresh.data.status === 'CALCULATED' && !mustRecalculate(fresh.data);
   }
 
   /** The sheet is open: false = not sent now, because it is asked about or refused. Without `unconfirmed` the server does not know how to send it so. */
@@ -371,7 +376,7 @@ export function RunActions({
         // show the run as it is now (read again; the page keeps its place, no full reload).
         setConfirmLock(false);
         const fresh = await callApi(() => payrollApi.getRun(client, run.id));
-        const now: PayrollRun = fresh.ok ? fresh.data : { ...run, status: 'CALCULATED', approved_at: null, needs_recalculation: true };
+        const now: PayrollRun = fresh.ok ? fresh.data : { ...run, status: 'CALCULATED', approved_at: null, needs_recalculation: true, recalculation: 'NEEDED' };
         // Somebody may have calculated it since this page was read: the refusal is about that calculation.
         onRefused('lock', refused, now.calculated_at, sheetRefusalOf(outcome.failure) === 'CHANGED');
         onChanged(now, null);
@@ -433,10 +438,18 @@ export function RunActions({
   let main: ReactNode = null;
   if (maySend) {
     main = (
-      <Button ref={mainRef} type="button" className="max-md:h-11" disabled={!!busy} onClick={() => void askSend()}>
-        {busy === 'calculate' ? calculateWords : t('runPage.send')}
-        {arrow}
-      </Button>
+      <>
+        {possibly && mayCalculate ? (
+          <Button type="button" variant="outline" className="max-md:h-11" disabled={!!busy} onClick={() => void onCalculate()}>
+            <CalculatorIcon aria-hidden="true" />
+            {calculateWords}
+          </Button>
+        ) : null}
+        <Button ref={mainRef} type="button" className="max-md:h-11" disabled={!!busy} onClick={() => void askSend()}>
+          {busy === 'calculate' && !possibly ? calculateWords : t('runPage.send')}
+          {arrow}
+        </Button>
+      </>
     );
   } else if (mayCalculate) {
     main = (
@@ -506,7 +519,7 @@ export function RunActions({
         </Link>
       </DropdownMenuItem>
     ) : null,
-    maySend && mayCalculate ? (
+    maySend && mayCalculate && !possibly ? (
       <DropdownMenuItem key="calc" onSelect={() => void onCalculate()}>
         <CalculatorIcon aria-hidden="true" />
         {t('run.recalculate')}
@@ -629,6 +642,11 @@ export function RunActions({
           </RunLine>
         ) : null}
         {late && !waitsForSheet ? <LateChangesLine late={late} mayManage={mayPrepare} calculating={calculating} onCalculate={() => void onCalculate()} onDetails={onLateDetails} /> : null}
+        {possibly && !late && !waitsForSheet && sendRefused === 0 ? (
+          <RunLine key="possibly" tone="warning">
+            {words('line.possibly')}
+          </RunLine>
+        ) : null}
         {run.needs_recalculation && sendRefused > 0 && !late ? (
           <RunLine key="entries" tone="danger" turn={sendRefused}>
             <span className="font-semibold">{t('send.refusedTitle')}</span> {t('send.refused')}

@@ -106,6 +106,71 @@ describe('sending a run whose pay changed', () => {
     expect(api.run.status).toBe('REVIEWED');
   });
 
+  describe('something was decided after the calculation that only may move the pay (T-0290)', () => {
+    const SAYS = /^اعتُمد بعد آخر حساب ما قد يغيّر الرواتب\. يتحقق النظام من ذلك عند إرسال المسير للموافقة\.$/;
+    const possible = async () => {
+      const api = await setup();
+      Object.assign(api.run, { needs_recalculation: true, recalculation: 'POSSIBLE' });
+      return api;
+    };
+
+    it('sending and calculating stand side by side with one sentence, and it is sent when nothing moved', async () => {
+      const api = await possible();
+      const { user } = api.show();
+      expect(await screen.findByText(SAYS)).toBeInTheDocument();
+      expect(screen.getAllByRole('button', { name: 'أعد الحساب' })).toHaveLength(1);
+      expect(screen.queryByText(/أعد الحساب قبل إرسال المسير/)).toBeNull();
+      await user.click(screen.getByRole('button', { name: 'إجراءات أخرى على المسير' }));
+      expect(screen.queryByRole('menuitem', { name: 'أعد الحساب' })).toBeNull();
+      await user.keyboard('{Escape}');
+      await send(user);
+      expect(await screen.findByText('أُرسل المسير للموافقة.')).toBeInTheDocument();
+      expect(api.run.status).toBe('REVIEWED');
+      expect(screen.queryByText(SAYS)).toBeNull();
+    });
+
+    it('the link of the lists opens the question of sending', async () => {
+      const api = await possible();
+      window.history.replaceState(null, '', '/payroll/runs/x?ask=send');
+      api.show();
+      expect(await screen.findByRole('button', { name: 'نعم، أرسل للموافقة' })).toBeInTheDocument();
+    });
+
+    it('calculated again, the sentence and the second button are gone', async () => {
+      const api = await possible();
+      const { user } = api.show();
+      await user.click(await screen.findByRole('button', { name: 'أعد الحساب' }));
+      await waitFor(() => expect(screen.queryByText(SAYS)).toBeNull());
+      expect(screen.queryByRole('button', { name: 'أعد الحساب' })).toBeNull();
+      expect(screen.getByRole('button', { name: 'إرسال المسير للموافقة' })).toBeEnabled();
+    });
+
+    it('refused because the pay moved: the people are named, and only calculating is offered', async () => {
+      const api = await possible();
+      const { user } = api.show();
+      await screen.findByText(SAYS);
+      await api.raise();
+      Object.assign(api.run, { needs_recalculation: true, recalculation: 'POSSIBLE' });
+      await send(user);
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent('لم يُرسل المسير للموافقة. تغيّر راتب موظف واحد بعد آخر حساب.');
+      expect(within(alert).getByRole('button', { name: 'أعد الحساب' })).toBeEnabled();
+      expect(screen.getAllByRole('button', { name: 'أعد الحساب' })).toHaveLength(1);
+      expect(screen.queryByRole('button', { name: 'إرسال المسير للموافقة' })).toBeNull();
+      expect(screen.queryByText(SAYS)).toBeNull();
+      expect(await (await openLine(user, 'التفاصيل')).findByRole('listitem')).toHaveTextContent(api.person.full_name_ar);
+    });
+
+    it.each([['NEEDED'], [undefined]] as const)('%s: it is calculated first, as before', async (recalculation) => {
+      const api = await setup();
+      Object.assign(api.run, { needs_recalculation: true, recalculation });
+      api.show();
+      expect(await screen.findByText(/أعد الحساب قبل إرسال المسير/)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'إرسال المسير للموافقة' })).toBeNull();
+      expect(screen.queryByText(SAYS)).toBeNull();
+    });
+  });
+
   it('calculated elsewhere, then the pay changes again: nothing was refused for that yet (q957-2)', async () => {
     const closed = { error: { code: 'CONFLICT', message: 'x', request_id: null, details: [{ field: 'status', code: 'RUN_NOT_OPEN' }] } };
     let elsewhere = false;

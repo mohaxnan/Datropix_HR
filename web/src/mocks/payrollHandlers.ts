@@ -4,7 +4,7 @@ import { todayCivilDate } from '@datropix/date-utils';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
 import { isAllowance } from '@/modules/payroll/groupedTable';
-import { type Parted, comparedCode, ENTRY_TYPES, OTHER_ENTRY_CODE, isOtherEntryCode, itemKey, partOf } from '@/modules/payroll/payrollModel';
+import { type Parted, comparedCode, ENTRY_TYPES, OTHER_ENTRY_CODE, isOtherEntryCode, itemKey, mustRecalculate, partOf } from '@/modules/payroll/payrollModel';
 import type {
   CarriedLine,
   ComparisonItem,
@@ -318,7 +318,7 @@ function deletionOf(db: PayrollDb, run: PayrollRun): PayrollRunDeletion {
 
 /** An entry was added or deleted: a CALCULATED run is out of date until it is calculated again (T-0168 G2). */
 function entriesChanged(run: PayrollRun) {
-  if (run.status === 'CALCULATED') run.needs_recalculation = true;
+  if (run.status === 'CALCULATED') Object.assign(run, { needs_recalculation: true, recalculation: 'NEEDED' } satisfies Partial<PayrollRun>);
 }
 
 /** `GET …/pay-history`: his months of one year, newest first, with the total of the LOCKED ones (T-0168 G1). */
@@ -665,6 +665,7 @@ export function calculate(db: PayrollDb, run: PayrollRun) {
     warning_count: slips.filter((slip) => slip.warnings.length > 0).length,
     calculated_at: nowAfter(db.entries.filter((entry) => entry.run_id === run.id).map((entry) => entry.created_at).sort().at(-1)),
     needs_recalculation: false,
+    recalculation: null,
     // Nobody in the run: no payment step, and it is still sent and locked (T-0250 S1).
     nobody_to_pay: slips.length === 0,
   } satisfies Partial<PayrollRun>);
@@ -1423,7 +1424,7 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       if (run.status !== 'CALCULATED') return error(409, 'CONFLICT', [{ field: 'status', code: 'NOT_CALCULATED' }]);
       const sheet = attendanceRefusal(db, run, new URL(request.url).searchParams.get('accept_unconfirmed'));
       if (sheet) return error(409, 'CONFLICT', sheet);
-      if (run.needs_recalculation) return error(409, 'CONFLICT', [{ field: 'run', code: 'ENTRIES_CHANGED' }]);
+      if (mustRecalculate(run)) return error(409, 'CONFLICT', [{ field: 'run', code: 'ENTRIES_CHANGED' }]);
       const stopped = sendingStops(db, run);
       if (stopped.length > 0) {
         return error(409, 'CONFLICT', [{ field: 'run', code: 'SENDING_STOPPED' }, ...stopped.map((stop) => ({ field: `employee:${stop.employee.employee_code}`, code: stop.code }))]);
@@ -1432,7 +1433,7 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       if (twice) return error(409, 'CONFLICT', twice);
       const changed = inputsChanged(db, run);
       if (changed.length > 0) {
-        run.needs_recalculation = true;
+        Object.assign(run, { needs_recalculation: true, recalculation: 'NEEDED' } satisfies Partial<PayrollRun>);
         return error(409, 'CONFLICT', [{ field: 'run', code: 'INPUTS_CHANGED' }, ...changed]);
       }
       sendRun(db, run);

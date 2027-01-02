@@ -6,16 +6,16 @@ import type { Schemas } from '@datropix/api-client';
 export type PricedViolation = Pick<Schemas['Violation'], 'penalty' | 'daily_wage' | 'deduction_amount' | 'effective_amount' | 'deducted_amount'>;
 export type ViolationAmount = 'dailyWage' | 'amount' | 'afterObjection' | 'deducted';
 
-/** `taken` = the part of it in this payslip, null when it is not known. A penalty without money has no amounts. */
-export function violationAmounts(violation: PricedViolation, taken: number | null): Array<{ key: ViolationAmount; halalas: number }> {
+/** `taken` = the part of it in this payslip, null when it is not known; `refund` = this payslip gives it back. A penalty without money has no amounts. */
+export function violationAmounts(violation: PricedViolation, taken: number | null, refund = false): Array<{ key: ViolationAmount; halalas: number }> {
   const { daily_wage: day, deduction_amount: amount, effective_amount: left, deducted_amount: deducted } = violation;
   if (amount === 0) return [];
   return [
     { key: 'dailyWage', halalas: day },
     { key: 'amount', halalas: amount },
     ...(left !== amount ? [{ key: 'afterObjection', halalas: left } as const] : []),
-    // Spread over months, or given back: otherwise the amount above says it all.
-    ...(taken !== left && deducted > 0 ? [{ key: 'deducted', halalas: deducted } as const] : []),
+    // Spread over months: otherwise the amount above says it all. What is given back was taken before, also when it is the whole amount.
+    ...((refund || taken !== left) && deducted > 0 ? [{ key: 'deducted', halalas: deducted } as const] : []),
   ];
 }
 
