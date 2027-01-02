@@ -20,7 +20,8 @@ employee's file has «تصحيح», the history shows what stands and what was r
 - A line that held nothing offers no correction: the server takes only 0 there.
 
 ## Issues Encountered
-None. Nothing is missing on the server.
+Review of #1173: the server keeps what a later line held as it was recorded, so the page states no carried days there once an earlier
+year end is corrected. The real figure, and a lapse above the recorded balance (q1173-1), need the server.
 
 ## HANDOFF (mandatory — the next agent remembers nothing)
 - Current state: works on the mock API; not tried against a real server.

@@ -1012,7 +1012,6 @@
     "carriedAfter": "Carried after the correction",
     "reason": "Reason for the correction",
     "reasonHint": "{{min}} to {{max}} characters. Everyone who can see this employee's balance year sees the reason.",
-    "later": "A later year end is already recorded and is not worked out again. Check it, and correct it too if needed.",
     "submit": "Save the correction",
     "saved": "Year end on {{date}} corrected. Carried: {{kept}}, lapsed: {{lapsed}}.",
     "unsure": "The connection was lost and we don't know whether the correction was saved. Press save again: we check first, and it will not be saved twice.",
@@ -1025,7 +1024,16 @@
     "refusal": {
       "OWN": "You can't correct a year end of your own balance; another user who holds the leave management right corrects it.",
       "LINE_NOT_FOUND": "We couldn't find this year end. Refresh the page and try again."
-    }
+    },
+    "later_one": "The later year end on {{dates}} is already recorded and is not worked out again. Check the days that lapse there after this correction.",
+    "later_other": "The later year ends on {{dates}} are already recorded and are not worked out again. Check the days that lapse there after this correction.",
+    "carriedUnknown": "Changed by the earlier correction",
+    "outdated": "The balance and the carried days of this line were recorded before the year end on {{dates}} was corrected, so they are no longer right. The days that lapse here are still taken from the balance as they are; check them.",
+    "byPersonLapse": "Corrected by {{who}} on {{when}}. Lapsed: {{lapsed}}.",
+    "automaticLapse": "Automatic correction on {{when}}, after a leave that started before the year end was approved. Lapsed: {{lapsed}}.",
+    "descriptionOutdated": "{{type}}, year end on {{date}}. The recorded balance was {{held}}. The recorded line stays as it is; the correction is added to it and the balance follows the correction.",
+    "savedLapse": "Year end on {{date}} corrected. Lapsed: {{lapsed}}. Check the employee's balance at the top of the page.",
+    "settled": "If this employee's final settlement is already paid, the correction changes the balance and not the amount paid."
   },
   "history": {
     "title": "Leave history",

@@ -207,3 +207,7 @@ The legal minimum (21 / 30 days) can never be undercut. This card takes over T-0
   this year end still waits. The table shows what stands now and what was recorded first, with every correction under the line. A
   lost answer is looked for before anything is sent again. The balance cards of the tab are read again. Tests:
   `yearEndCorrectionModel.test.ts`, `yearEndCorrection.test.tsx`.
+- 2027-01-02 claude-web: review of #1173. A later year end recorded before an earlier one was corrected says so, names that year end and
+  states no carried days, in the row, the dialog and the message (its stored balance still holds the old carry). The warning names
+  the later year ends by date. After the service ended the dialog says that a settlement already paid does not change (q1173-2).
+  Open, server: the real figures of such a line, and the limit of q1173-1.
