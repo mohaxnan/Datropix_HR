@@ -194,6 +194,52 @@ describe('the attendance of the last days before a settlement (T-0290 W9)', () =
     expect(queries.at(-1)).toBe('CONFIRMED');
   });
 
+  it('changed after the review: asking again is advised only where it can be asked for (q1120-1)', async () => {
+    const w = world();
+    w.asked();
+    Object.assign(w.given.requests[0]!, { state: 'CONFIRMED', decided_at: '2026-04-02T08:00:00Z', day_count: 2, last_day: '2026-03-31', days_key: 'other days' });
+    for (const [status, page, permissions, may] of [['DRAFT', '', HR, true], ['PENDING_APPROVAL', '', HR, false], ['DRAFT', '/attendance', HR, true], ['DRAFT', '/attendance', REVIEWER, false]] as const) {
+      w.settlement.status = status;
+      w.db.rights = { read: permissions === HR, manage: permissions === HR };
+      const shown = w.show(permissions === HR ? 1 : 2, permissions, `/eos/settlements/${w.settlement.id}${page}`);
+      const text = await screen.findByText(/The last days or their attendance changed after the review\./);
+      expect(/Ask for the review again\./.test(text.textContent)).toBe(may);
+      shown.unmount();
+    }
+  });
+
+  it('no day yet while the last working day is not over (q1120-2); who may neither read nor review is refused', async () => {
+    const w = world({ days: [] });
+    w.settlement.last_working_day = '2099-01-31';
+    const first = w.show(1, HR);
+    expect(await screen.findByText('The last working day is not over yet. Days appear here as they pass.')).toBeInTheDocument();
+    first.unmount();
+    w.db.rights = { read: false, manage: false };
+    w.show(3, REVIEWER);
+    expect(await screen.findByRole('heading', { name: /permission|access|not allowed/i })).toBeInTheDocument();
+  });
+
+  it('not known whether a step was done: closing the window reads the page again (q1120-3)', async () => {
+    const w = world();
+    let down = false;
+    w.extra.push(
+      http.get(SHEET, () => (down ? HttpResponse.error() : undefined)),
+      http.post(SHEET, () => {
+        down = true;
+        w.asked();
+        return HttpResponse.error();
+      }),
+    );
+    const { user } = w.show(1, HR);
+    await screen.findByRole('table');
+    await press(user, 'Ask for an attendance review');
+    await inDialog(user, 'Ask for the review');
+    expect(await screen.findByText(/we don't know whether the step was done/)).toBeInTheDocument();
+    down = false;
+    await user.keyboard('{Escape}');
+    expect(await screen.findByText('Attendance waiting for review')).toBeInTheDocument();
+  });
+
   it('in Arabic', async () => {
     const w = world();
     w.asked();

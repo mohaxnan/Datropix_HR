@@ -34,12 +34,12 @@ export function AttendancePage({ id }: { id: string }) {
   const load = useApiLoad(() => eosApi.attendance(client, id), [client, id]);
   if (load.state.status === 'loading') return <LoadingState lines={8} />;
   if (load.state.status === 'failed') return <ApiFailureState failure={load.state.failure} onRetry={load.reload} />;
-  return <Review id={id} sheet={load.state.data} onChange={load.setData} />;
+  return <Review id={id} sheet={load.state.data} onChange={load.setData} onReload={load.reload} />;
 }
 
 type Said = { text: string; tone: 'success' | 'warning' };
 
-function Review({ id, sheet, onChange }: { id: string; sheet: SettlementAttendance; onChange: (now: SettlementAttendance) => void }) {
+function Review({ id, sheet, onChange, onReload }: { id: string; sheet: SettlementAttendance; onChange: (now: SettlementAttendance) => void; onReload: () => void }) {
   const { t } = useEosTranslation();
   const dates = useDateFormatters();
   const pick = usePick();
@@ -103,7 +103,7 @@ function Review({ id, sheet, onChange }: { id: string; sheet: SettlementAttendan
       />
       {said ? <Notice text={said.text} tone={said.tone} /> : null}
       <div className="flex flex-col gap-4">
-        {sheet.changed ? <InlineMessage tone="warning">{t('attendance.warning.ATTENDANCE_SHEET_CHANGED')}</InlineMessage> : null}
+        {sheet.changed ? <InlineMessage tone="warning">{`${t('attendance.warning.ATTENDANCE_SHEET_CHANGED')}${sheet.may_ask ? ` ${t('attendance.askAgain')}` : ''}`}</InlineMessage> : null}
         {pending && !sheet.days_over ? <InlineMessage tone="info">{t('attendance.notOver', { date: lastDay })}</InlineMessage> : null}
         {pending && !sheet.may_decide && mine && sheet.requests[0]?.asked_by?.id === mine ? <InlineMessage tone="info">{t('attendance.youAsked')}</InlineMessage> : null}
         {sheet.no_reviewer ? <InlineMessage tone="warning">{t(sheet.may_hand_over ? 'attendance.noReviewer' : 'attendance.noReviewerAsk')}</InlineMessage> : null}
@@ -115,10 +115,10 @@ function Review({ id, sheet, onChange }: { id: string; sheet: SettlementAttendan
           <Fact label={t('attendance.condition')}>{t(sheet.required ? 'attendance.required' : 'attendance.notRequired')}</Fact>
           {pending && sheet.waits_for.length > 0 ? <Fact label={t('attendance.waitsFor')}>{sheet.waits_for.map((one) => pick(one.full_name_ar, one.full_name_en)).join(t('attendance.and'))}</Fact> : null}
         </FactCard>
-        {sheet.days.length > 0 ? <Days days={sheet.days} /> : <EmptyState icon={CalendarCheckIcon} title={t('attendance.noDays')} description={t('attendance.noDaysText')} />}
+        {sheet.days.length > 0 ? <Days days={sheet.days} /> : <EmptyState icon={CalendarCheckIcon} title={t('attendance.noDays')} description={t(sheet.days_over ? 'attendance.noDaysText' : 'attendance.noDaysYet')} />}
         {sheet.requests.length > 0 ? <Requests requests={sheet.requests} /> : null}
       </div>
-      {dialog ? <ActDialog key={dialog} kind={dialog} id={id} sheet={sheet} name={name} mine={mine} onClose={close} /> : null}
+      {dialog ? <ActDialog key={dialog} kind={dialog} id={id} sheet={sheet} name={name} mine={mine} onClose={close} onDoubt={onReload} /> : null}
     </>
   );
 }
@@ -228,7 +228,7 @@ function Requests({ requests }: { requests: readonly SheetRequest[] }) {
  * One step of the review. Whatever is refused or not answered, how it stands is read again: a step that arrived is not sent
  * twice, and days that changed are shown before they are confirmed.
  */
-function ActDialog({ kind, id, sheet, name, mine, onClose }: { kind: Act['kind']; id: string; sheet: SettlementAttendance; name: string; mine: string | null; onClose: (said: Said | null, now?: SettlementAttendance) => void }) {
+function ActDialog({ kind, id, sheet, name, mine, onClose, onDoubt }: { kind: Act['kind']; id: string; sheet: SettlementAttendance; name: string; mine: string | null; onClose: (said: Said | null, now?: SettlementAttendance) => void; /** Left without knowing: the page is read anew. */ onDoubt: () => void }) {
   const { t } = useEosTranslation();
   const client = useApiClient();
   const directory = useEmployeeDirectory({ activeOnly: true });
@@ -307,7 +307,10 @@ function ActDialog({ kind, id, sheet, name, mine, onClose }: { kind: Act['kind']
       failure={failure}
       denied={t('attendance.denied')}
       hasErrors={error !== null}
-      onClose={() => onClose(null)}
+      onClose={() => {
+        onClose(null);
+        if (doubt === 'unknown') onDoubt();
+      }}
       onSubmit={submit}
       submitLabel={t(`attendance.${kind}.submit`)}
     >

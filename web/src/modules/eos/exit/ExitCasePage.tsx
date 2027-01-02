@@ -6,7 +6,7 @@ import { ApiFailureState, DeniedState, EmptyState, LoadingState } from '@/compon
 import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
-import { type ClientResult, type LoadState, useApiLoad } from '@/lib/apiResult';
+import { type ClientResult, type LoadState, callApi, useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { Notice, usePick } from '@/modules/approvals/approvalsUi';
@@ -37,7 +37,13 @@ export function ExitCasePage({ id }: { id: string }) {
   if (load.state.status === 'failed') {
     return load.state.failure.code === 'NOT_FOUND' ? <EmptyState icon={FileXIcon} title={t('exit.case.notFoundTitle')} description={t('exit.case.notFound')} /> : <ApiFailureState failure={load.state.failure} onRetry={load.reload} />;
   }
-  return <CaseView exitCase={load.state.data} onChange={load.setData} onReload={load.reload} />;
+  const before = load.state.data;
+  // The answer of a step leaves out the tasks, which a confirmation has just opened: they are read after it.
+  const change = (now: ExitCase) => {
+    load.setData({ ...now, tasks: now.tasks ?? before.tasks });
+    void callApi(() => exitApi.get(client, id)).then((fresh) => (fresh.ok && fresh.data.version >= now.version ? load.setData(fresh.data) : undefined));
+  };
+  return <CaseView exitCase={before} onChange={change} onReload={load.reload} />;
 }
 
 const NOTHING: ClientResult<null> = { data: null, response: new Response() };
@@ -154,7 +160,7 @@ function CaseView({ exitCase: c, onChange, onReload }: { exitCase: ExitCase; onC
       />
       {said ? <Notice text={said.text} tone={said.tone} /> : null}
       <div className="flex max-w-4xl flex-col gap-4">
-        {cancelled ? null : known ? <CaseProgress stages={stages} /> : <LoadingState lines={2} />}
+        {cancelled ? null : known ? <CaseProgress exitCase={c} stages={stages} /> : <LoadingState lines={2} />}
         {handles && own && open ? <InlineMessage tone="info">{t('exit.form.own')}</InlineMessage> : null}
         {c.status === 'DRAFT' ? <InlineMessage tone="info">{t('exit.case.draft')}</InlineMessage> : null}
         {c.status === 'COMPLETED' ? (

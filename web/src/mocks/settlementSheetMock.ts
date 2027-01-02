@@ -41,7 +41,9 @@ function standing(db: EosDb, s: Settlement) {
   const pending = state === 'PENDING';
   const could = pending ? [...new Set([...sheet.reviewers, ...(newest?.handed_to ? [newest.handed_to.id] : [])])].filter((id) => id !== s.employee_id && id !== asker) : [];
   const owner = pending && db.owner;
-  return { sheet, newest, state, changed, pending, could, owner, satisfied: sheet.days.length === 0 || (state === 'CONFIRMED' && !changed), decides: owner || (!!db.me && could.includes(db.me)) } as const;
+  return { sheet, newest, state, changed, pending, could, owner, satisfied: (sheet.days.length === 0 && s.last_working_day < db.loans.today) || (state === 'CONFIRMED' && !changed), decides: owner || (!!db.me && could.includes(db.me)),
+    /** He confirms attendance of the leaver, or it was handed to him. */
+    reaches: sheet.requests.length > 0 && !!db.me && db.me !== s.employee_id && (sheet.reviewers.includes(db.me) || newest?.handed_to?.id === db.me) } as const;
 }
 
 /** What the list and the settlement say of it. */
@@ -51,13 +53,16 @@ export function sheetOf(db: EosDb, s: Settlement): Settlement['attendance_sheet'
 }
 export function sheetWarnings(db: EosDb, s: Settlement): string[] {
   const now = standing(db, s);
-  if (now.satisfied || s.status === 'CANCELLED') return [];
+  // Nobody gave this settlement any days: nothing is said of them.
+  if (!db.sheets.has(s.id) || now.satisfied || s.status === 'CANCELLED') return [];
   return [...(now.changed ? ['ATTENDANCE_SHEET_CHANGED'] : isOpen(s) ? ['ATTENDANCE_SHEET_MISSING'] : []), ...(now.pending && now.could.length === 0 && !now.owner ? ['NO_SHEET_REVIEWER'] : [])];
 }
 /** Why it is not sent; null = nothing is in the way. */
 export const sheetStops = (db: EosDb, s: Settlement): string | null => (db.needsSheet ? (sheetWarnings(db, s)[0] ?? null) : null);
 
 const refuse = (status: number, field: string, code: string) => HttpResponse.json({ error: { code: status === 400 ? 'VALIDATION_FAILED' : 'CONFLICT', message: code, details: [{ field, code }] } }, { status });
+
+const denied = () => HttpResponse.json({ error: { code: 'FORBIDDEN', message: 'Not allowed' } }, { status: 403 });
 
 export function createSettlementSheetHandlers(db: EosDb): RequestHandler[] {
   const answer = (s: Settlement): SettlementAttendance => {
@@ -75,9 +80,9 @@ export function createSettlementSheetHandlers(db: EosDb): RequestHandler[] {
       days: now.sheet.days,
       days_key: keyOf(s, now.sheet),
       days_over: s.last_working_day < db.loans.today,
-      may_ask: !own && s.status === 'DRAFT' && !now.pending && !now.satisfied,
+      may_ask: db.rights.manage && !own && s.status === 'DRAFT' && !now.pending && !now.satisfied,
       may_decide: now.decides,
-      may_hand_over: nobody && !own,
+      may_hand_over: db.rights.manage && nobody && !own,
       no_reviewer: nobody,
       waits_for: now.could.filter((id) => id !== db.me).map((id) => person(db, id)!),
       requests: now.sheet.requests.map((one) => ({ ...one, days_key: undefined })),
@@ -88,6 +93,8 @@ export function createSettlementSheetHandlers(db: EosDb): RequestHandler[] {
     http.post(`*/v1/eos/settlements/:id/attendance-sheet${path}`, async ({ params, request }) => {
       const s = db.settlements.find(({ id }) => id === params.id);
       if (!s) return HttpResponse.json({ error: { code: 'NOT_FOUND', message: 'Not found' } }, { status: 404 });
+      const deciding = path === '/confirm' || path === '/dismiss';
+      if (deciding ? !db.owner && !standing(db, s).reaches : !db.rights.manage) return denied();
       if (db.me === s.employee_id && !db.owner) return refuse(400, 'settlement_id', 'OWN_SETTLEMENT');
       const text = await request.text();
       return run(s, text ? (JSON.parse(text) as Record<string, string>) : {}) ?? HttpResponse.json(answer(s));
@@ -102,13 +109,14 @@ export function createSettlementSheetHandlers(db: EosDb): RequestHandler[] {
   return [
     http.get('*/v1/eos/settlements/:id/attendance-sheet', ({ params }) => {
       const s = db.settlements.find(({ id }) => id === params.id);
+      if (!db.rights.read && !(s && (standing(db, s).reaches || db.owner))) return denied();
       return s ? HttpResponse.json(answer(s)) : HttpResponse.json({ error: { code: 'NOT_FOUND', message: 'Not found' } }, { status: 404 });
     }),
     on('', (s) => {
       if (s.status !== 'DRAFT') return refuse(409, 'status', 'NOT_DRAFT');
-      const { sheet, pending } = standing(db, s);
+      const { sheet, pending, satisfied } = standing(db, s);
       if (pending) return refuse(409, 'state', 'SHEET_PENDING');
-      if (sheet.days.length === 0) return refuse(409, 'state', 'NOTHING_TO_REVIEW');
+      if (satisfied) return refuse(409, 'state', 'NOTHING_TO_REVIEW');
       db.seq += 1;
       const id = `d7000000-0000-4000-8000-${db.seq.toString(16).padStart(12, '0')}`;
       sheet.requests.unshift({ id, state: 'PENDING', asked_at: at(), asked_by: person(db, db.me), decided_at: null, decided_by: null, handed_to: null, reason: null, day_count: null, last_day: null });

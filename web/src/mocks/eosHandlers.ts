@@ -116,11 +116,13 @@ export interface EosDb {
   /** The last days to review of a settlement, and its reviews; `needsSheet`: none is sent before they are confirmed. */
   sheets: Map<string, MockSheet>;
   needsSheet: boolean;
+  /** What the signed-in person may do with settlements, for the calls of that review. */
+  rights: { read: boolean; manage: boolean };
   seq: number;
 }
 
 export function createEosDb({ loans = createLoansDb(), custody = null }: { loans?: LoansDb; custody?: CustodyDb | null } = {}): EosDb {
-  return { rules: { from: '2005-01-01', below: [] }, loans, custody, settlements: [], resolutions: new Map(), frozen: new Map(), fromExitCase: new Set(), outdatedConfirmation: new Set(), exits: new Map(), exitSaid: new Map(), pay: new Map(), otherInAward: true, cashExempt: false, me: null, owner: false, byHand: new Map(), inOpenRun: new Set(), files: null, paymentKeys: new Map(), sheets: new Map(), needsSheet: false, seq: 0 };
+  return { rules: { from: '2005-01-01', below: [] }, loans, custody, settlements: [], resolutions: new Map(), frozen: new Map(), fromExitCase: new Set(), outdatedConfirmation: new Set(), exits: new Map(), exitSaid: new Map(), pay: new Map(), otherInAward: true, cashExempt: false, me: null, owner: false, byHand: new Map(), inOpenRun: new Set(), files: null, paymentKeys: new Map(), sheets: new Map(), needsSheet: false, rights: { read: true, manage: true }, seq: 0 };
 }
 
 /** The OPEN custody assignments of an employee, oldest first (`custody::clearance::outstanding_of`). */

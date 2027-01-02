@@ -27,7 +27,11 @@ export function AttendanceCard({ settlement: s }: { settlement: Settlement }) {
       {missing.length > 0 ? (
         <InlineMessage tone="warning">
           {missing.map((code) => (
-            <p key={code}>{t(`attendance.warning.${code}`)}</p>
+            <p key={code}>
+              {t(`attendance.warning.${code}`)}
+              {/* It can be asked for only while the settlement is a draft. */}
+              {code === 'ATTENDANCE_SHEET_CHANGED' && s.status === 'DRAFT' ? ` ${t('attendance.askAgain')}` : null}
+            </p>
           ))}
         </InlineMessage>
       ) : null}

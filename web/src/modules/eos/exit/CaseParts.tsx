@@ -5,20 +5,27 @@ import { cn } from '@/lib/utils';
 import { usePick } from '@/modules/approvals/approvalsUi';
 import { useEmployeeDirectory } from '@/modules/time/timeUi';
 import { useEosTranslation } from '../useEosTranslation';
-import { type ExitCase, type Stage, outcomeOf, percentOf, unknownOf } from './exitModel';
+import { type ExitCase, type Stage, outcomeOf, progressOf, unknownOf } from './exitModel';
 import { ProgressBar } from './exitUi';
 
-/** How far the exit has come, in per cent and stage by stage. */
-export function CaseProgress({ stages }: { stages: readonly Stage[] }) {
+/** How far the exit has come: the same bar as in the list, and the stages one by one. */
+export function CaseProgress({ exitCase, stages }: { exitCase: ExitCase; stages: readonly Stage[] }) {
   const { t } = useEosTranslation();
   const done = stages.filter((stage) => stage.done).length;
   const unknown = unknownOf(stages).length;
+  const { percent, tasks } = progressOf(exitCase, stages);
+  const ofStages = `${t('exit.path.done', { done, all: stages.length })}${unknown > 0 ? ` · ${t('exit.path.unknownCount', { number: unknown })}` : ''}`;
   return (
     <section aria-labelledby="exit-progress" className="flex flex-col gap-3 rounded-card border border-border bg-card p-4">
       <h2 id="exit-progress" className="text-base font-semibold">
         {t('exit.path.title')}
       </h2>
-      <ProgressBar percent={percentOf(stages)} label={`${percentOf(stages)}% · ${t('exit.path.done', { done, all: stages.length })}${unknown > 0 ? ` · ${t('exit.path.unknownCount', { number: unknown })}` : ''}`} />
+      <ProgressBar percent={percent} label={`${percent}% · ${tasks ? t('exit.list.tasks', { done: tasks.done, total: tasks.total }) : ofStages}`} />
+      {tasks ? (
+        <p className="text-sm">
+          {t('exit.path.label')}: {ofStages}
+        </p>
+      ) : null}
       <ol aria-label={t('exit.path.label')} className="flex flex-wrap gap-x-6 gap-y-3">
         {stages.map((stage, index) => (
           <li key={stage.key} className="flex items-center gap-2 text-sm">

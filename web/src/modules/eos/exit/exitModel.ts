@@ -325,6 +325,11 @@ export function stagesOf(c: ExitCase, paid: boolean | undefined, active: boolean
 }
 /** An unknown stage counts in the total and not as done, so it is never 100% while one is unknown. */
 export const percentOf = (stages: readonly Stage[]) => Math.round((100 * stages.filter(({ done }) => done).length) / stages.length);
+/** What the bar of a case counts, in the list and on its page: the done tasks of the plan; without a plan, the stages. */
+export function progressOf(c: ExitCase, stages: readonly Stage[]): { percent: number; tasks: { done: number; total: number } | null } {
+  const tasks = c.tasks && c.tasks.total > 0 ? c.tasks : null;
+  return { percent: tasks ? Math.round((100 * tasks.done) / tasks.total) : percentOf(stages), tasks };
+}
 export const unknownOf = (stages: readonly Stage[]) => stages.filter(({ done }) => done === undefined);
 
 /** Nothing is left between the two: confirmed, and paid or with nothing to pay (`is_settled` on the server). */

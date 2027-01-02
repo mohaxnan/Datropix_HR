@@ -25,7 +25,7 @@ import { CASE_GROUPS, type CaseFilters, type CaseGroup, type CaseOrder, DEFAULT_
 import { CaseFiltersPanel } from './CaseFiltersPanel';
 import { exitApi } from './exitApi';
 import { useCaseMoney } from './exitLists';
-import { type ExitCase, type Stage, dueState, isOpen, percentOf, stagesOf, unknownOf } from './exitModel';
+import { type ExitCase, type Stage, dueState, isOpen, progressOf, stagesOf, unknownOf } from './exitModel';
 import { ExitStatusBadge, ProgressBar } from './exitUi';
 import { ResignationRequests } from './ResignationRequests';
 
@@ -331,19 +331,20 @@ function CasesTable({ items, money, directory, entities, today, order, onSort, a
 }
 
 /**
- * The done tasks of the plan; without a plan, the stages of the case. Every task may be done and the dues still open, so that
- * is said under the bar.
+ * The bar, and under it what it counts. Every task may be done and the dues not closed or the file still open, so what is left
+ * of these two is named.
  */
 function Progress({ exitCase: c, stages }: { exitCase: ExitCase; stages: readonly Stage[] }) {
   const { t } = useEosTranslation();
-  const tasks = c.tasks && c.tasks.total > 0 ? c.tasks : null;
-  const percent = tasks ? Math.round((100 * tasks.done) / tasks.total) : percentOf(stages);
-  const dues = stages.find(({ key }) => key === 'payment')!.done;
-  const unknown = tasks ? [] : unknownOf(stages);
+  const { percent, tasks } = progressOf(c, stages);
+  const names = (some: readonly Stage[]) => some.map(({ key }) => t(`exit.path.${key}`)).join(' · ');
+  const last = tasks ? stages.filter(({ key }) => key === 'payment' || key === 'fileClosed') : [];
+  const left = last.filter(({ done }) => done === false);
+  const unknown = unknownOf(tasks ? last : stages);
   const lines = [
-    ...(tasks ? [t('exit.list.tasks', { done: tasks.done, total: tasks.total })] : []),
-    ...(tasks && !dues ? [t(dues === undefined ? 'exit.list.duesUnknown' : 'exit.list.duesOpen')] : []),
-    ...(unknown.length > 0 ? [t('exit.list.notKnown', { stages: unknown.map(({ key }) => t(`exit.path.${key}`)).join(' · ') })] : []),
+    tasks ? t('exit.list.tasks', { done: tasks.done, total: tasks.total }) : t('exit.path.done', { done: stages.filter(({ done }) => done).length, all: stages.length }),
+    ...(left.length > 0 ? [t('exit.list.left', { stages: names(left) })] : []),
+    ...(unknown.length > 0 ? [t('exit.list.notKnown', { stages: names(unknown) })] : []),
   ];
   return (
     <>
